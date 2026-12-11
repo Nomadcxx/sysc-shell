@@ -84,6 +84,13 @@ func ReadProcessMemory(identity ProcessIdentity) (ProcessMemory, error) {
 	return metrics.ReadProcessMemory(identity)
 }
 
+// ReadProcesses is a one-shot process table read for a caller that acts on
+// one snapshot. It is not on Snapshot: no rate is derived from it.
+func ReadProcesses() ([]Process, error) {
+	snapshot, err := metrics.NewProcessSampler().Sample()
+	return snapshot.Processes, err
+}
+
 // ReadUptime is a one-shot /proc/uptime read. It is not on Snapshot: the
 // monitor System card is identity, not a leased sample.
 func ReadUptime() (time.Duration, bool) {
