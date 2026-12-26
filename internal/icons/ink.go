@@ -2,8 +2,8 @@ package icons
 
 import (
 	"bytes"
+	"encoding/hex"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/Nomadcxx/sysc-shell/internal/ui"
@@ -46,8 +46,11 @@ func markInk(img *ui.Image, path string, svg []byte) {
 // it as its commonest colour, unless that is a real colour rather than a grey.
 func svgInk(img *ui.Image, path string, svg []byte) (ink [3]byte, ok bool) {
 	if m := svgTextColour.FindSubmatch(svg); m != nil && bytes.Contains(svg, []byte("currentColor")) {
-		rgb, _ := strconv.ParseUint(string(m[1]), 16, 32)
-		return [3]byte{byte(rgb), byte(rgb >> 8), byte(rgb >> 16)}, true
+		var rgb [3]byte
+		if _, err := hex.Decode(rgb[:], m[1]); err != nil {
+			return ink, false
+		}
+		return [3]byte{rgb[2], rgb[1], rgb[0]}, true
 	}
 	if !strings.HasSuffix(path, "-symbolic.svg") {
 		return ink, false

@@ -612,3 +612,38 @@ func TestForceQuitSparesAnX11BridgeInItsOwnScope(t *testing.T) {
 		t.Fatalf("killed scopes %v and processes %v, want only the app's scope", scopes, killed)
 	}
 }
+
+// A nested compositor's window shares its name with the session's own, which
+// may also be its parent. Killing that one would end the session.
+func TestAppProcessTargetsNeverReachesTheSessionCompositor(t *testing.T) {
+	t.Parallel()
+	uid := os.Getuid()
+	process := func(pid, ppid int, name string) services.Process {
+		return services.Process{
+			Identity: services.ProcessIdentity{PID: pid, StartTimeTicks: 1},
+			Name:     name, ParentPID: ppid, UID: uint32(uid), UIDValid: true,
+		}
+	}
+	for _, name := range []string{"sysc-compositor", "niri"} {
+		processes := []services.Process{
+			process(100, 50, name), process(101, 100, "xwayland-satell"),
+			process(102, 101, "Xwayland"), process(200, 100, name),
+		}
+		for _, tc := range []struct {
+			windows []int
+			want    []int
+		}{{nil, nil}, {[]int{200}, []int{200}}} {
+			scopes, trees := appProcessTargets(uid, []string{name, "Xwayland"}, tc.windows, processes,
+				func(int) string { return "/session.slice/" + name + ".service" }, func(int) bool { return true })
+			var got []int
+			for _, tree := range trees {
+				for _, id := range tree {
+					got = append(got, id.PID)
+				}
+			}
+			if len(scopes) != 0 || !slices.Equal(got, tc.want) {
+				t.Errorf("%s windows %v: scopes %v processes %v, want %v", name, tc.windows, scopes, got, tc.want)
+			}
+		}
+	}
+}

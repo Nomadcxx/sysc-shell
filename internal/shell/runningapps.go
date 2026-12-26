@@ -835,6 +835,12 @@ func x11Bridge(p services.Process) bool {
 	return strings.HasPrefix(p.Name, "xwayland-satell") || strings.EqualFold(p.Name, "Xwayland")
 }
 
+// sessionProcess reports a process the whole session depends on. A nested
+// compositor's window shares its name, so only its own window may select one.
+func sessionProcess(p services.Process) bool {
+	return x11Bridge(p) || p.Name == "niri" || p.Name == "sysc-compositor"
+}
+
 // appProcessTargets picks what to kill for an app's window processes, and for
 // the processes named after it that searchable accepts. The topmost of them in
 // a group is the app's root. When the root is the scope's launch process, or a
@@ -854,6 +860,9 @@ func appProcessTargets(uid int, appIDs []string, windows []int, processes []serv
 		children[p.ParentPID] = append(children[p.ParentPID], p.Identity.PID)
 	}
 	named := func(p services.Process) bool {
+		if sessionProcess(p) {
+			return false
+		}
 		exe := ""
 		if p.ExecutableValid {
 			exe = filepath.Base(strings.TrimSuffix(p.Executable, " (deleted)"))
@@ -883,7 +892,7 @@ func appProcessTargets(uid int, appIDs []string, windows []int, processes []serv
 			if !ok || scopeOf(parent.Identity.PID) != scope {
 				break
 			}
-			if named(parent) || (window && parent.Name == p.Name) {
+			if named(parent) || (window && parent.Name == p.Name && !sessionProcess(parent)) {
 				root = parent
 			}
 			cur = parent

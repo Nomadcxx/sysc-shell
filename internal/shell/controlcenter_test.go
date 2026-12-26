@@ -965,11 +965,14 @@ func TestFailedProfileImageIsRemembered(t *testing.T) {
 func TestHomeUnavailableControlsAreDisabledAndBatteryIsAReadout(t *testing.T) {
 	h := &PanelHost{id: PanelControlCenter, section: "home", theme: DefaultTheme()}
 	home := ccHome(&Registry{}, h)
-	for _, name := range []string{"Mute", "Power profile", "Volume", "Brightness"} {
+	for _, name := range []string{"Mute", "Power profile", "Volume"} {
 		n := findByName(home, name)
 		if n == nil || !n.State.Has(ui.StateDisabled) {
 			t.Errorf("unavailable %s = %+v, want disabled", name, n)
 		}
+	}
+	if findByName(home, "Brightness") != nil || !treeHasText(home, "No adjustable display found") {
+		t.Error("Brightness with no adjustable display should say so in place of its slider")
 	}
 	battery := findNode(home, func(n *ui.Node) bool {
 		return n.Kind == ui.KindCapsule && strings.Contains(renderText(n), "Battery")
