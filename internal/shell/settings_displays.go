@@ -329,6 +329,7 @@ func displaysEntries(r *Registry, snapshot displays.Snapshot) []settings.Entry {
 			displaysPositionEntry(r, out, displaysFieldPositionX, "position X", "left"),
 			displaysPositionEntry(r, out, displaysFieldPositionY, "position Y", "top"),
 			displaysVRREntry(r, out))
+		entries = append(entries, displaysHDREntries(r, out)...)
 		if len(snapshot.Outputs) > 1 && out.Logical != nil {
 			entries = append(entries, displaysPlacementEntry(r, out, snapshot))
 		}
@@ -526,6 +527,69 @@ func displaysVRREntry(r *Registry, out displays.Output) settings.Entry {
 		entry.Describe = "The hardware on " + connector + " cannot vary its refresh rate."
 	}
 	return entry
+}
+
+// sdrWhitePresets are the offered brightnesses of normal white, in cd/m².
+var sdrWhitePresets = []string{"80", "120", "160", "203", "250", "300", "400"}
+
+// displaysHDREntries is empty for a compositor that does not report HDR.
+func displaysHDREntries(r *Registry, out displays.Output) []settings.Entry {
+	state := out.HDRState
+	if state == nil {
+		return nil
+	}
+	connector := out.Name.Connector
+	mode, white := displaysHDRInForce(r, out)
+	hdr := settings.Entry{
+		Path:  "displays." + connector + "." + displaysFieldHDR,
+		Label: connector + " HDR", Describe: "HDR is off.",
+		Section: displaysSection, Group: connector, Kind: settings.KindEnum, Present: settings.PresentMenu,
+		Get:     func(config.Config) string { return mode },
+		Options: state.Modes,
+	}
+	for _, m := range state.Modes {
+		label := map[string]string{"off": "Off", "on": "On", "auto": "Automatic"}[m]
+		if label == "" {
+			label = m
+		}
+		hdr.OptionLabels = append(hdr.OptionLabels, label)
+	}
+	switch {
+	case state.Enabled:
+		hdr.Describe = "HDR is on."
+	case state.Note != "":
+		hdr.Describe = connector + " stays in SDR: " + state.Note + "."
+	}
+	fixed := func(label string) []settings.Entry {
+		hdr.Options, hdr.OptionLabels = []string{mode}, []string{label}
+		return []settings.Entry{hdr}
+	}
+	switch {
+	case mode == displaysHDRUnreadable:
+		hdr.Describe = "The hdr line in the configuration is not one this shell can read. Change it there."
+		return fixed("Set in the configuration")
+	case !state.Supported:
+		return fixed("Not available on " + connector)
+	case !slices.Contains(state.Modes, mode):
+		hdr.Options = append(slices.Clone(state.Modes), mode)
+		hdr.OptionLabels = append(hdr.OptionLabels, mode+" (saved; unavailable)")
+	}
+	if mode == "off" {
+		return []settings.Entry{hdr}
+	}
+	brightness := settings.Entry{
+		Path:  "displays." + connector + "." + displaysFieldSDRWhite,
+		Label: connector + " SDR brightness", Describe: "How bright normal white is while HDR is on, in cd/m².",
+		Section: displaysSection, Group: connector, Kind: settings.KindEnum, Present: settings.PresentMenu,
+		Get:     func(config.Config) string { return white },
+		Options: slices.Clone(sdrWhitePresets), OptionLabels: slices.Clone(sdrWhitePresets),
+	}
+	brightness.OptionLabels[slices.Index(sdrWhitePresets, "203")] += " (standard)"
+	if !slices.Contains(sdrWhitePresets, white) {
+		brightness.Options = append(brightness.Options, white)
+		brightness.OptionLabels = append(brightness.OptionLabels, white+" (saved)")
+	}
+	return []settings.Entry{hdr, brightness}
 }
 
 // displaysTransformLabel is how a rotation reads on screen. niri spells the

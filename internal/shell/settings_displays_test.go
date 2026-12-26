@@ -2,6 +2,7 @@ package shell
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/Nomadcxx/sysc-shell/internal/config"
 	"github.com/Nomadcxx/sysc-shell/internal/displays"
+	"github.com/Nomadcxx/sysc-shell/internal/platform/niri"
 	"github.com/Nomadcxx/sysc-shell/internal/settings"
 	"github.com/Nomadcxx/sysc-shell/internal/ui"
 )
@@ -607,5 +609,79 @@ func TestDisplaysCustomScaleFollowsThePreset(t *testing.T) {
 	activateDisplaysAction(reg, host, &ui.Node{Action: "displays:reset"})
 	if got := host.fields[path].Text; got != "1" {
 		t.Errorf("custom scale field after discarding = %q, want 1", got)
+	}
+}
+
+func TestDisplaysHDRRows(t *testing.T) {
+	t.Parallel()
+	modes := []string{"off", "on"}
+	for name, test := range map[string]struct {
+		state      *niri.OutputHDR
+		saved      *displays.HDRPolicy
+		get        string
+		options    []string
+		describe   string
+		brightness string // empty when that row is hidden
+	}{
+		"no HDR in the compositor": {},
+		"off":                      {&niri.OutputHDR{Supported: true, Mode: "off", Modes: modes, SDRWhite: 203}, nil, "off", modes, "HDR is off.", ""},
+		"on":                       {&niri.OutputHDR{Supported: true, Enabled: true, Mode: "on", Modes: modes, SDRWhite: 203}, &displays.HDRPolicy{Mode: "on", SDRWhite: 203}, "on", modes, "HDR is on.", "203"},
+		"refused":                  {&niri.OutputHDR{Supported: true, Mode: "on", Modes: modes, SDRWhite: 275, Note: "the driver refused HDR"}, &displays.HDRPolicy{Mode: "on", SDRWhite: 275}, "on", modes, "DP-1 stays in SDR: the driver refused HDR.", "275"},
+		"no support":               {&niri.OutputHDR{Mode: "off", Modes: modes, SDRWhite: 203, Note: "no HDR here"}, nil, "off", []string{"off"}, "DP-1 stays in SDR: no HDR here.", ""},
+		"unreadable":               {&niri.OutputHDR{Supported: true, Mode: "off", Modes: modes, SDRWhite: 203}, &displays.HDRPolicy{}, displaysHDRUnreadable, []string{displaysHDRUnreadable}, "The hdr line in the configuration is not one this shell can read. Change it there.", ""},
+		"automatic":                {&niri.OutputHDR{Supported: true, Mode: "auto", Modes: []string{"off", "on", "auto"}, SDRWhite: 203}, nil, "auto", []string{"off", "on", "auto"}, "HDR is off.", "203"},
+	} {
+		out := displaysTestOutput("DP-1")
+		out.HDRState, out.Policy.HDR = test.state, test.saved
+		r := &Registry{displaysSnapshot: displays.Snapshot{Outputs: []displays.Output{out}}}
+		syncDisplaysDraftLocked(r, r.displaysSnapshot)
+		hdr := displaysEntryByPath(r, "displays.DP-1."+displaysFieldHDR)
+		white := displaysEntryByPath(r, "displays.DP-1."+displaysFieldSDRWhite)
+		if test.state == nil {
+			if hdr != nil || white != nil {
+				t.Errorf("%s: HDR rows are shown", name)
+			}
+			continue
+		}
+		if hdr == nil {
+			t.Errorf("%s: no HDR row", name)
+			continue
+		}
+		if got := hdr.Get(config.Config{}); got != test.get || !slices.Equal(hdr.Options, test.options) || len(hdr.OptionLabels) != len(hdr.Options) || hdr.Describe != test.describe {
+			t.Errorf("%s: value %q, options %q %q, %q", name, got, hdr.Options, hdr.OptionLabels, hdr.Describe)
+		}
+		switch {
+		case white == nil:
+			if test.brightness != "" {
+				t.Errorf("%s: no brightness row", name)
+			}
+		case white.Get(config.Config{}) != test.brightness || !slices.Contains(white.Options, test.brightness):
+			t.Errorf("%s: brightness %q of %q, want %q", name, white.Get(config.Config{}), white.Options, test.brightness)
+		}
+		if target, err := displaysTarget(r.displaysDraft); err != nil || !target["DP-1"].Equal(out.Policy) || displaysDraftDirty(r) {
+			t.Errorf("%s: opening the page changed the policy to %+v, %v", name, target["DP-1"], err)
+		}
+	}
+}
+
+func TestDisplaysHDRDraft(t *testing.T) {
+	t.Parallel()
+	out := displaysTestOutput("DP-1")
+	out.HDRState = &niri.OutputHDR{Supported: true, Mode: "off", Modes: []string{"off", "on"}, SDRWhite: 203}
+	r := &Registry{displaysSnapshot: displays.Snapshot{Outputs: []displays.Output{out}}}
+	syncDisplaysDraftLocked(r, r.displaysSnapshot)
+	for _, step := range []struct {
+		field, value string
+		want         displays.HDRPolicy
+	}{
+		{displaysFieldHDR, "off", displays.HDRPolicy{Mode: "off", SDRWhite: 203}},
+		{displaysFieldHDR, "on", displays.HDRPolicy{Mode: "on", SDRWhite: 203}},
+		{displaysFieldSDRWhite, "300", displays.HDRPolicy{Mode: "on", SDRWhite: 300}},
+	} {
+		r.setDisplaysDraftLocked(nil, "DP-1."+step.field, step.value)
+		target, err := displaysTarget(r.displaysDraft)
+		if err != nil || target["DP-1"].HDR == nil || *target["DP-1"].HDR != step.want {
+			t.Errorf("%s=%s: %+v, %v, want %+v", step.field, step.value, target["DP-1"].HDR, err, step.want)
+		}
 	}
 }

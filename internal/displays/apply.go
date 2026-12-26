@@ -123,6 +123,16 @@ func (a *applier) send(ctx context.Context, out niri.Output, change niri.OutputC
 	return nil
 }
 
+// hdrFailed fails a preview. A recovery goes on, because the mode, scale and
+// position it has yet to check matter more than HDR.
+func (a *applier) hdrFailed(err error) error {
+	if a.strict {
+		return err
+	}
+	a.note("HDR was not restored: %v", err)
+	return nil
+}
+
 // checkNoOverlap refuses a target whose pinned outputs would land on top of each
 // other. Edge adjacency is a draft rule the UI checks with proposed sizes;
 // overlap is a broken layout, so it is also checked here with the sizes the
@@ -226,7 +236,8 @@ func checkPlaced(live map[string]niri.Output, placed map[string]RelativePosition
 // run applies target to every output it names, in the design's phase order, and
 // verifies the result. Geometry comes first because positions are expressed in
 // logical pixels; the arrangement is checked against the sizes the compositor
-// actually produced, and VRR last because it changes nothing about the layout.
+// actually produced. VRR and then HDR come last because they change nothing about
+// the layout.
 func (a *applier) run(ctx context.Context, target map[string]Policy, before []OutputState) error {
 	live, err := a.live(ctx)
 	if err != nil {
@@ -299,6 +310,20 @@ func (a *applier) run(ctx context.Context, target map[string]Policy, before []Ou
 		}
 	}
 
+	hdrChanged := map[string]bool{}
+	for _, name := range names {
+		out, want := live[name], target[name]
+		if !changesHDR(out, want) {
+			continue
+		}
+		hdrChanged[name] = true
+		if err := a.send(ctx, out, niri.HDRValue(want.HDR.Mode, want.HDR.SDRWhite)); err != nil {
+			if err := a.hdrFailed(err); err != nil {
+				return err
+			}
+		}
+	}
+
 	live, err = a.live(ctx)
 	if err != nil {
 		return err
@@ -311,7 +336,18 @@ func (a *applier) run(ctx context.Context, target map[string]Policy, before []Ou
 			}
 			continue
 		}
-		if err := verifyOutput(out, target[name]); err != nil {
+		want := target[name]
+		if hdrChanged[name] {
+			if err := verifyHDRChange(out, *want.HDR); err != nil {
+				if err := a.hdrFailed(err); err != nil {
+					return err
+				}
+			}
+			if !a.strict {
+				want.HDR = nil
+			}
+		}
+		if err := verifyOutput(out, want); err != nil {
 			return err
 		}
 	}
