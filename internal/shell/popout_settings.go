@@ -1485,6 +1485,7 @@ func settingsEntryRow(h *PanelHost, e settings.Entry, width int) *ui.Node {
 				row.Height = max(row.Height, tall)
 			}
 		}
+		label.Height, label.Children[0].CenterY = row.Height, true
 	}
 	return row
 }
@@ -1756,10 +1757,17 @@ func settingsShownEntry(e settings.Entry, raw string) settings.Entry {
 	if !slices.Contains(e.Legacy, raw) || slices.Contains(e.Options, raw) {
 		return e
 	}
-	e.Options = append(slices.Clone(e.Options), raw)
-	if len(e.OptionLabels) > 0 {
-		e.OptionLabels = append(slices.Clone(e.OptionLabels), settingsOptionLabel(raw))
+	if len(e.OptionLabels) == 0 {
+		for _, option := range e.Options {
+			e.OptionLabels = append(e.OptionLabels, settingsOptionLabel(option))
+		}
 	}
+	label := settingsOptionLabel(raw)
+	if raw == "" {
+		label = "Not set"
+	}
+	e.Options = append(slices.Clone(e.Options), raw)
+	e.OptionLabels = append(slices.Clone(e.OptionLabels), label)
 	return e
 }
 

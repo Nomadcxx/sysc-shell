@@ -191,3 +191,19 @@ func TestBlendMaskImageIgnoresDegenerateRasters(t *testing.T) {
 		}
 	}
 }
+
+// A symbolic icon's marked pixels follow the surface's text colour, so a theme
+// change needs no second decode; its coloured parts do not.
+func TestImageInkPaintsInTheTextColour(t *testing.T) {
+	img := &ui.Image{Width: 2, Height: 1, Stride: 8, Pix: []byte{0x36, 0x34, 0x2e, 255, 0, 0, 200, 255}, Ink: []byte{1, 0}}
+	for _, text := range []Color{{R: 240, G: 241, B: 242, A: 255}, {R: 10, G: 11, B: 12, A: 255}} {
+		c := &Canvas{Pix: make([]byte, 8), Width: 2, Height: 1, Stride: 8}
+		paintImageMasked(c, ui.Rect{W: 2, H: 1}, img, nil, text)
+		if got, want := [4]byte(c.Pix[:4]), [4]byte{text.B, text.G, text.R, 255}; got != want {
+			t.Fatalf("marked pixel = %v, want %v", got, want)
+		}
+		if got := [4]byte(c.Pix[4:]); got != [4]byte{0, 0, 200, 255} {
+			t.Fatalf("coloured pixel = %v, want it unchanged", got)
+		}
+	}
+}

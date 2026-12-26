@@ -146,3 +146,34 @@ func firstBluetoothDeviceAction(root *ui.Node) string {
 	}
 	return ""
 }
+
+// BlueZ names an icon audio-headphones or input-keyboard; matching only the
+// bare kind gave every device the same generic glyph.
+func TestBluetoothDeviceGlyphKnowsBlueZNames(t *testing.T) {
+	for hint, want := range map[string]string{
+		"audio-headphones": "headphones", "audio-headset": "headphones", "audio-card": "speaker",
+		"input-keyboard": "keyboard", "input-mouse": "mouse", "input-gaming": "sports_esports",
+		"phone": "smartphone", "computer": "desktop_windows", "headphones": "headphones", "": "devices_other",
+	} {
+		if got := bluetoothDeviceGlyph(hint); got != want {
+			t.Errorf("glyph for %q = %q, want %q", hint, got, want)
+		}
+	}
+}
+
+func TestBluetoothDeviceSummaryIsWhatAPersonCanUse(t *testing.T) {
+	battery, near, far := uint8(78), int16(-50), int16(-90)
+	for _, tc := range []struct {
+		device services.BluetoothDevice
+		want   string
+	}{
+		{services.BluetoothDevice{Address: "AA:01", Battery: &battery}, "Battery 78%"},
+		{services.BluetoothDevice{Address: "AA:01", RSSI: &near}, "Strong signal"},
+		{services.BluetoothDevice{Address: "AA:01", RSSI: &far}, "Weak signal"},
+		{services.BluetoothDevice{Address: "AA:01"}, "AA:01"},
+	} {
+		if got := bluetoothDeviceSummary(tc.device, nil); got != tc.want {
+			t.Errorf("summary = %q, want %q", got, tc.want)
+		}
+	}
+}

@@ -965,11 +965,14 @@ func TestFailedProfileImageIsRemembered(t *testing.T) {
 func TestHomeUnavailableControlsAreDisabledAndBatteryIsAReadout(t *testing.T) {
 	h := &PanelHost{id: PanelControlCenter, section: "home", theme: DefaultTheme()}
 	home := ccHome(&Registry{}, h)
-	for _, name := range []string{"Mute", "Power profile", "Volume", "Brightness"} {
+	for _, name := range []string{"Mute", "Power profile", "Volume"} {
 		n := findByName(home, name)
 		if n == nil || !n.State.Has(ui.StateDisabled) {
 			t.Errorf("unavailable %s = %+v, want disabled", name, n)
 		}
+	}
+	if findByName(home, "Brightness") != nil || !treeHasText(home, "No adjustable display found") {
+		t.Error("Brightness with no adjustable display should say so in place of its slider")
 	}
 	battery := findNode(home, func(n *ui.Node) bool {
 		return n.Kind == ui.KindCapsule && strings.Contains(renderText(n), "Battery")
@@ -1169,6 +1172,10 @@ func TestControlCentreNativePagesFillTheBody(t *testing.T) {
 func TestControlCentreNotificationsClearAllUsesServiceScopes(t *testing.T) {
 	r := &Registry{notify: newNotifyState(), notifySender: &fakeNotifySender{}}
 	h := &PanelHost{id: PanelControlCenter, section: "notifications", theme: DefaultTheme()}
+	if n := findByName(ccNotifications(r, h), "Clear all"); n == nil || n.Action != "" || !n.State.Has(ui.StateDisabled) {
+		t.Fatalf("Clear all with nothing to clear = %+v, want it disabled", n)
+	}
+	r.notify.history = append(r.notify.history, protocol.HistoryEntry{ID: 1, Summary: "Hello"})
 	h.root = ccNotifications(r, h)
 	h.focus = ui.Focusables(h.root)
 	h.roving.Count = len(h.focus)

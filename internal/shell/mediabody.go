@@ -94,12 +94,18 @@ func mediaNowPlaying(r *Registry, h *PanelHost, state services.MediaState, m the
 		Kind: ui.KindCapsule, Fill: ui.FillContainerHigh, Shape: ui.ShapeCard,
 		Children: []*ui.Node{{Kind: ui.KindStack, Children: []*ui.Node{
 			background,
-			{Kind: ui.KindCapsule, Fill: ui.FillScrim, Shape: ui.ShapeCard},
-			{Kind: ui.KindColumn, Padding: m.CardPadding, Opacity: 80, Children: []*ui.Node{{
+			mediaVeil(),
+			{Kind: ui.KindColumn, Padding: m.CardPadding, Children: []*ui.Node{{
 				Kind: ui.KindRow, Gap: theme.MarginL, Children: foregroundChildren,
 			}}},
 		}}},
 	}
+}
+
+// mediaVeil covers cover art with the card's own colour, so the words over it
+// keep the theme's contrast in light and dark. With no art it is the card.
+func mediaVeil() *ui.Node {
+	return &ui.Node{Kind: ui.KindCapsule, Fill: ui.FillContainerHigh, Shape: ui.ShapeCard, Opacity: 80}
 }
 
 func mediaButton(icon, action, name string, enabled bool) *ui.Node {

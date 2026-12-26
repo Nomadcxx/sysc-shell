@@ -299,10 +299,12 @@ func (w *Worker) load(ctx context.Context, name string, width, height, nominal i
 		return nil
 	}
 	if strings.EqualFold(filepath.Ext(path), ".svg") {
-		if img := decodeSVG(data, width, height); img != nil {
-			return img
+		img := decodeSVG(data, width, height)
+		if img == nil {
+			img = w.fallBackToRaster(ctx, name, path, width, height, nominal)
 		}
-		return w.fallBackToRaster(ctx, name, path, width, height, nominal)
+		markInk(img, path, data)
+		return img
 	}
 	return decodeRaster(data, width, height)
 }
@@ -561,6 +563,7 @@ func compose(base, overlay *ui.Image) *ui.Image {
 	out := &ui.Image{
 		Width: base.Width, Height: base.Height, Stride: base.Stride,
 		Pix: append([]byte(nil), base.Pix...),
+		Ink: append([]byte(nil), base.Ink...),
 	}
 	originX, originY := base.Width/2, base.Height/2
 	for y := range base.Height - originY {
@@ -582,6 +585,16 @@ func compose(base, overlay *ui.Image) *ui.Image {
 			inverse := 255 - alpha
 			for i := range 4 {
 				out.Pix[to+i] = uint8(uint32(overlay.Pix[from+i]) + uint32(out.Pix[to+i])*inverse/255)
+			}
+			// A blended edge takes whichever icon covers more of it.
+			if alpha >= 128 && out.Ink != nil {
+				out.Ink[(originY+y)*out.Width+originX+x] = 0
+			}
+			if alpha >= 128 && overlay.Ink != nil && overlay.Ink[srcY*overlay.Width+srcX] != 0 {
+				if out.Ink == nil {
+					out.Ink = make([]byte, out.Width*out.Height)
+				}
+				out.Ink[(originY+y)*out.Width+originX+x] = 1
 			}
 		}
 	}

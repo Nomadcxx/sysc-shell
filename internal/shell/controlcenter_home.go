@@ -168,7 +168,7 @@ func ccHomeMediaCard(r *Registry, h *PanelHost, media services.MediaState, width
 		if art := mediaArtImageLocked(r, h.output, media.ArtKey, ccHomeTopH); art != nil {
 			layers = append(layers,
 				&ui.Node{Kind: ui.KindImage, Image: art, ImageSize: ccHomeTopH, Background: true, Shape: ui.ShapeCard},
-				&ui.Node{Kind: ui.KindCapsule, Fill: ui.FillScrim, Shape: ui.ShapeCard})
+				mediaVeil())
 		}
 	}
 	card.Children = []*ui.Node{{Kind: ui.KindStack, Children: append(layers, foreground)}}
@@ -415,6 +415,9 @@ func ccHomeTiles(m theme.Metrics, h *PanelHost, snap services.Snapshot, audio se
 	profileTile := ccQuickTile(m, tileW, "balance", cardT(tr, "cc.profile", "Profile"), profile, "cc:profile:"+nextProfile, false)
 	profileTile.Name = cardT(tr, "session.power_profile", "Power profile")
 	if nextProfile == "" {
+		profileTile = ccQuickTile(m, tileW, "balance", cardT(tr, "cc.profile", "Profile"), h.say("Unavailable"), "", false)
+		profileTile.Name = cardT(tr, "session.power_profile", "Power profile")
+		profileTile.Tooltip = h.say("Install power-profiles-daemon to choose a profile")
 		ccDisable(profileTile)
 	}
 	// Battery is a readout in the same filled tile as its neighbours: one
@@ -443,7 +446,14 @@ func ccBrightnessRows(m theme.Metrics, single services.BrightnessState, singleOK
 	label := cardT(tr, "cc.brightness", "Brightness")
 	switch {
 	case len(displays) <= 1:
-		return []*ui.Node{ccHomeSlider(m, "brightness_high", label, "cc:brightness", single.Level, singleOK, body)}
+		row := ccHomeSlider(m, "brightness_high", label, "cc:brightness", single.Level, singleOK, body)
+		if !singleOK {
+			// Most desktop screens have no brightness the shell can set.
+			cells := row.Children[0]
+			cells.Children = append(cells.Children[:2:2], &ui.Node{
+				Kind: ui.KindText, Text: phrase(tr, "No adjustable display found"), Tone: ui.ToneSubtle})
+		}
+		return []*ui.Node{row}
 	case len(displays) == 2:
 		half := (body - ccHomeGap) / 2
 		row := &ui.Node{Kind: ui.KindRow, Height: ccHomeSliderH, Gap: ccHomeGap}

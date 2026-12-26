@@ -406,7 +406,7 @@ func ccAudioPage(h *PanelHost, tr translateFunc, state services.AudioState, ok b
 	if source.ID != 0 {
 		inName = cmp.Or(source.Description, source.Name)
 	} else if ready {
-		inName = cardT(tr, "cc.unavailable", "unavailable")
+		inName = phrase(tr, "No microphone found")
 	}
 	input := ccLevel{
 		icon: audioRoleIcon("Input", source.Muted), label: inName,
@@ -1189,6 +1189,7 @@ func ccNotifications(r *Registry, h *PanelHost) *ui.Node {
 		cards = append(cards, historyCardWithMetrics(entry, now, raster, false, tr, m))
 	}
 	if len(cards) == 0 {
+		ccDisable(controls.Children[0].Children[1])
 		empty := monitorCard(m, []*ui.Node{
 			{Kind: ui.KindIcon, Icon: "notifications", IconSize: m.IconLarge, Tone: ui.ToneSubtle},
 			{Kind: ui.KindText, Text: cardT(tr, "notify.empty", "No notifications"), TextRole: theme.RoleLabel, Tone: ui.ToneSubtle, CenterX: true},
