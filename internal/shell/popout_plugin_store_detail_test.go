@@ -220,7 +220,7 @@ func TestPluginStorePendingOpReadsTheOutcomeFromTheListing(t *testing.T) {
 		{"remove queued", remove, store.Listing{Installed: &store.Record{Version: "1.4.0"}}, "Removing Timer…"},
 		{"remove done", remove, store.Listing{}, "Removed Timer. Its settings are kept."},
 	} {
-		if got := tc.op.status(tc.l); got != tc.want {
+		if got := tc.op.status(nil, tc.l); got != tc.want {
 			t.Errorf("%s: status = %q, want %q", tc.name, got, tc.want)
 		}
 	}

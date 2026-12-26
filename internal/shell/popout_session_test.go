@@ -711,6 +711,8 @@ func TestSessionPanelHoldsTheBatteryAndProfileCards(t *testing.T) {
 	// The registry's relays read the sample under reg.mu from the moment
 	// NewRegistry returns, so the test writes it under the same lock.
 	reg.mu.Lock()
+	reg.lookPath = func(name string) (string, error) { return "/usr/bin/" + name, nil }
+	reg.runArgvOutput = func([]string) (string, error) { return "", errors.New("not ready") }
 	reg.sample.Battery = &metrics.BatterySnapshot{
 		Present: true, ChargeValid: true, Charge: 0.24, State: metrics.BatteryDischarging,
 		TimeRemaining: 52 * time.Minute, RateWatts: 16.2,

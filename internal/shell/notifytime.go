@@ -38,6 +38,17 @@ func historyFilter(bucket string, ts, now time.Time) bool {
 	return false
 }
 
+// historyDay is the day bucket an entry belongs under. A timestamp ahead of
+// the clock counts as today rather than vanishing from the list.
+func historyDay(ts, now time.Time) string {
+	for _, bucket := range []string{"yesterday", "earlier"} {
+		if historyFilter(bucket, ts, now) {
+			return bucket
+		}
+	}
+	return "today"
+}
+
 func sameLocalDay(a, b time.Time) bool {
 	y1, m1, d1 := a.Date()
 	y2, m2, d2 := b.Date()

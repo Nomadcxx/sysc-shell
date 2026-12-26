@@ -356,6 +356,10 @@ func notificationCardWithMetrics(n protocol.Notification, raster *ui.Image, allo
 			markDefault(root, n.ID)
 			continue
 		}
+		if n.InlineReply && a.Key == "inline-reply" {
+			// The reply field below is this action.
+			continue
+		}
 		pills = append(pills, a)
 	}
 	rowWidth := width - 2*padding

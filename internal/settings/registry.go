@@ -153,9 +153,11 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		{
 			Path: "appearance.scheme", Label: "Colour scheme", Section: "Appearance", Group: "Colours & mode",
 			Describe: "The Material scheme the palette is generated through.",
-			Kind:     KindString,
-			Get:      func(c config.Config) string { return c.ThemeGen.Scheme },
-			Set:      setString(func(c *config.Config, v string) { c.ThemeGen.Scheme = v }),
+			Kind:     KindEnum,
+			Options:  schemeOptions, OptionLabels: schemeLabels,
+			Legacy: []string{cfg.ThemeGen.Scheme},
+			Get:    func(c config.Config) string { return c.ThemeGen.Scheme },
+			Set:    setEnum("appearance.scheme", schemeOptions, func(c *config.Config, v string) { c.ThemeGen.Scheme = v }),
 		},
 		{
 			Path: "appearance.mode", Label: "Colour mode", Section: "Appearance", Group: "Colours & mode",
@@ -611,7 +613,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		{
 			Path: "weather.latitude", Label: "Latitude", Section: "Weather", Group: "Place", Kind: KindString,
 			Describe: "Degrees north, -90 through 90. Setting it clears the city.",
-			Get:      getFloat(func(c config.Config) float64 { return c.Weather.Latitude }),
+			Get:      getCoordinate(func(c config.Config) float64 { return c.Weather.Latitude }),
 			Set: setFloat("weather.latitude", -90, 90, func(c *config.Config, f float64) {
 				c.Weather.Latitude = f
 				c.Weather.City = ""
@@ -621,7 +623,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		{
 			Path: "weather.longitude", Label: "Longitude", Section: "Weather", Group: "Place", Kind: KindString,
 			Describe: "Degrees east, -180 through 180. Setting it clears the city.",
-			Get:      getFloat(func(c config.Config) float64 { return c.Weather.Longitude }),
+			Get:      getCoordinate(func(c config.Config) float64 { return c.Weather.Longitude }),
 			Set: setFloat("weather.longitude", -180, 180, func(c *config.Config, f float64) {
 				c.Weather.Longitude = f
 				c.Weather.City = ""
@@ -649,8 +651,11 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 			Set: setEnum("weather.unit", weatherUnits, func(c *config.Config, v string) { c.Weather.Unit = v }),
 		},
 		{
-			Path: "weather.interval", Label: "Refresh every", Section: "Weather", Group: "Forecast", Kind: KindString,
-			Describe: "How often the forecast is fetched, as a duration such as 15m.",
+			Path: "weather.interval", Label: "Refresh every", Section: "Weather", Group: "Forecast", Kind: KindEnum,
+			Describe: "How often the forecast is fetched.",
+			Options:  weatherIntervals, OptionLabels: weatherIntervalLabels,
+			// A file may hold any duration; one the list lacks stays shown.
+			Legacy: []string{conciseDuration(cfg.Weather.Interval)},
 			Get: func(c config.Config) string {
 				if c.Weather.Interval <= 0 {
 					return conciseDuration(defaultWeatherInterval)
@@ -840,10 +845,35 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		})
 	}
 	r.resolveDefaults()
+	r.nameOptions()
 	return r
 }
 
 // insertAfter places e right after the entry at path, or appends it.
+// nameOptions gives every fixed choice a readable name where its entry did not
+// supply one, so a picker shows "Bottom center" and never bottom-center.
+func (r *Registry) nameOptions() {
+	for i := range r.entries {
+		e := &r.entries[i]
+		if e.Kind != KindEnum || len(e.OptionLabels) > 0 || e.Present == PresentSwatch {
+			continue
+		}
+		for _, option := range e.Options {
+			e.OptionLabels = append(e.OptionLabels, OptionLabel(option))
+		}
+	}
+}
+
+// OptionLabel turns a stored value into a label: "auto-pause" reads
+// "Auto pause".
+func OptionLabel(option string) string {
+	s := strings.NewReplacer("-", " ", "_", " ").Replace(option)
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
 func (r *Registry) insertAfter(path string, e Entry) {
 	for i := range r.entries {
 		if r.entries[i].Path == path {
@@ -975,14 +1005,25 @@ var (
 	elevationNames = []string{
 		string(theme.ElevationNone), string(theme.ElevationSubtle), string(theme.ElevationStandard),
 	}
-	weatherUnits        = []string{"celsius", "fahrenheit"}
-	wallpaperScales     = []string{"fill", "stretch", "original", "panscan"}
-	wallpaperFPS        = []string{"30", "60", "100"}
-	wallpaperHidden     = []string{"none", "auto-pause", "auto-stop"}
-	wallpaperCycleModes = []string{"interval", "time"}
-	wallpaperOnBattery  = []string{"keep", "pause", "limit-10"}
-	wallpaperLowBattery = []string{"off", "10", "15", "20", "25", "30"}
-	osdPositions        = []string{
+	// The Material schemes matugen generates.
+	schemeOptions = []string{
+		"scheme-tonal-spot", "scheme-content", "scheme-expressive", "scheme-fidelity", "scheme-fruit-salad",
+		"scheme-monochrome", "scheme-neutral", "scheme-rainbow", "scheme-vibrant",
+	}
+	schemeLabels = []string{
+		"Tonal spot (standard)", "Content", "Expressive", "Fidelity", "Fruit salad",
+		"Monochrome", "Neutral", "Rainbow", "Vibrant",
+	}
+	weatherIntervals      = []string{"15m", "30m", "1h", "2h", "3h", "6h"}
+	weatherIntervalLabels = []string{"15 minutes", "30 minutes", "1 hour", "2 hours", "3 hours", "6 hours"}
+	weatherUnits          = []string{"celsius", "fahrenheit"}
+	wallpaperScales       = []string{"fill", "stretch", "original", "panscan"}
+	wallpaperFPS          = []string{"30", "60", "100"}
+	wallpaperHidden       = []string{"none", "auto-pause", "auto-stop"}
+	wallpaperCycleModes   = []string{"interval", "time"}
+	wallpaperOnBattery    = []string{"keep", "pause", "limit-10"}
+	wallpaperLowBattery   = []string{"off", "10", "15", "20", "25", "30"}
+	osdPositions          = []string{
 		"top-left", "top-center", "top-right",
 		"center-left", "center", "center-right",
 		"bottom-left", "bottom-center", "bottom-right",
@@ -1616,6 +1657,18 @@ func toggleToken(list []string, token string, on bool) []string {
 
 func getFloat(read func(config.Config) float64) Getter {
 	return func(c config.Config) string { return strconv.FormatFloat(read(c), 'f', -1, 64) }
+}
+
+// getCoordinate is getFloat for one half of a place. Until a place is set by
+// its coordinates there is none to show, and 0, 0 is a real place at sea.
+func getCoordinate(read func(config.Config) float64) Getter {
+	number := getFloat(read)
+	return func(c config.Config) string {
+		if c.Weather.City != "" || (c.Weather.Latitude == 0 && c.Weather.Longitude == 0) {
+			return ""
+		}
+		return number(c)
+	}
 }
 
 func setFloat(path string, min, max float64, assign func(*config.Config, float64)) Setter {

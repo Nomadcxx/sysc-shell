@@ -29,17 +29,23 @@ func (r *Registry) Localized(locale string) *Registry {
 	if locale == "" || locale == "en" {
 		return r
 	}
+	// A setting's own key wins, for wording that needs its context. Most do
+	// not, and are translated once as a phrase; that also covers the widget
+	// rows, whose paths depend on where the widget sits.
+	said := func(key, english string) string {
+		return i18n.T(locale, key, i18n.T(locale, "phrase."+english, english))
+	}
 	out := &Registry{entries: make([]Entry, len(r.entries))}
 	for i, e := range r.entries {
-		e.Label = i18n.T(locale, "settings.label."+e.Path, e.Label)
-		e.Describe = i18n.T(locale, "settings.describe."+e.Path, e.Describe)
+		e.Label = said("settings.label."+e.Path, e.Label)
+		e.Describe = said("settings.describe."+e.Path, e.Describe)
 		if e.EmptyLabel != "" {
-			e.EmptyLabel = i18n.T(locale, "settings.empty."+e.Path, e.EmptyLabel)
+			e.EmptyLabel = said("settings.empty."+e.Path, e.EmptyLabel)
 		}
 		if len(e.OptionLabels) == len(e.Options) && len(e.OptionLabels) > 0 {
 			labels := make([]string, len(e.OptionLabels))
 			for j, label := range e.OptionLabels {
-				labels[j] = i18n.T(locale, "settings.option."+e.Path+"."+e.Options[j], label)
+				labels[j] = said("settings.option."+e.Path+"."+e.Options[j], label)
 			}
 			e.OptionLabels = labels
 		}

@@ -34,27 +34,28 @@ type pluginStorePendingOp struct {
 	prevErr            error
 }
 
-func (op *pluginStorePendingOp) status(l store.Listing) string {
+func (op *pluginStorePendingOp) status(h *PanelHost, l store.Listing) string {
 	switch {
 	case l.Err != nil && l.Err != op.prevErr:
 		return ""
 	case op.remove && l.Installed == nil:
-		return "Removed " + op.name + ". Its settings are kept."
+		return h.sayf("Removed %s. Its settings are kept.", op.name)
 	case op.remove:
-		return "Removing " + op.name + "…"
+		return h.sayf("Removing %s…", op.name)
 	case l.Installed != nil && l.Installed.Version == op.version:
-		done := "Installed "
+		done := "Installed %s %s"
 		if op.update {
-			done = "Updated "
+			done = "Updated %s %s"
 		}
+		next := "Enable it to start it."
 		if op.enabled {
-			return done + op.name + " " + op.version + ". It is enabled and starts now."
+			next = "It is enabled and starts now."
 		}
-		return done + op.name + " " + op.version + ". Enable it to start it."
+		return h.sayf(done, op.name, op.version) + ". " + h.say(next)
 	case op.update:
-		return "Updating " + op.name + " to " + op.version + "…"
+		return h.sayf("Updating %s to %s…", op.name, op.version)
 	default:
-		return "Installing " + op.name + " " + op.version + "…"
+		return h.sayf("Installing %s %s…", op.name, op.version)
 	}
 }
 
@@ -101,7 +102,7 @@ func launchURL(raw string, reportExitError func(error)) error {
 func pluginStoreDetail(r *Registry, h *PanelHost, key string, width int, metrics theme.Metrics) *ui.Node {
 	listing, ok := pluginStoreFind(r.pluginStoreSnapshot.Listings, key)
 	if !ok {
-		return &ui.Node{Kind: ui.KindText, Text: "Plugin no longer available", TextRole: theme.RoleBody}
+		return &ui.Node{Kind: ui.KindText, Text: h.say("Plugin no longer available"), TextRole: theme.RoleBody}
 	}
 	enabled := slices.Contains(r.cfg.Plugins.Enabled, listing.Entry.ID)
 	pinned := h.pluginStoreConsent
@@ -131,7 +132,7 @@ func pluginStoreDetail(r *Registry, h *PanelHost, key string, width int, metrics
 	body := max(width-theme.MarginM, 1) // room for the scroll bar
 	children := []*ui.Node{pluginStoreDetailSummary(r, h, detail, body, metrics)}
 	if op := h.pluginStorePending; op != nil && op.key == key {
-		if text := op.status(listing); text != "" {
+		if text := op.status(h, listing); text != "" {
 			note := h.wrappedText(text, theme.RoleBody, ui.ToneAccent, body, 0)
 			note.Key = "store-detail-note"
 			children = append(children, note)
@@ -151,7 +152,7 @@ func pluginStoreDetail(r *Registry, h *PanelHost, key string, width int, metrics
 		children = append(children, &ui.Node{Kind: ui.KindSeparator, Width: body})
 		children = append(children, markdownNodes(detail.Readme, body, metrics, h.measureText())...)
 	}
-	header := pluginStoreDetailHeader(detail, enabled, consentOpen || h.pluginStoreRemoveConfirm, width, metrics)
+	header := pluginStoreDetailHeader(h, detail, enabled, consentOpen || h.pluginStoreRemoveConfirm, width, metrics)
 	headerH, _ := ui.ContentHeight(header, width, h.measureText())
 	bodyHeight := max(h.place.Panel.H-2*pluginStorePadding-headerH-pluginStoreGap, metrics.StandardControl)
 	return &ui.Node{Kind: ui.KindColumn, Gap: pluginStoreGap, Children: []*ui.Node{
@@ -168,32 +169,32 @@ func pluginStoreDetail(r *Registry, h *PanelHost, key string, width int, metrics
 // pluginStoreDetailHeader is back and the plugin's name at the start, and its
 // links, primary action and close pinned to the end (DMS's detail bar). While
 // a confirmation is open it carries the action, so the header drops its own.
-func pluginStoreDetailHeader(detail Detail, enabled, confirming bool, width int, metrics theme.Metrics) *ui.Node {
+func pluginStoreDetailHeader(h *PanelHost, detail Detail, enabled, confirming bool, width int, metrics theme.Metrics) *ui.Node {
 	var actions []*ui.Node
 	if detail.Homepage != "" {
-		actions = append(actions, pluginStoreIconButton("store-open-homepage", "Open homepage", "link", metrics))
+		actions = append(actions, pluginStoreIconButton("store-open-homepage", h.say("Open homepage"), "link", metrics))
 	}
 	if detail.ReleaseNotes != "" {
-		actions = append(actions, pluginStoreIconButton("store-open-release-notes", "Open release notes", "description", metrics))
+		actions = append(actions, pluginStoreIconButton("store-open-release-notes", h.say("Open release notes"), "description", metrics))
 	}
 	// With no action to offer, the reason sits where the action would. An
 	// installed plugin leads with using it; removing it is the quiet choice.
 	if !confirming {
 		if detail.InstalledVersion != "" {
-			actions = append(actions, pluginStoreIconButton("store-remove", "Remove "+detail.Title, "delete", metrics))
+			actions = append(actions, pluginStoreIconButton("store-remove", h.sayf("Remove %s", detail.Title), "delete", metrics))
 			if enabled {
-				actions = append(actions, pluginStoreButton("store-plugin-settings", "Settings", metrics))
+				actions = append(actions, pluginStoreButton("store-plugin-settings", h.say("Settings"), metrics))
 			} else {
-				actions = append(actions, pluginStoreFilledButton("store-enable", "Enable", "check", ui.FillSoft, metrics))
+				actions = append(actions, pluginStoreFilledButton("store-enable", h.say("Enable"), "check", ui.FillSoft, metrics))
 			}
 		}
-		if primary := pluginStoreDetailPrimary(detail, metrics); primary != nil {
+		if primary := pluginStoreDetailPrimary(h, detail, metrics); primary != nil {
 			actions = append(actions, primary)
 		}
 	}
-	actions = append(actions, pluginStoreIconButton("store-close", "Close", "close", metrics))
+	actions = append(actions, pluginStoreIconButton("store-close", h.say("Close"), "close", metrics))
 	lead := &ui.Node{Kind: ui.KindRow, Gap: theme.MarginS, Children: []*ui.Node{
-		pluginStoreIconButton("store-back", "Back to plugins", "chevron_left", metrics),
+		pluginStoreIconButton("store-back", h.say("Back to plugins"), "chevron_left", metrics),
 		{Kind: ui.KindIcon, Icon: detail.Glyph, IconSize: metrics.IconNormal},
 		{Kind: ui.KindText, Text: detail.Title, Role: "heading", TextRole: theme.RoleTitle, MaxWidth: max(width/2, 1)}, // the actions take the other half
 	}}
@@ -247,17 +248,17 @@ func pluginStoreDetailSummary(r *Registry, h *PanelHost, detail Detail, width in
 	infoW := max(width-imageWidth-pluginStoreGap, 1)
 	var tags []*ui.Node
 	for _, badge := range detail.Badges {
-		tags = append(tags, pluginStoreTag(badge.Label, pluginStoreBadgeFill(badge.Tone), infoW))
+		tags = append(tags, pluginStoreTag(badgeText(h, badge), pluginStoreBadgeFill(badge.Tone), infoW))
 	}
 	if detail.Category != "" {
-		tags = append(tags, pluginStoreTag(categoryLabel(detail.Category), ui.FillContainerHighest, infoW))
+		tags = append(tags, pluginStoreTag(h.say(categoryLabel(detail.Category)), ui.FillContainerHighest, infoW))
 	}
 	if detail.InstalledVersion != "" {
-		tags = append(tags, pluginStoreTag("Installed v"+detail.InstalledVersion, ui.FillSoft, infoW))
+		tags = append(tags, pluginStoreTag(h.sayf("Installed v%s", detail.InstalledVersion), ui.FillSoft, infoW))
 	}
 	var meta []string
 	if detail.Author != "" {
-		meta = append(meta, "by "+detail.Author)
+		meta = append(meta, h.sayf("by %s", detail.Author))
 	}
 	if detail.Version != "" {
 		meta = append(meta, "v"+detail.Version)
@@ -274,14 +275,14 @@ func pluginStoreDetailSummary(r *Registry, h *PanelHost, detail Detail, width in
 		info = append(info, h.wrappedText(detail.Description, theme.RoleBody, ui.ToneNormal, infoW, 0))
 	}
 	info = append(info,
-		pluginStoreChipSection(h, "Capabilities", detail.Capabilities, nil, infoW),
-		pluginStoreChipSection(h, "Requires", detail.RequiredCommands, detail.MissingCommands, infoW),
+		pluginStoreChipSection(h, h.say("Capabilities"), detail.Capabilities, nil, infoW),
+		pluginStoreChipSection(h, h.say("Requires"), detail.RequiredCommands, detail.MissingCommands, infoW),
 	)
 	if commit := detail.CatalogCommit; commit != "" {
-		info = append(info, &ui.Node{Kind: ui.KindText, Text: "Catalog commit " + commit[:min(len(commit), 12)], TextRole: theme.RoleCaption, Tone: ui.ToneSubtle, Tabular: true})
+		info = append(info, &ui.Node{Kind: ui.KindText, Text: h.say("Catalog commit") + " " + commit[:min(len(commit), 12)], TextRole: theme.RoleCaption, Tone: ui.ToneSubtle, Tabular: true})
 	}
 	if mediaLabel != "" {
-		info = append(info, &ui.Node{Kind: ui.KindText, Text: mediaLabel, TextRole: theme.RoleCaption, Tone: ui.ToneSubtle})
+		info = append(info, &ui.Node{Kind: ui.KindText, Text: h.say(mediaLabel), TextRole: theme.RoleCaption, Tone: ui.ToneSubtle})
 	}
 	return &ui.Node{Kind: ui.KindRow, Gap: pluginStoreGap, Children: []*ui.Node{
 		image,
@@ -303,14 +304,14 @@ func pluginStoreChipSection(h *PanelHost, title string, values, missing []string
 	var chips []*ui.Node
 	for _, v := range values {
 		if slices.Contains(missing, v) {
-			chips = append(chips, pluginStoreTag(v+" · not found", ui.FillErrorContainer, width))
+			chips = append(chips, pluginStoreTag(v+" · "+h.say("not found"), ui.FillErrorContainer, width))
 			continue
 		}
 		chips = append(chips, pluginStoreTag(v, ui.FillContainerHighest, width))
 	}
 	body := h.flowRows(chips, width, theme.MarginXS)
 	if len(values) == 0 {
-		body = &ui.Node{Kind: ui.KindText, Text: "None", TextRole: theme.RoleCaption, Tone: ui.ToneSubtle}
+		body = &ui.Node{Kind: ui.KindText, Text: h.say("None"), TextRole: theme.RoleCaption, Tone: ui.ToneSubtle}
 	}
 	return &ui.Node{Kind: ui.KindColumn, Gap: theme.MarginXS, Children: []*ui.Node{
 		{Kind: ui.KindText, Text: title, TextRole: theme.RoleLabel},
@@ -318,12 +319,12 @@ func pluginStoreChipSection(h *PanelHost, title string, values, missing []string
 	}}
 }
 
-func pluginStoreDetailPrimary(detail Detail, metrics theme.Metrics) *ui.Node {
+func pluginStoreDetailPrimary(h *PanelHost, detail Detail, metrics theme.Metrics) *ui.Node {
 	switch detail.Action {
 	case ActionInstall:
-		return pluginStoreFilledButton("store-primary", "Install", "download", ui.FillAccent, metrics)
+		return pluginStoreFilledButton("store-primary", h.say("Install"), "download", ui.FillAccent, metrics)
 	case ActionUpdate:
-		return pluginStoreFilledButton("store-primary", "Update", "restart_alt", ui.FillAccent, metrics)
+		return pluginStoreFilledButton("store-primary", h.say("Update"), "restart_alt", ui.FillAccent, metrics)
 	case ActionRemove:
 		return nil // installed and current: the header offers Settings and Remove
 	}
@@ -331,16 +332,16 @@ func pluginStoreDetailPrimary(detail Detail, metrics theme.Metrics) *ui.Node {
 	if text == "" {
 		text = "Unavailable"
 	}
-	return pluginStoreTag(strings.ToUpper(text[:1])+text[1:], ui.FillContainerHighest, pluginStoreMinCardWidth)
+	return pluginStoreTag(h.say(strings.ToUpper(text[:1])+text[1:]), ui.FillContainerHighest, pluginStoreMinCardWidth)
 }
 
 // pluginStoreConfirmRow is Cancel then the confirming action, at the end of
 // the block the way every other confirmation in the shell reads.
-func pluginStoreConfirmRow(width int, confirm *ui.Node, metrics theme.Metrics) *ui.Node {
+func pluginStoreConfirmRow(h *PanelHost, width int, confirm *ui.Node, metrics theme.Metrics) *ui.Node {
 	return &ui.Node{Kind: ui.KindRow, PinEnd: true, Width: width, Height: metrics.CompactControl, Children: []*ui.Node{
 		{Kind: ui.KindText, Text: ""},
 		{Kind: ui.KindRow, Gap: theme.MarginXS, Children: []*ui.Node{
-			pluginStoreButton("store-cancel-confirmation", "Cancel", metrics),
+			pluginStoreButton("store-cancel-confirmation", h.say("Cancel"), metrics),
 			confirm,
 		}},
 	}}
@@ -352,11 +353,11 @@ func pluginStoreConsentBlock(h *PanelHost, detail Detail, width int, metrics the
 	if detail.Action == ActionUpdate {
 		verb, icon = "Update", "restart_alt"
 	}
-	lines := []*ui.Node{{Kind: ui.KindText, Text: verb + " " + detail.Title + "?", TextRole: theme.RoleTitle}}
+	lines := []*ui.Node{{Kind: ui.KindText, Text: h.sayf(verb+" %s?", detail.Title), TextRole: theme.RoleTitle}}
 	for _, line := range detail.ConsentLines {
 		lines = append(lines, h.wrappedText(line, theme.RoleCaption, ui.ToneNormal, inner, 0))
 	}
-	lines = append(lines, pluginStoreConfirmRow(inner, pluginStoreFilledButton("store-confirm", "Confirm "+verb, icon, ui.FillAccent, metrics), metrics))
+	lines = append(lines, pluginStoreConfirmRow(h, inner, pluginStoreFilledButton("store-confirm", h.say("Confirm "+verb), icon, ui.FillAccent, metrics), metrics))
 	return &ui.Node{Kind: ui.KindCapsule, Width: width, Padding: metrics.CardPadding, Fill: ui.FillContainerHigh, Shape: ui.ShapeMedium, Children: []*ui.Node{
 		{Kind: ui.KindColumn, Gap: theme.MarginXS, Children: lines},
 	}}
@@ -366,9 +367,9 @@ func pluginStoreRemoveBlock(h *PanelHost, detail Detail, width int, metrics them
 	inner := max(width-2*metrics.CardPadding, 1)
 	return &ui.Node{Kind: ui.KindCapsule, Width: width, Padding: metrics.CardPadding, Fill: ui.FillContainerHigh, Shape: ui.ShapeMedium, Children: []*ui.Node{
 		{Kind: ui.KindColumn, Gap: theme.MarginXS, Children: []*ui.Node{
-			{Kind: ui.KindText, Text: "Remove " + detail.Title + "?", TextRole: theme.RoleTitle},
-			{Kind: ui.KindText, Text: "Its settings and enabled state are kept.", TextRole: theme.RoleCaption},
-			pluginStoreConfirmRow(inner, pluginStoreFilledButton("store-confirm", "Confirm Remove", "delete", ui.FillErrorContainer, metrics), metrics),
+			{Kind: ui.KindText, Text: h.sayf("Remove %s?", detail.Title), TextRole: theme.RoleTitle},
+			{Kind: ui.KindText, Text: h.say("Its settings and enabled state are kept."), TextRole: theme.RoleCaption},
+			pluginStoreConfirmRow(h, inner, pluginStoreFilledButton("store-confirm", h.say("Confirm Remove"), "delete", ui.FillErrorContainer, metrics), metrics),
 		}},
 	}}
 }
@@ -575,4 +576,13 @@ func (r *Registry) pluginStoreDetailLocale(h *PanelHost) string {
 		return settingsLocale(h)
 	}
 	return r.pluginStoreLocale()
+}
+
+// badgeText is a badge in the panel's language, or a source's name as its
+// owner wrote it.
+func badgeText(h *PanelHost, badge Badge) string {
+	if badge.Tone == BadgeSource {
+		return badge.Label
+	}
+	return h.say(badge.Label)
 }

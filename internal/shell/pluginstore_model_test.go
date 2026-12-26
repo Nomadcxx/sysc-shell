@@ -274,7 +274,7 @@ func TestTheConsentCardStatesTheBoundaryInForce(t *testing.T) {
 		{"declared, no landlock", declared, 0,
 			"This kernel provides no filesystem confinement. It runs as your user with full file and network access."},
 	} {
-		if got := boundaryLine(tc.fs, tc.abi); got != tc.want {
+		if got := boundaryLine(tc.fs, tc.abi, plainWords); got != tc.want {
 			t.Errorf("%s:\n got %q\nwant %q", tc.name, got, tc.want)
 		}
 	}
@@ -317,3 +317,5 @@ func TestPluginStoreDetailSaysNothingWhenRequiredCommandsArePresent(t *testing.T
 		}
 	}
 }
+
+func plainWords(english string) string { return english }

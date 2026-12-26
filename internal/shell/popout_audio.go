@@ -36,7 +36,31 @@ func audioTree(r *Registry, h *PanelHost) *ui.Node {
 	}}
 }
 
+// audioServiceDown is what the page says when nothing answers for sound.
+const audioServiceDown = "The sound service is not running"
+
+// audioPanelFit is the height that holds the taller tab, up to the page's
+// share of the output: a mixer with two devices does not need two thirds of
+// the screen. Streams that start later scroll.
+func audioPanelFit(r *Registry, h *PanelHost, limit int) int {
+	m := h.metrics()
+	inner := max(h.place.Panel.W-2*m.PanelPadding, 1)
+	tallest := 0
+	for _, body := range []*ui.Node{audioVolumesTree(r, h), audioDevicesTree(r, h)} {
+		ht, err := ui.ContentHeight(body, inner, h.measureText())
+		if err != nil {
+			return limit
+		}
+		tallest = max(tallest, ht)
+	}
+	return min(limit, 2*m.PanelPadding+audioHeaderCard(h, m).Height+theme.MarginL+tallest)
+}
+
 func audioHeaderCard(h *PanelHost, m theme.Metrics) *ui.Node {
+	return h.sayTree(audioHeader(h, m))
+}
+
+func audioHeader(h *PanelHost, m theme.Metrics) *ui.Node {
 	well := m.StandardControl
 	rowH := h.headlineRowHeight("Audio")
 	closeSz := m.CompactControl
@@ -84,10 +108,20 @@ func audioSegment(h *PanelHost, action, label string, selected bool) *ui.Node {
 func audioVolumesTree(r *Registry, h *PanelHost) *ui.Node {
 	snap, stale, unavailable := audioMixerState(r)
 	discardStaleAudioRouteMenu(h, snap)
+	output, input := audioDefaultNode(snap.Sinks, "Output"), audioDefaultNode(snap.Sources, "Input")
+	if unavailable && len(snap.Sinks) == 0 && len(snap.Sources) == 0 {
+		output.Description, input.Description = h.say(audioServiceDown), h.say(audioServiceDown)
+	}
+	if output.ID == 0 {
+		output.Description = h.say(output.Description)
+	}
+	if input.ID == 0 {
+		input.Description = h.say(input.Description)
+	}
 	rows := []*ui.Node{
-		audioVolumeCard(audioApplyPending(h, audioDefaultNode(snap.Sinks, "Output")), "Output", nil, h, nil),
-		audioVolumeCard(audioApplyPending(h, audioDefaultNode(snap.Sources, "Input")), "Input", nil, h, nil),
-		{Kind: ui.KindText, Text: fmt.Sprintf("Applications %d", len(snap.Streams)), TextRole: theme.RoleLabel, Height: 28}, // token-exempt: the applications label band, a measured text row with no counterpart in the density row
+		audioVolumeCard(audioApplyPending(h, output), "Output", nil, h, nil),
+		audioVolumeCard(audioApplyPending(h, input), "Input", nil, h, nil),
+		{Kind: ui.KindText, Text: h.sayf("Applications %d", len(snap.Streams)), TextRole: theme.RoleLabel, Height: 28}, // token-exempt: the applications label band, a measured text row with no counterpart in the density row
 	}
 	if unavailable {
 		audioDisable(rows[0])
@@ -99,7 +133,7 @@ func audioVolumesTree(r *Registry, h *PanelHost) *ui.Node {
 	}
 	if len(snap.Streams) == 0 {
 		rows = append(rows, &ui.Node{
-			Kind: ui.KindText, Text: "No applications playing audio",
+			Kind: ui.KindText, Text: h.say("No applications playing audio"),
 			TextRole: theme.RoleBody, CenterX: true,
 		})
 	} else {
@@ -121,26 +155,26 @@ func audioDevicesTree(r *Registry, h *PanelHost) *ui.Node {
 	m := h.metrics()
 	snap, _, unavailable := audioMixerState(r)
 	out := []*ui.Node{
-		{Kind: ui.KindText, Text: "Output device", TextRole: theme.RoleLabel},
+		{Kind: ui.KindText, Text: h.say("Output device"), TextRole: theme.RoleLabel},
 	}
 	if len(snap.Sinks) == 0 {
-		reason := "not available"
+		reason := "No speakers or headphones found"
 		if unavailable {
-			reason = "audio unavailable"
+			reason = audioServiceDown
 		}
-		out = append(out, &ui.Node{Kind: ui.KindText, Text: reason, TextRole: theme.RoleBody})
+		out = append(out, &ui.Node{Kind: ui.KindText, Text: h.say(reason), TextRole: theme.RoleBody})
 	} else {
 		for _, n := range snap.Sinks {
 			out = append(out, audioDeviceRow(n, m))
 		}
 	}
-	out = append(out, &ui.Node{Kind: ui.KindText, Text: "Input device", TextRole: theme.RoleLabel})
+	out = append(out, &ui.Node{Kind: ui.KindText, Text: h.say("Input device"), TextRole: theme.RoleLabel})
 	if len(snap.Sources) == 0 {
-		reason := "not available"
+		reason := "No microphone found"
 		if unavailable {
-			reason = "audio unavailable"
+			reason = audioServiceDown
 		}
-		out = append(out, &ui.Node{Kind: ui.KindText, Text: reason, TextRole: theme.RoleBody})
+		out = append(out, &ui.Node{Kind: ui.KindText, Text: h.say(reason), TextRole: theme.RoleBody})
 	} else {
 		for _, n := range snap.Sources {
 			out = append(out, audioDeviceRow(n, m))
@@ -245,6 +279,8 @@ func audioVolumeRow(n services.AudioNode, role string, icon *ui.Image, m theme.M
 func audioVolumeCard(n services.AudioNode, role string, icon *ui.Image, h *PanelHost, outputs []services.AudioNode) *ui.Node {
 	m := h.metrics()
 	row := audioVolumeRow(n, role, icon, m)
+	// The role is the shell's word; the name under it is the device's.
+	row.Children[1].Children[0].Text = h.say(role)
 	panelW := h.place.Panel.W
 	if panelW <= 0 {
 		panelW = panelTargetSize(PanelAudio).W
@@ -307,7 +343,10 @@ func audioDefaultNode(nodes []services.AudioNode, role string) services.AudioNod
 	if len(nodes) > 0 {
 		return nodes[0]
 	}
-	return services.AudioNode{Description: role}
+	if role == "Input" {
+		return services.AudioNode{Description: "No microphone found"}
+	}
+	return services.AudioNode{Description: "No speakers or headphones found"}
 }
 
 func audioMixerState(r *Registry) (services.AudioSnapshot, bool, bool) {
@@ -483,14 +522,14 @@ func audioRouteControl(h *PanelHost, stream services.AudioNode, sinks []services
 		if stream.Routeable {
 			label = "No available outputs"
 		}
-		return &ui.Node{Kind: ui.KindText, Text: label, Name: label, Role: "status", State: ui.StateDisabled}
+		return &ui.Node{Kind: ui.KindText, Text: h.say(label), Name: label, Role: "status", State: ui.StateDisabled}
 	}
 	if h != nil && h.menuPath == action && h.menu != nil && h.menu.Opened() {
 		if !sameAudioRouteSinks(h.audioRouteSinks, choices) {
 			clearAudioRouteMenu(h)
 		} else {
 			n := h.menu.Node()
-			n.Text = audioRouteLabel(stream, sinks)
+			n.Text = audioRouteLabel(h, stream, sinks)
 			n.Action = action
 			n.Name = audioRouteName(stream)
 			n.Role = "combobox"
@@ -507,7 +546,7 @@ func audioRouteControl(h *PanelHost, stream services.AudioNode, sinks []services
 		}
 	}
 	n := NewMenu(options, index).Node()
-	n.Text = audioRouteLabel(stream, sinks)
+	n.Text = audioRouteLabel(h, stream, sinks)
 	n.Action = action
 	n.Name = audioRouteName(stream)
 	n.Role = "combobox"
@@ -515,13 +554,13 @@ func audioRouteControl(h *PanelHost, stream services.AudioNode, sinks []services
 	return n
 }
 
-func audioRouteLabel(stream services.AudioNode, sinks []services.AudioNode) string {
+func audioRouteLabel(h *PanelHost, stream services.AudioNode, sinks []services.AudioNode) string {
 	for _, sink := range sinks {
 		if sink.ID == stream.OutputID {
-			return "Output: " + audioSinkLabel(sink)
+			return h.sayf("Output: %s", audioSinkLabel(sink))
 		}
 	}
-	return "Output: Unknown"
+	return h.say("Output: Unknown")
 }
 
 func audioRouteName(stream services.AudioNode) string {

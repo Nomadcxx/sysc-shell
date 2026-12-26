@@ -50,7 +50,7 @@ func processDetailCard(h *PanelHost, in monitorView, snap services.ProcessSnapsh
 		centreIconButton("cancel", "monitor:detail:close", "Close process view"),
 	}}
 	if !found {
-		return detailFrame(in.Metrics, buttons, &ui.Node{Kind: ui.KindText, Text: "Process exited", Tone: ui.ToneSubtle}, nil)
+		return h.sayTree(detailFrame(in.Metrics, buttons, &ui.Node{Kind: ui.KindText, Text: "Process exited", Tone: ui.ToneSubtle}, nil))
 	}
 	cpu := ccDash
 	if p.CPU.Valid {

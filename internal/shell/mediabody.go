@@ -47,8 +47,8 @@ func mediaBody(r *Registry, h *PanelHost) *ui.Node {
 	}
 	children := []*ui.Node{
 		mediaNowPlaying(r, h, state, m),
-		mediaTransport(state, m),
-		mediaPositionPlayers(state, position, players, m),
+		h.sayTree(mediaTransport(state, m)),
+		h.sayTree(mediaPositionPlayers(state, position, players, m)),
 	}
 	return &ui.Node{Kind: ui.KindColumn, Gap: theme.MarginL, Children: children}
 }

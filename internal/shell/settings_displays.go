@@ -34,13 +34,13 @@ const (
 // compositor until Preview arms a transaction, and only Keep persists.
 func displaysSettingsBody(r *Registry, h *PanelHost) *ui.Node {
 	if r == nil {
-		return settingsBody(h, theme.MarginL, settingsEmptyNote(displaysSection))
+		return settingsBody(h, theme.MarginL, settingsEmptyNote(h, displaysSection))
 	}
 	snapshot := r.displaysSnapshot
 	syncDisplaysDraftLocked(r, snapshot)
 
 	selected := displaysSelectedOutput(r, snapshot)
-	lead := displaysLead(r, snapshot)
+	lead := displaysLead(h, r, snapshot)
 	if len(snapshot.Outputs) > 0 {
 		lead = append(lead, displaysOutputSelector(h, r, snapshot, selected))
 		if r.displaysDiagram != nil {
@@ -65,7 +65,7 @@ func displaysSettingsBody(r *Registry, h *PanelHost) *ui.Node {
 			entries = append(entries, e)
 		}
 	}
-	content := settingsPageColumn(h, entries, lead...)
+	content := settingsPageColumn(h, sayDisplayEntries(h, entries), lead...)
 	content.Children = append(content.Children, displaysActions(h, r, snapshot))
 	if r.displaysService == nil {
 		content.Children = append([]*ui.Node{displaysAdoptCard(h, r)}, content.Children...)
@@ -86,7 +86,7 @@ func displaysSelectedOutput(r *Registry, snapshot displays.Snapshot) string {
 }
 
 func displaysOutputSelector(h *PanelHost, r *Registry, snapshot displays.Snapshot, selected string) *ui.Node {
-	e := settings.Entry{Path: "displays.selected", Label: "Display", Kind: settings.KindEnum, Present: settings.PresentMenu, Get: func(config.Config) string { return selected }}
+	e := settings.Entry{Path: "displays.selected", Label: h.say("Display"), Kind: settings.KindEnum, Present: settings.PresentMenu, Get: func(config.Config) string { return selected }}
 	for _, out := range snapshot.Outputs {
 		e.Options = append(e.Options, out.Name.Connector)
 		identity := strings.TrimSpace(out.Name.Make + " " + out.Name.Model)
@@ -146,24 +146,24 @@ func displaysArrangementImage(outputs []displays.Output, p Palette) *ui.Image {
 // failure never sits next to a claim that the settings were saved: the service's
 // note is dropped the moment this command failed, so the page cannot read
 // "Saved" over a refusal.
-func displaysLead(r *Registry, snapshot displays.Snapshot) []*ui.Node {
+func displaysLead(h *PanelHost, r *Registry, snapshot displays.Snapshot) []*ui.Node {
 	lead := []*ui.Node{{
-		Kind: ui.KindText, Text: displaysRootLine(r), Name: "Compositor configuration",
+		Kind: ui.KindText, Text: displaysRootLine(h, r), Name: "Compositor configuration",
 		TextRole: theme.RoleBody,
 	}}
-	if why := displaysRootWhy(r); why != "" {
+	if why := displaysRootWhy(h, r); why != "" {
 		lead = append(lead, &ui.Node{Kind: ui.KindText, Text: why, TextRole: theme.RoleCaption, Tone: ui.ToneSubtle})
 	}
 	// Without a service the adopt card says the page is not set up.
 	if r.displaysService != nil {
 		lead = append(lead, &ui.Node{
 			Kind:     ui.KindText,
-			Text:     "Preview applies your draft temporarily. Keep saves it to the compositor configuration; Revert or the timeout restores the previous settings.",
+			Text:     h.say("Preview applies your draft temporarily. Keep saves it to the compositor configuration; Revert or the timeout restores the previous settings."),
 			TextRole: theme.RoleCaption, Tone: ui.ToneSubtle,
 		})
 	}
 	if r.displaysBusy {
-		lead = append(lead, &ui.Node{Kind: ui.KindText, Text: "Working on the display settings…", TextRole: theme.RoleCaption})
+		lead = append(lead, &ui.Node{Kind: ui.KindText, Text: h.say("Working on the display settings…"), TextRole: theme.RoleCaption})
 	}
 	if r.displaysErr != "" {
 		lead = append(lead, &ui.Node{Kind: ui.KindText, Text: r.displaysErr, Tone: ui.ToneError, Name: "Display settings problem"})
@@ -173,27 +173,27 @@ func displaysLead(r *Registry, snapshot displays.Snapshot) []*ui.Node {
 	return lead
 }
 
-func displaysRootLine(r *Registry) string {
+func displaysRootLine(h *PanelHost, r *Registry) string {
 	name := "Niri"
 	if compositor.Detect(os.Getenv) == compositor.SyscCompositor {
 		name = "sysc-compositor"
 	}
 	switch {
 	case r.displaysService != nil:
-		return name + " configuration: " + r.displaysService.Root()
+		return h.sayf("%s configuration: %s", name, r.displaysService.Root())
 	case r.displaysRoot != "":
-		return name + " configuration: " + r.displaysRoot
+		return h.sayf("%s configuration: %s", name, r.displaysRoot)
 	case r.displaysDiscovery != nil:
-		return "Proposed " + name + " configuration: " + r.displaysDiscovery.Root
+		return h.sayf("Proposed %s configuration: %s", name, r.displaysDiscovery.Root)
 	default:
-		return "Looking for the " + name + " configuration…"
+		return h.sayf("Looking for the %s configuration…", name)
 	}
 }
 
-func displaysRootWhy(r *Registry) string {
+func displaysRootWhy(h *PanelHost, r *Registry) string {
 	if r.displaysService != nil {
-		return "Display settings live in " + filepath.Join(filepath.Dir(r.displaysService.Root()), displays.ManagedFileName) +
-			", which the file above includes. Your other output blocks stay where they are."
+		return h.sayf("Display settings live in %s, which the file above includes. Your other output blocks stay where they are.",
+			filepath.Join(filepath.Dir(r.displaysService.Root()), displays.ManagedFileName))
 	}
 	found := r.displaysDiscovery
 	switch {
@@ -202,9 +202,9 @@ func displaysRootWhy(r *Registry) string {
 	case found.ReadOnly:
 		return found.Note
 	case found.Confirm:
-		return "Proposed from " + found.Source + ". Confirm it before anything is changed."
+		return h.sayf("Proposed from %s. Confirm it before anything is changed.", found.Source)
 	default:
-		return "Proposed from " + found.Source + "."
+		return h.sayf("Proposed from %s.", found.Source)
 	}
 }
 
@@ -213,12 +213,12 @@ func displaysRootWhy(r *Registry) string {
 // process, not asked for, so the user is the one who confirms it.
 func displaysAdoptCard(h *PanelHost, r *Registry) *ui.Node {
 	found := r.displaysDiscovery
-	children := []*ui.Node{{Kind: ui.KindText, Text: displaysNotSetUpNote, TextRole: theme.RoleCaption}}
+	children := []*ui.Node{{Kind: ui.KindText, Text: h.say(displaysNotSetUpNote), TextRole: theme.RoleCaption}}
 	switch {
 	case found == nil:
 		children = append(children,
-			displaysButton(h, "Look again", "displays:refresh", r.displaysBusy),
-			&ui.Node{Kind: ui.KindText, Text: "Nothing has been changed.", TextRole: theme.RoleCaption, Tone: ui.ToneSubtle})
+			displaysButton(h, h.say("Look again"), "displays:refresh", r.displaysBusy),
+			&ui.Node{Kind: ui.KindText, Text: h.say("Nothing has been changed."), TextRole: theme.RoleCaption, Tone: ui.ToneSubtle})
 	case found.ReadOnly:
 		children = append(children, &ui.Node{
 			Kind:     ui.KindText,
@@ -234,7 +234,7 @@ func displaysAdoptCard(h *PanelHost, r *Registry) *ui.Node {
 					" beside it. The new file starts as a comment, so adopting changes no output until you keep a preview.",
 				TextRole: theme.RoleCaption, Tone: ui.ToneSubtle,
 			},
-			displaysButton(h, "Adopt this configuration", "displays:adopt", r.displaysBusy))
+			displaysButton(h, h.say("Adopt this configuration"), "displays:adopt", r.displaysBusy))
 	}
 	return settingsGroupCard(h, "Configuration", children)
 }
@@ -247,19 +247,19 @@ func displaysActions(h *PanelHost, r *Registry, snapshot displays.Snapshot) *ui.
 	busy := r.displaysBusy
 	var children []*ui.Node
 	if r.displaysArmed {
-		revert := displaysButton(h, "Revert", "displays:revert", busy)
+		revert := displaysButton(h, h.say("Revert"), "displays:revert", busy)
 		revert.Name = "Revert preview"
-		keep := displaysButton(h, "Keep", "displays:keep", busy)
+		keep := displaysButton(h, h.say("Keep"), "displays:keep", busy)
 		keep.Name = "Keep preview"
 		children = append(children,
 			&ui.Node{
 				Kind: ui.KindText, Name: "Preview countdown",
-				Text:     "Previewing. It reverts in " + displaysCountdown(snapshot.Remaining) + " unless you keep it.",
+				Text:     h.sayf("Previewing. It reverts in %s unless you keep it.", displaysCountdown(snapshot.Remaining)),
 				TextRole: theme.RoleBody,
 			},
 			&ui.Node{
 				Kind:     ui.KindText,
-				Text:     "Escape, leaving this page or closing the panel reverts the preview.",
+				Text:     h.say("Escape, leaving this page or closing the panel reverts the preview."),
 				TextRole: theme.RoleCaption, Tone: ui.ToneSubtle,
 			},
 		)
@@ -268,9 +268,9 @@ func displaysActions(h *PanelHost, r *Registry, snapshot displays.Snapshot) *ui.
 		children = append(children, displaysUnresolved(h, u, busy)...)
 	} else {
 		children = append(children, displaysButtonRows(h,
-			displaysButton(h, "Preview changes", "displays:preview", busy || r.displaysService == nil || !displaysDraftDirty(r) || displaysDraftInvalid(r)),
-			displaysButton(h, "Discard changes", "displays:reset", busy || !displaysDraftDirty(r)),
-			displaysButton(h, "Read again", "displays:refresh", busy),
+			displaysButton(h, h.say("Preview changes"), "displays:preview", busy || r.displaysService == nil || !displaysDraftDirty(r) || displaysDraftInvalid(r)),
+			displaysButton(h, h.say("Discard changes"), "displays:reset", busy || !displaysDraftDirty(r)),
+			displaysButton(h, h.say("Read again"), "displays:refresh", busy),
 		)...)
 	}
 	return settingsGroupCard(h, "Changes", children)
@@ -281,7 +281,7 @@ func displaysActions(h *PanelHost, r *Registry, snapshot displays.Snapshot) *ui.
 // either runs the recovery the timeout would have run or, for a record that
 // does not load, moves it aside where it stays for inspection.
 func displaysUnresolved(h *PanelHost, u *displays.Unresolved, busy bool) []*ui.Node {
-	lead, label, how := "An earlier display change is not finished ("+u.State+"), so Preview is unavailable.",
+	lead, label, how := h.sayf("An earlier display change is not finished (%s), so Preview is unavailable.", u.State),
 		"Restore previous settings",
 		"Restoring runs the same recovery the timeout would. If it cannot finish, the record is moved aside and the displays keep their current settings."
 	if u.Unreadable {
@@ -290,15 +290,15 @@ func displaysUnresolved(h *PanelHost, u *displays.Unresolved, busy bool) []*ui.N
 			"Moving it aside keeps it for inspection and changes nothing on the displays."
 	}
 	nodes := []*ui.Node{
-		{Kind: ui.KindText, Name: "Unresolved display change", Text: lead, TextRole: theme.RoleBody},
-		{Kind: ui.KindText, Text: how, TextRole: theme.RoleCaption, Tone: ui.ToneSubtle},
+		{Kind: ui.KindText, Name: "Unresolved display change", Text: h.say(lead), TextRole: theme.RoleBody},
+		{Kind: ui.KindText, Text: h.say(how), TextRole: theme.RoleCaption, Tone: ui.ToneSubtle},
 	}
 	if u.Note != "" {
-		nodes = append(nodes, &ui.Node{Kind: ui.KindText, Text: "Last reason: " + u.Note, TextRole: theme.RoleCaption, Tone: ui.ToneSubtle})
+		nodes = append(nodes, &ui.Node{Kind: ui.KindText, Text: h.say("Last reason:") + " " + u.Note, TextRole: theme.RoleCaption, Tone: ui.ToneSubtle})
 	}
 	return append(nodes, displaysButtonRows(h,
-		displaysButton(h, label, "displays:resolve", busy),
-		displaysButton(h, "Read again", "displays:refresh", busy),
+		displaysButton(h, h.say(label), "displays:resolve", busy),
+		displaysButton(h, h.say("Read again"), "displays:refresh", busy),
 	)...)
 }
 
@@ -452,11 +452,14 @@ func displaysPlacementEntry(r *Registry, out displays.Output, snapshot displays.
 		}
 		for _, side := range []string{"left", "right", "above", "below"} {
 			e.Options = append(e.Options, side+":"+other.Name.Connector)
-			e.OptionLabels = append(e.OptionLabels, side+" of "+other.Name.Connector)
+			e.OptionLabels = append(e.OptionLabels, fmt.Sprintf(displaysSides[side], other.Name.Connector))
 		}
 	}
 	return e
 }
+
+// displaysSides is how a placement beside another display reads.
+var displaysSides = map[string]string{"left": "Left of %s", "right": "Right of %s", "above": "Above %s", "below": "Below %s"}
 
 func displaysScaleEntry(r *Registry, out displays.Output) settings.Entry {
 	connector := out.Name.Connector
@@ -590,6 +593,31 @@ func displaysHDREntries(r *Registry, out displays.Output) []settings.Entry {
 		brightness.OptionLabels = append(brightness.OptionLabels, white+" (saved)")
 	}
 	return []settings.Entry{hdr, brightness}
+}
+
+// sayDisplayEntries puts the page's entries in the panel's language. They name
+// the connector they are for, so it is set aside while the words are looked up.
+func sayDisplayEntries(h *PanelHost, entries []settings.Entry) []settings.Entry {
+	for i := range entries {
+		e := &entries[i]
+		say := func(text string) string {
+			if e.Group == "" || !strings.Contains(text, e.Group) {
+				return h.say(text)
+			}
+			return strings.ReplaceAll(h.say(strings.ReplaceAll(text, e.Group, "%s")), "%s", e.Group)
+		}
+		e.Label, e.Describe = say(e.Label), say(e.Describe)
+		e.OptionLabels = slices.Clone(e.OptionLabels)
+		for j := range e.OptionLabels {
+			// A placement names the other display, not the entry's own.
+			if side, other, ok := strings.Cut(e.Options[j], ":"); ok && displaysSides[side] != "" {
+				e.OptionLabels[j] = h.sayf(displaysSides[side], other)
+				continue
+			}
+			e.OptionLabels[j] = say(e.OptionLabels[j])
+		}
+	}
+	return entries
 }
 
 // displaysTransformLabel is how a rotation reads on screen. niri spells the

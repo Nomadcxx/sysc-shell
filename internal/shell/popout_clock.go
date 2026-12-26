@@ -2,6 +2,7 @@ package shell
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Nomadcxx/sysc-shell/internal/theme"
@@ -52,13 +53,13 @@ func calendarGrid(month, today time.Time) Calendar {
 	return Calendar{Weeks: weeks}
 }
 
-func clockTree(now time.Time, monthDelta int, th Theme) *ui.Node {
+func clockTree(now time.Time, monthDelta int, th Theme, tr translateFunc) *ui.Node {
 	view := calendarMonth(now, monthDelta)
 	g := calendarGrid(view, now)
-	header := view.Format("January 2006")
+	header := dateText(tr, view, "month", "January 2006")
 	col := &ui.Node{Kind: ui.KindColumn, Gap: theme.MarginM, Padding: th.Metrics.PanelPadding, Children: []*ui.Node{
 		{Kind: ui.KindText, Text: now.Format("15:04"), Name: "time"},
-		{Kind: ui.KindText, Text: now.Format("Mon 2 Jan 2006")},
+		{Kind: ui.KindText, Text: dateText(tr, now, "full", "Monday, 2 January")},
 		{Kind: ui.KindRow, Gap: theme.MarginM, Children: []*ui.Node{
 			calendarArrow("chevron_left", "cal-prev", "Previous month", th),
 			{Kind: ui.KindText, Text: header},
@@ -68,7 +69,7 @@ func clockTree(now time.Time, monthDelta int, th Theme) *ui.Node {
 	// Seven columns and six gaps span the popout's padded width.
 	cellW := max((panelTargetSize(PanelClock).W-2*th.Metrics.PanelPadding-6*theme.MarginXS)/7, 0)
 	weekdays := &ui.Node{Kind: ui.KindRow, Gap: theme.MarginXS}
-	for _, d := range []string{"S", "M", "T", "W", "T", "F", "S"} {
+	for _, d := range strings.Fields(cardT(tr, "date.weekday_initials", "S M T W T F S")) {
 		weekdays.Children = append(weekdays.Children, calendarCell(cellW,
 			&ui.Node{Kind: ui.KindText, Text: d, Tone: ui.ToneSubtle, CenterX: true}))
 	}
@@ -89,6 +90,17 @@ func clockTree(now time.Time, monthDelta int, th Theme) *ui.Node {
 		col.Children = append(col.Children, row)
 	}
 	return col
+}
+
+// clockSurfaceHeight fits the popout to its longest month. March 2025 spans
+// six weeks, so paging through months never outgrows the panel.
+func clockSurfaceHeight(h *PanelHost) int {
+	longest := time.Date(2025, time.March, 1, 0, 0, 0, 0, time.UTC)
+	ht, err := ui.ContentHeight(clockTree(longest, 0, h.theme, h.tr), h.place.Panel.W, h.measureText())
+	if err != nil {
+		return panelTargetSize(PanelClock).H
+	}
+	return ht
 }
 
 // calendarCell is one grid column: a fixed-width box holding its content

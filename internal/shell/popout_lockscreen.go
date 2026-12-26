@@ -49,6 +49,10 @@ func lockToggle(label, action string, on, disabled bool) *ui.Node {
 }
 
 func lockScreenSettingsTree(r *Registry, h *PanelHost) *ui.Node {
+	return h.sayTree(lockScreenSettingsPageIn(r, h))
+}
+
+func lockScreenSettingsPageIn(r *Registry, h *PanelHost) *ui.Node {
 	s := &h.lockScreen
 	if !s.loaded {
 		s.config, s.loaded = lockconfig.Default(), true
@@ -113,7 +117,7 @@ func lockScreenSettingsTree(r *Registry, h *PanelHost) *ui.Node {
 	if r != nil && r.managedState.Known && r.managedState.SleepProtected {
 		protected = "Protected"
 	}
-	rows = append(rows, &ui.Node{Kind: ui.KindText, Role: "status", Text: "Lock before sleep: " + protected})
+	rows = append(rows, &ui.Node{Kind: ui.KindText, Role: "status", Text: h.sayf("Lock before sleep: %s", h.say(protected))})
 	if r != nil && r.managedState.Known && r.managedState.SleepError != "" {
 		rows = append(rows, &ui.Node{Kind: ui.KindText, Tone: ui.ToneError, Text: "The session owner could not protect sleep."})
 	}

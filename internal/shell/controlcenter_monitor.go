@@ -55,7 +55,7 @@ func ccMonitor(r *Registry, h *PanelHost) *ui.Node {
 	})
 	rows.Height = ccMonRowsH
 	rows.Children[0].Gap = theme.MarginS
-	return &ui.Node{Kind: ui.KindColumn, Height: ccPageH, Gap: theme.MarginL, Children: []*ui.Node{heroes, rows}}
+	return h.sayTree(&ui.Node{Kind: ui.KindColumn, Height: ccPageH, Gap: theme.MarginL, Children: []*ui.Node{heroes, rows}})
 }
 
 // ccMonValue is one tabular reading. name labels it for assistive tech and

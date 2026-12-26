@@ -263,7 +263,7 @@ func wallpaperChromeOf(h *PanelHost) wallpaperChrome {
 func wallpaperCombo(h *PanelHost, menu, value string, width int) *ui.Node {
 	label := value
 	if label == "" {
-		label = "None"
+		label = h.say("None")
 	}
 	n := wallpaperButton(h, "wallpaper-menu:"+menu, label+"  \u25be", false)
 	n.Width = width
@@ -335,7 +335,7 @@ func wallpaperPaletteOptions(h *PanelHost) []wallpaperOption {
 	current := wallpaperPaletteLabel(h)
 	out := []wallpaperOption{{
 		action:   "wallpaper-palette:auto",
-		label:    wallpaperAutoPalette,
+		label:    h.say(wallpaperAutoPalette),
 		selected: current == wallpaperAutoPalette,
 	}}
 	for _, name := range theme.PaletteNames() {
@@ -445,27 +445,27 @@ func wallpaperEmptyState(r *Registry, h *PanelHost) *ui.Node {
 		if r != nil && r.backgroundHeld {
 			// The banner above carries the reason. Spinning here would claim
 			// indexing is under way when nothing is indexing.
-			return row("Wallpaper service is held", nil, nil)
+			return row(h.say("Wallpaper service is held"), nil, nil)
 		}
-		return row("Indexing wallpaper library\u2026", &ui.Node{Kind: ui.KindSpinner, Key: "wallpaper-indexing"}, nil)
+		return row(h.say("Indexing wallpaper library…"), &ui.Node{Kind: ui.KindSpinner, Key: "wallpaper-indexing"}, nil)
 	}
 	if search := wallpaperSearch(h); search != "" {
-		return row(fmt.Sprintf("No wallpapers match %q", search), nil,
-			wallpaperButton(h, "wallpaper-clear-search", "Clear search", false))
+		return row(h.sayf("No wallpapers match “%s”", search), nil,
+			wallpaperButton(h, "wallpaper-clear-search", h.say("Clear search"), false))
 	}
 	if h.wallpaperFilter != wallpaper.FilterAll && len(lib.View(h.wallpaperDir, wallpaper.FilterAll, "")) > 0 {
 		text := "No videos here"
 		if h.wallpaperFilter == wallpaper.FilterImages {
 			text = "No images here"
 		}
-		return row(text, nil, wallpaperButton(h, fmt.Sprintf("wallpaper-filter:%d", wallpaper.FilterAll), "Show all", false))
+		return row(h.say(text), nil, wallpaperButton(h, fmt.Sprintf("wallpaper-filter:%d", wallpaper.FilterAll), h.say("Show all"), false))
 	}
 	if _, ok := lib.Parent(h.wallpaperDir); ok {
-		return row("No images or videos in "+filepath.Base(h.wallpaperDir), nil,
-			wallpaperButton(h, "wallpaper-up", "Up", false))
+		return row(h.sayf("No images or videos in %s", filepath.Base(h.wallpaperDir)), nil,
+			wallpaperButton(h, "wallpaper-up", h.say("Up"), false))
 	}
-	return row("No supported wallpapers in this library", nil,
-		wallpaperButton(h, "wallpaper-library-settings", "Library settings", false))
+	return row(h.say("No supported wallpapers in this library"), nil,
+		wallpaperButton(h, "wallpaper-library-settings", h.say("Library settings"), false))
 }
 
 // wallpaperHeader is the header band: the SYSC rail centred on the band, with
@@ -492,7 +492,7 @@ func wallpaperHeader(h *PanelHost, inner int) *ui.Node {
 			// children and ignores Width, a column honours it.
 			{Kind: ui.KindColumn, Width: max(lead-theme.MarginM, 0), Height: c.control},
 			slashes(),
-			{Kind: ui.KindText, Text: "WALLPAPER", Name: "Wallpaper", Role: "heading",
+			{Kind: ui.KindText, Text: h.say("WALLPAPER"), Name: "Wallpaper", Role: "heading",
 				TextRole: theme.RoleTitle, Tone: ui.ToneAccent},
 			slashes(),
 		},
@@ -578,25 +578,25 @@ func wallpaperControls(h *PanelHost, inner int) *ui.Node {
 		if paused {
 			action, label = "wallpaper-resume", "Resume"
 		}
-		actions = append(actions, wallpaperButton(h, action, label, false))
+		actions = append(actions, wallpaperButton(h, action, h.say(label), false))
 	}
 	for _, connector := range wallpaperTargets(h) {
 		if h.wallpaperSnap.Assignments[connector].Kind == wallpaper.KindEffect {
-			actions = append(actions, wallpaperButton(h, "wallpaper-open-art", "Open Terminal Art", false))
+			actions = append(actions, wallpaperButton(h, "wallpaper-open-art", h.say("Open Terminal Art"), false))
 			break
 		}
 	}
 	targets, hasEffects := wallpaperRestoreTargets(h)
-	restore := wallpaperButton(h, "wallpaper-restore", wallpaperRestoreLabel(h), false)
+	restore := wallpaperButton(h, "wallpaper-restore", h.say(wallpaperRestoreLabel(h)), false)
 	if len(targets) == 0 {
 		restore.State |= ui.StateDisabled
 		if hasEffects {
-			restore.Tooltip = "Restore effects in Terminal Art"
+			restore.Tooltip = h.say("Restore effects in Terminal Art")
 		} else {
-			restore.Tooltip = "No wallpaper assigned"
+			restore.Tooltip = h.say("No wallpaper assigned")
 		}
 	} else if hasEffects {
-		restore.Tooltip = "Terminal Art outputs are skipped"
+		restore.Tooltip = h.say("Terminal Art outputs are skipped")
 	}
 	actions = append(actions, restore)
 	actionsW := 0
@@ -614,13 +614,13 @@ func wallpaperControls(h *PanelHost, inner int) *ui.Node {
 		Kind: ui.KindRow, Gap: theme.MarginXS, Height: c.control,
 		Children: []*ui.Node{
 			{Kind: ui.KindText, Text: "\u25b8", TextRole: theme.RoleMono, Tone: ui.ToneAccent},
-			{Kind: ui.KindText, Text: "now: " + wallpaperSummary(h.wallpaperSnap, h.wallpaperOutput, h.wallpaperCharge),
+			{Kind: ui.KindText, Text: h.say("now:") + " " + wallpaperSummary(h.say, h.wallpaperSnap, h.wallpaperOutput, h.wallpaperCharge),
 				Name: "Now showing", TextRole: theme.RoleMono, Tone: ui.ToneSubtle,
 				MaxWidth: max(nowW-wallpaperIconSize, 0)},
 		},
 	}
 	display := wallpaperPinned(c.control,
-		[]*ui.Node{wallpaperLabel("display", wallpaperLabelW, c.control), output, now}, actions)
+		[]*ui.Node{wallpaperLabel(h.say("display"), wallpaperLabelW, c.control), output, now}, actions)
 
 	// Row two: search, kind filter, folder, and Up once below a root.
 	filters := []struct {
@@ -634,7 +634,7 @@ func wallpaperControls(h *PanelHost, inner int) *ui.Node {
 	segments := make([]*ui.Node, 0, len(filters))
 	for _, f := range filters {
 		segments = append(segments, wallpaperSegment(h,
-			fmt.Sprintf("wallpaper-filter:%d", f.value), f.label, f.value == h.wallpaperFilter))
+			fmt.Sprintf("wallpaper-filter:%d", f.value), h.say(f.label), f.value == h.wallpaperFilter))
 	}
 	show := &ui.Node{
 		Kind: ui.KindSegmented, Key: "wallpaper-filter", Gap: theme.MarginXXS,
@@ -644,9 +644,9 @@ func wallpaperControls(h *PanelHost, inner int) *ui.Node {
 	used := wallpaperLabelW + wallpaperFilterWidth + wallpaperFolderWidth + 3*wallpaperGridGap
 	if h.wallpaperSnap.Library != nil {
 		if _, ok := h.wallpaperSnap.Library.Parent(h.wallpaperDir); ok {
-			up := wallpaperButton(h, "wallpaper-up", "Up", false)
+			up := wallpaperButton(h, "wallpaper-up", h.say("Up"), false)
 			tail = append(tail, up)
-			upW, _ := measure("Up", ui.TextAttrs{})
+			upW, _ := measure(h.say("Up"), ui.TextAttrs{})
 			used += wallpaperGridGap + upW + 2*wallpaperControlPad
 		}
 	}
@@ -658,7 +658,7 @@ func wallpaperControls(h *PanelHost, inner int) *ui.Node {
 	field.Width = max(width-used, 0)
 	find := &ui.Node{
 		Kind: ui.KindRow, Gap: wallpaperGridGap, Height: c.control,
-		Children: append([]*ui.Node{wallpaperLabel("find", wallpaperLabelW, c.control), field}, tail...),
+		Children: append([]*ui.Node{wallpaperLabel(h.say("find"), wallpaperLabelW, c.control), field}, tail...),
 	}
 
 	sep := &ui.Node{Kind: ui.KindSeparator, Height: wallpaperHairline}
@@ -679,7 +679,7 @@ func wallpaperRule(h *PanelHost, inner, count int) *ui.Node {
 	measure := h.measureText()
 	mono := ui.TextAttrs{Role: theme.RoleMono}
 	dir := wallpaperRulePath(h.wallpaperDir)
-	tail := plural(count, "item")
+	tail := sayCount(h.say, count, "1 item", "%d items")
 	glyphW, lineH := measure("\u2500", mono)
 	if glyphW <= 0 {
 		glyphW = 8
@@ -1100,13 +1100,13 @@ func wallpaperBanners(r *Registry, h *PanelHost) []*ui.Node {
 	// cannot produce a usable one leaves the old colours up, which is correct
 	// but looks exactly like nothing having happened unless it says so.
 	if h.wallpaperThemeErr == theme.ErrAwaitingWallpaper.Error() {
-		add(h.wallpaperThemeErr, ui.ToneSubtle)
+		add(h.say("Colours will follow the first wallpaper you set."), ui.ToneSubtle)
 	} else {
 		add(h.wallpaperThemeErr, ui.ToneError)
 	}
 	for _, connector := range wallpaperTargets(h) {
 		if owner := h.wallpaperSnap.Covered[connector]; owner != "" {
-			add(fmt.Sprintf("%s is already painted by %s - a wallpaper set here will not be visible until that surface goes away",
+			add(h.sayf("%s is already painted by %s - a wallpaper set here will not be visible until that surface goes away",
 				connector, owner), ui.ToneError)
 		}
 	}
@@ -1132,15 +1132,15 @@ func wallpaperFooter(h *PanelHost, inner int) *ui.Node {
 
 	engine := &ui.Node{Kind: ui.KindText, Role: "status", Name: "Engine", TextRole: theme.RoleMono}
 	if name := wallpaperActiveEngine(h); name == wallpaper.EngineGSlapper {
-		engine.Text = "gSlapper"
+		engine.Text = h.say("gSlapper")
 	} else if name != "" {
 		engine.Text = name
 	} else if wallpaperNoEngine(h) {
-		engine.Text, engine.Tone = "no wallpaper engine installed", ui.ToneError
+		engine.Text, engine.Tone = h.say("no wallpaper engine installed"), ui.ToneError
 	}
 	right := []*ui.Node{
-		wallpaperLabel("theme", 0, c.control),
-		wallpaperCombo(h, "palette", wallpaperPaletteLabel(h), wallpaperPaletteWidth),
+		wallpaperLabel(h.say("theme"), 0, c.control),
+		wallpaperCombo(h, "palette", h.say(wallpaperPaletteLabel(h)), wallpaperPaletteWidth),
 		{Kind: ui.KindRow, Height: c.control, Children: []*ui.Node{
 			{Kind: ui.KindText, Text: "[", TextRole: theme.RoleMono, Tone: ui.ToneSubtle},
 			engine,
@@ -1290,14 +1290,14 @@ func wallpaperAssignmentLabel(a wallpaper.Assignment) string {
 // wallpaperSummary is the active strip's line for one output, or the mixed
 // summary for All. charge rides along for the low-battery chip; -1 means the
 // reading is unknown.
-func wallpaperSummary(snap wallpaper.Snapshot, output string, charge int) string {
+func wallpaperSummary(say func(string) string, snap wallpaper.Snapshot, output string, charge int) string {
 	if output != wallpaper.AllOutputs {
 		a, ok := snap.Assignments[output]
 		if !ok {
-			return output + " \u00b7 nothing assigned"
+			return output + " \u00b7 " + say("nothing assigned")
 		}
 		return withPauseChip(fmt.Sprintf("%s \u00b7 %s \u00b7 %s", output, wallpaperAssignmentLabel(a),
-			wallpaperStateName(snap.Runtime[output].State)), snap, output, charge)
+			say(wallpaperStateName(snap.Runtime[output].State))), say, snap, output, charge)
 	}
 	outputs, videos, images, effects := 0, 0, 0, 0
 	for _, connector := range snap.Connectors {
@@ -1316,23 +1316,23 @@ func wallpaperSummary(snap wallpaper.Snapshot, output string, charge int) string
 		}
 	}
 	if outputs == 0 {
-		return "nothing assigned"
+		return say("nothing assigned")
 	}
-	summary := fmt.Sprintf("%s \u00b7 %d video \u00b7 %d image",
-		plural(outputs, "output"), videos, images)
+	summary := sayCount(say, outputs, "1 output", "%d outputs") +
+		" \u00b7 " + fmt.Sprintf(say("%d video"), videos) + " \u00b7 " + fmt.Sprintf(say("%d image"), images)
 	if effects > 0 {
-		summary += fmt.Sprintf(" \u00b7 %d effect", effects)
+		summary += " \u00b7 " + fmt.Sprintf(say("%d effect"), effects)
 	}
 	return summary
 }
 
-// plural counts a noun. The All summary read "1 outputs" on a laptop, which is
-// where a single-output machine first saw this line.
-func plural(n int, noun string) string {
+// sayCount counts a noun in the interface language. The All summary read
+// "1 outputs" on a laptop, which is where a single-output machine first saw it.
+func sayCount(say func(string) string, n int, one, many string) string {
 	if n == 1 {
-		return "1 " + noun
+		return say(one)
 	}
-	return fmt.Sprintf("%d %ss", n, noun)
+	return fmt.Sprintf(say(many), n)
 }
 
 func wallpaperStateName(s wallpaper.State) string {
@@ -2067,24 +2067,24 @@ func wallpaperOurNamespace(namespace string) bool {
 
 // withPauseChip appends the automatic pause or rate chip when one applies.
 // charge is the battery percentage, or -1 when the reading is unknown.
-func withPauseChip(label string, snap wallpaper.Snapshot, output string, charge int) string {
-	if chip := wallpaperPauseChip(snap, output, charge); chip != "" {
+func withPauseChip(label string, say func(string) string, snap wallpaper.Snapshot, output string, charge int) string {
+	if chip := wallpaperPauseChip(say, snap, output, charge); chip != "" {
 		return label + " · " + chip
 	}
 	return label
 }
 
 // wallpaperPauseChip names the automatic pause or rate state for an output.
-func wallpaperPauseChip(snap wallpaper.Snapshot, output string, charge int) string {
+func wallpaperPauseChip(say func(string) string, snap wallpaper.Snapshot, output string, charge int) string {
 	// A rate chip only means something for Terminal Art: a gSlapper video
 	// keeps its own rate even when the battery policy asks for a bound.
 	if snap.Assignments[output].Kind == wallpaper.KindEffect {
 		if snap.FPSUnsupported[output] && snap.FPS[output] == 10 &&
 			snap.PausedBy[output].Has(wallpaper.ReasonBattery) {
-			return "Paused: on battery (update sysc-terminal for 10 FPS)"
+			return say("Paused: on battery (update sysc-terminal for 10 FPS)")
 		}
 		if snap.FPS[output] == 10 {
-			return "10 FPS: on battery"
+			return say("10 FPS: on battery")
 		}
 	}
 	auto := snap.PausedBy[output].Auto()
@@ -2097,18 +2097,18 @@ func wallpaperPauseChip(snap wallpaper.Snapshot, output string, charge int) stri
 	}
 	switch primary {
 	case wallpaper.ReasonLock, wallpaper.ReasonLockBackground:
-		return "Paused: locked"
+		return say("Paused: locked")
 	case wallpaper.ReasonScreensOff:
-		return "Paused: screens off"
+		return say("Paused: screens off")
 	case wallpaper.ReasonOccluded:
-		return "Paused: covered"
+		return say("Paused: covered")
 	case wallpaper.ReasonBattery:
-		return "Paused: on battery"
+		return say("Paused: on battery")
 	case wallpaper.ReasonLowBattery:
 		if charge >= 0 {
-			return fmt.Sprintf("Paused: battery %d%%", charge)
+			return fmt.Sprintf(say("Paused: battery %d%%"), charge)
 		}
-		return "Paused: low battery"
+		return say("Paused: low battery")
 	}
 	return ""
 }
