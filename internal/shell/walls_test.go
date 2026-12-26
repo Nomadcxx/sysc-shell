@@ -616,18 +616,23 @@ func TestScreensaverSettingsShowsRawInvalidValuesAndKeepsUnrelatedApplyAvailable
 	snapshot.DateTimePosition = "left-edge"
 	r, h, service := newOpenWallsSettings(t, snapshot)
 	r.mu.Lock()
-	for key, raw := range map[string]string{
-		"effect": "legacy-effect", "theme": "legacy-theme",
-		"datetime": "sometimes", "datetime-position": "left-edge",
-	} {
+	for key, shown := range map[string]string{"effect": "Legacy effect", "theme": "Legacy theme"} {
 		node := findNode(h.root, func(n *ui.Node) bool { return n.Action == "set:walls."+key })
-		if node == nil || node.Kind != ui.KindTextField || node.Text != raw {
+		if node == nil || node.Kind != ui.KindMenu || node.Text != shown {
 			r.mu.Unlock()
 			t.Fatalf("invalid saved %s was hidden by a default: node=%+v", key, node)
 		}
 	}
+	if n := findAction(h.root, "pick:walls.datetime-position=left-edge"); n == nil || !n.State.Has(ui.StateSelected) {
+		r.mu.Unlock()
+		t.Fatalf("invalid saved position was hidden by a default: node=%+v", n)
+	}
+	if n := findAction(h.root, "set:walls.datetime"); n == nil || n.Kind != ui.KindToggle {
+		r.mu.Unlock()
+		t.Fatalf("the date and time switch is not a switch: %+v", n)
+	}
 	text := renderText(h.root)
-	for _, raw := range []string{"legacy-effect", "legacy-theme", "sometimes", "left-edge", "Enter one of"} {
+	for _, raw := range []string{"legacy-effect", "legacy-theme", "sometimes", "left-edge", "Choose another"} {
 		if !strings.Contains(text, raw) {
 			r.mu.Unlock()
 			t.Fatalf("Settings did not show %q with a correction path: %s", raw, text)

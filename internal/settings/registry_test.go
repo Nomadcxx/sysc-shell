@@ -837,7 +837,7 @@ func TestGroupedClocksGetTheirOwnGroups(t *testing.T) {
 			groups = append(groups, e.Group)
 		}
 	}
-	want := []string{"Clock (center 1, item 1)", "Clock (center 1, item 2)"}
+	want := []string{"Clock (centre 1, item 1)", "Clock (centre 1, item 2)"}
 	if !slices.Equal(groups, want) {
 		t.Errorf("grouped clock groups = %q, want %q", groups, want)
 	}
@@ -1519,4 +1519,21 @@ func TestGapSettingKeepsTheDerivedBand(t *testing.T) {
 	if back.Bar.Body() != 47 {
 		t.Fatalf("body after a later density change = %d, want the 47 px spacious band", back.Bar.Body())
 	}
+}
+
+// A clock keeps a layout from the config file that the menu does not offer.
+func TestClockFormatOffersSamplesAndKeepsACustomLayout(t *testing.T) {
+	cfg := config.Default()
+	cfg.Bar.Left = []config.Item{{ID: "clock", Format: "Jan 2 at 15h"}}
+	ref := config.ItemRef{Lane: "left", Path: config.ItemPath{Index: 0, Member: -1}}
+	for _, e := range WidgetEntriesFor(cfg, ref, cfg.Bar.Left[0]) {
+		if e.Label != "Format" {
+			continue
+		}
+		if e.OptionLabels[0] != "14:30" || e.OptionLabels[len(e.Options)-1] != "Oct 9 at 14h" || e.Get(cfg) != "Jan 2 at 15h" {
+			t.Fatalf("options %v as %v", e.Options, e.OptionLabels)
+		}
+		return
+	}
+	t.Fatal("no Format entry")
 }

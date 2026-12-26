@@ -72,10 +72,12 @@ func terminalArtTree(r *Registry, h *PanelHost) *ui.Node {
 
 func artHeader(h *PanelHost) *ui.Node {
 	return &ui.Node{
-		Kind: ui.KindRow, Gap: wallpaperGridGap, Height: h.theme.Metrics.StandardControl,
+		Kind: ui.KindRow, Gap: wallpaperGridGap, Height: h.theme.Metrics.StandardControl, PinEnd: true,
 		Children: []*ui.Node{
-			{Kind: ui.KindText, Text: h.say("Terminal Art"), TextRole: theme.RoleTitle},
-			wallpaperOutputSelect(h, "art-output:"),
+			{Kind: ui.KindRow, Gap: wallpaperGridGap, CenterY: true, Children: []*ui.Node{
+				{Kind: ui.KindText, Text: h.say("Terminal Art"), TextRole: theme.RoleTitle},
+				wallpaperOutputSelect(h, "art-output:"),
+			}},
 			{
 				Kind: ui.KindButton, Action: "art-close", Name: "Close",
 				Role: "button", Focusable: true, Padding: wallpaperControlPad,
@@ -414,7 +416,7 @@ func (h *PanelHost) artKeyPress(r *Registry, key uint32) bool {
 	return true
 }
 
-const artNotInstalled = "sysc-terminal is not installed. Install it to /usr/local/bin"
+const artNotInstalled = "Terminal Art needs sysc-terminal, which is not installed."
 
 // artUnavailable is why Terminal Art has no engine. A held background never
 // starts the wallpaper service, so the capabilities are empty whether or not

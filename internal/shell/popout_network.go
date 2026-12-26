@@ -64,7 +64,13 @@ func networkTree(r *Registry, h *PanelHost) *ui.Node {
 	if panelH <= 0 {
 		panelH = panelTargetSize(PanelNetwork).H
 	}
-	viewportH := max(panelH-2*m.PanelPadding-networkHeaderHeight(m)-m.StandardControl-2*theme.MarginL, 0)
+	// A dashboard page sits in the dashboard's own inset.
+	padding := m.PanelPadding
+	if h.id == PanelControlCenter {
+		padding = 0
+		panelH = ccPageH
+	}
+	viewportH := max(panelH-2*padding-networkHeaderHeight(m)-m.StandardControl-2*theme.MarginL, 0)
 
 	children := []*ui.Node{
 		networkHeaderCard(h, st, snap, m),
@@ -77,7 +83,7 @@ func networkTree(r *Registry, h *PanelHost) *ui.Node {
 			TextRole: theme.RoleCaption,
 		})
 	}
-	return &ui.Node{Kind: ui.KindColumn, Height: ccPageH, Gap: theme.MarginL, Padding: m.PanelPadding, Children: children}
+	return &ui.Node{Kind: ui.KindColumn, Height: ccPageH, Gap: theme.MarginL, Padding: padding, Children: children}
 }
 
 func networkHeaderHeight(m theme.Metrics) int {
@@ -174,7 +180,10 @@ func networkHeaderCard(h *PanelHost, st services.NetworkState, snap services.Sna
 			Action: "network-radio", Name: cardT(tr, "net.tab.wifi", "Wi-Fi"), Role: "switch", Focusable: true,
 		})
 	}
-	trailing.Children = append(trailing.Children, closeBtn)
+	if h == nil || h.id != PanelControlCenter {
+		// The dashboard has a close button of its own.
+		trailing.Children = append(trailing.Children, closeBtn)
+	}
 
 	top := &ui.Node{Kind: ui.KindRow, Gap: theme.MarginL, Height: well, PinEnd: true, Children: []*ui.Node{
 		{Kind: ui.KindRow, Gap: theme.MarginL, Height: well, Children: []*ui.Node{icon, title}},
@@ -747,7 +756,7 @@ func headerDetail(st services.NetworkState, wired bool, tr translateFunc) string
 	}
 	iface := orAbsent(st.Interface)
 	if st.Connected {
-		return iface + " · " + strings.Replace(cardT(tr, "net.signal", "%d signal"), "%d", itoa(int(st.Strength)), 1)
+		return iface + " · " + strings.Replace(cardT(tr, "net.signal", "%d signal"), "%d", itoa(int(st.Strength))+"%", 1)
 	}
 	return iface
 }

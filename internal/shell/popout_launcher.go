@@ -658,6 +658,9 @@ func launcherFooter(h *PanelHost, count int, l launcherLayout) *ui.Node {
 	text := fmt.Sprintf("%d %s \u2022 %s", count, h.trn(nounKey, count, one, other), hints)
 	if count == 0 {
 		text = h.tr("launcher.no_results", "No results") + " \u2022 " + hints
+		if len(h.launcherResults) == 0 {
+			text = hints // the body already says it
+		}
 	}
 	return &ui.Node{Kind: ui.KindText, CenterX: true, TextRole: theme.RoleCaption, Text: text}
 }
