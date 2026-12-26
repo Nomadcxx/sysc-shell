@@ -136,7 +136,7 @@ func weatherViewTabs(view string, m theme.Metrics, tr translateFunc) *ui.Node {
 func weatherViewTab(m theme.Metrics, action, label string, selected bool) *ui.Node {
 	n := &ui.Node{
 		Kind: ui.KindButton, Action: action, Name: label, Role: "tab",
-		Focusable: true, Height: m.CompactControl,
+		Focusable: true, Height: m.CompactControl, Padding: m.ButtonPadding,
 		Children: []*ui.Node{{Kind: ui.KindText, Text: label}},
 	}
 	if selected {
@@ -146,13 +146,14 @@ func weatherViewTab(m theme.Metrics, action, label string, selected bool) *ui.No
 }
 
 // weatherDayRange is today's low/high line, or the dash before a body.
-func weatherDayRange(reading services.Reading) string {
+func weatherDayRange(reading services.Reading, tr translateFunc) string {
 	if len(reading.Daily) == 0 {
 		return absent
 	}
 	today := reading.Daily[0]
 	suffix := unitSuffix(reading.Unit)
-	return fmt.Sprintf("Low %.0f%s  High %.0f%s", today.Low, suffix, today.High, suffix)
+	return fmt.Sprintf("%s %.0f%s  %s %.0f%s", cardT(tr, "wx.low", "Low"), today.Low, suffix,
+		cardT(tr, "wx.high", "High"), today.High, suffix)
 }
 
 // weatherHero is the standalone hero. The sized form is shared with the
@@ -168,7 +169,7 @@ func weatherHeroCard(reading services.Reading, location string, m theme.Metrics,
 	if !reading.Observed {
 		text, tone := "-", ui.ToneNormal
 		if !reading.FailedSince.IsZero() {
-			text, tone = "weather unavailable", ui.ToneError
+			text, tone = cardT(tr, "cc.weather_unavailable", "weather unavailable"), ui.ToneError
 		}
 		card := &ui.Node{
 			Kind: ui.KindCapsule, Padding: m.CardPadding,
@@ -186,15 +187,15 @@ func weatherHeroCard(reading services.Reading, location string, m theme.Metrics,
 	// tall card stacks the reading over the scene, a wide one sets it beside.
 	contentH := max(height-2*m.CardPadding, 0)
 	meta := weatherMetaRow(reading, location, m, tr)
-	metaH := m.IconSmall
+	metaH := m.IconSmall + 2*theme.MarginXS
 	groupH := max(contentH-metaH-theme.MarginS, 0)
 
 	reading0 := &ui.Node{Kind: ui.KindText, Tabular: true, TextRole: theme.RoleHeadline,
 		Text: fmt.Sprintf("%.0f%s", reading.Temperature, unitSuffix(reading.Unit))}
 	condition := &ui.Node{Kind: ui.KindText, TextRole: theme.RoleLabel,
-		Text: cardT(tr, "wx.cond."+condKey(render.WeatherCondition(reading.Code)), render.WeatherCondition(reading.Code))}
+		Text: cardT(tr, condKey(render.WeatherCondition(reading.Code)), render.WeatherCondition(reading.Code))}
 	dayRange := &ui.Node{Kind: ui.KindText, TextRole: theme.RoleLabel, Tabular: true,
-		Tone: ui.ToneAccent, Text: weatherDayRange(reading)}
+		Text: weatherDayRange(reading, tr)}
 
 	split := contentH > 0 && contentW >= int(float64(contentH)*weatherSplitAspect)
 	bias := 0.0
@@ -204,24 +205,28 @@ func weatherHeroCard(reading services.Reading, location string, m theme.Metrics,
 		// a real column, so the reading never sits on top of the form.
 		bias = -1
 		sceneW := min(int(float64(contentH)*weatherSceneAspect), contentW)
-		stack := &ui.Node{Kind: ui.KindColumn, CenterY: true, Gap: theme.MarginXXS,
+		stack := &ui.Node{Kind: ui.KindColumn, Gap: theme.MarginXXS,
 			Children: []*ui.Node{reading0, condition, dayRange}}
 		group = &ui.Node{Kind: ui.KindRow, Height: groupH, Gap: theme.MarginL, Children: []*ui.Node{
 			{Kind: ui.KindColumn, Width: sceneW},
-			{Kind: ui.KindColumn, Children: []*ui.Node{stack}},
+			{Kind: ui.KindColumn, Children: []*ui.Node{{
+				Kind: ui.KindColumn, CenterY: true, Children: []*ui.Node{weatherPlate(stack)},
+			}}},
 		}}
 	} else {
 		for _, n := range []*ui.Node{reading0, condition, dayRange} {
 			n.CenterX = true
 		}
-		stack := &ui.Node{Kind: ui.KindColumn, CenterY: true, Gap: theme.MarginXXS,
+		stack := &ui.Node{Kind: ui.KindColumn, Gap: theme.MarginXXS,
 			Children: []*ui.Node{reading0, condition, dayRange}}
 		// The mark owns the upper band and the reading the lower one, so the
 		// two share a centreline without the reading sitting on the form.
 		markH := groupH * weatherMarkBandPercent / 100
 		group = &ui.Node{Kind: ui.KindColumn, Children: []*ui.Node{
 			{Kind: ui.KindColumn, Height: markH},
-			{Kind: ui.KindColumn, Height: max(groupH-markH, 0), Children: []*ui.Node{stack}},
+			{Kind: ui.KindColumn, Height: max(groupH-markH, 0), Children: []*ui.Node{{
+				Kind: ui.KindColumn, CenterY: true, Children: []*ui.Node{weatherPlate(stack)},
+			}}},
 		}}
 		group.Height = groupH
 	}
@@ -235,21 +240,33 @@ func weatherHeroCard(reading services.Reading, location string, m theme.Metrics,
 	return weatherCardWithEffect(card, reading, effectKey, bias, now)
 }
 
+// weatherPlate puts hero text on an opaque ground. The scene behind it runs from
+// night to bright cloud, so no single text colour is legible over all of it.
+func weatherPlate(content *ui.Node) *ui.Node {
+	return &ui.Node{Kind: ui.KindCapsule, Padding: theme.MarginS, PaddingX: theme.MarginM,
+		Fill: ui.FillContainerHigh, Shape: ui.ShapeMedium, Children: []*ui.Node{content}}
+}
+
 // weatherMetaRow is the hero's one quiet supporting line. The place sits at the
-// leading edge and the readings at the trailing one, both in the muted
-// foreground: they are there to be found, not to compete with the scene. A
-// single run-on caption at full contrast read as an unstyled afterthought.
+// leading edge and the readings at the trailing one, in the caption role on a
+// plate of their own.
 func weatherMetaRow(reading services.Reading, location string, m theme.Metrics, tr translateFunc) *ui.Node {
 	readings := &ui.Node{Kind: ui.KindText, TextRole: theme.RoleCaption, Tabular: true,
-		Tone: ui.ToneSubtle, Text: weatherMetaLine(reading, "", tr)}
+		Text: weatherMetaLine(reading, "", tr)}
 	place := strings.TrimSpace(location)
 	if place == "" || place == absent || place == ccDash {
-		return readings
+		return weatherMetaPlate(readings, m)
 	}
-	return &ui.Node{Kind: ui.KindRow, Height: m.IconSmall, Gap: theme.MarginM, PinEnd: true, Children: []*ui.Node{
-		{Kind: ui.KindText, TextRole: theme.RoleCaption, Tone: ui.ToneSubtle, Text: place},
+	return weatherMetaPlate(&ui.Node{Kind: ui.KindRow, Height: m.IconSmall, Gap: theme.MarginM, PinEnd: true, Children: []*ui.Node{
+		{Kind: ui.KindText, TextRole: theme.RoleCaption, Text: place},
 		readings,
-	}}
+	}}, m)
+}
+
+func weatherMetaPlate(line *ui.Node, m theme.Metrics) *ui.Node {
+	plate := weatherPlate(line)
+	plate.Padding, plate.Height = theme.MarginXS, m.IconSmall+2*theme.MarginXS
+	return plate
 }
 
 // weatherMetaLine is the readings half of that row. Every fact the three-cell
@@ -261,7 +278,7 @@ func weatherMetaLine(reading services.Reading, location string, tr translateFunc
 	}
 	suffix := unitSuffix(reading.Unit)
 	if reading.Apparent != nil {
-		parts = append(parts, fmt.Sprintf("feels %.0f%s", *reading.Apparent, suffix))
+		parts = append(parts, fmt.Sprintf("%s %.0f%s", cardT(tr, "wx.feels_like", "feels"), *reading.Apparent, suffix))
 	}
 	if wind := weatherWind(reading); wind != absent {
 		parts = append(parts, wind)
@@ -339,13 +356,13 @@ func weatherForecastSlot(m theme.Metrics, width, height int, day *services.Day, 
 		temperature = fmt.Sprintf("%.0f%s / %.0f%s", day.High, unitSuffix(unit), day.Low, unitSuffix(unit))
 	}
 	return &ui.Node{
-		Kind: ui.KindCapsule, Width: width, Height: height,
+		Kind: ui.KindCapsule, Width: width, Height: height, Padding: theme.MarginS,
 		Fill: ui.FillContainerHigh, Shape: ui.ShapeCard,
-		Children: []*ui.Node{{Kind: ui.KindColumn, Gap: theme.MarginXXS, Children: []*ui.Node{
-			{Kind: ui.KindText, Text: label, TextRole: theme.RoleLabel},
+		Children: []*ui.Node{{Kind: ui.KindColumn, Height: max(height-2*theme.MarginS, 0), Children: []*ui.Node{{Kind: ui.KindColumn, CenterY: true, Gap: theme.MarginXXS, Children: []*ui.Node{
+			{Kind: ui.KindText, Text: label, TextRole: theme.RoleLabel, CenterX: true},
 			{Kind: ui.KindIcon, Icon: icon, IconSize: m.IconLarge, Tone: ui.ToneAccent},
-			{Kind: ui.KindText, Text: temperature, TextRole: theme.RoleCaption, Tabular: true},
-		}}},
+			{Kind: ui.KindText, Text: temperature, TextRole: theme.RoleCaption, Tabular: true, CenterX: true},
+		}}}}},
 	}
 }
 

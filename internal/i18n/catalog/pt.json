@@ -545,6 +545,8 @@
  "wx.daily": "Diário",
  "wx.feels_like": "Sensação",
  "wx.forecast_view": "Visualização da previsão",
+ "wx.high": "Máx.",
+ "wx.low": "Mín.",
  "wx.hourly": "Por hora",
  "wx.humidity": "Umidade",
  "wx.no_hourly_forecast": "Sem previsão por hora",

@@ -323,7 +323,10 @@ func layoutButtonContent(n *Node, measure MeasureText, fixedHeight bool) error {
 	if err != nil {
 		return err
 	}
-	if h > inner.H {
+	// A fallback font's line can be a little taller than the control's: Japanese
+	// on the mini row is 24 in 22. The excess is leading, so a label is centred
+	// over it rather than refused, which would close the whole panel.
+	if h > inner.H && (h-inner.H > inner.H/4 || !textOnly(n)) {
 		return fmt.Errorf("button content %dx%d does not fit in %dx%d", w, h, inner.W, inner.H)
 	}
 	widths := make([]int, len(n.Children))
@@ -357,6 +360,15 @@ func layoutButtonContent(n *Node, measure MeasureText, fixedHeight bool) error {
 		x += widths[i]
 	}
 	return nil
+}
+
+func textOnly(n *Node) bool {
+	for _, child := range n.Children {
+		if child.Kind != KindText {
+			return false
+		}
+	}
+	return true
 }
 
 func validateSegments(n *Node) error {

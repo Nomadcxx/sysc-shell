@@ -549,6 +549,8 @@
  "wx.daily": "По дням",
  "wx.feels_like": "Ощущается",
  "wx.forecast_view": "Вид прогноза",
+ "wx.high": "Макс.",
+ "wx.low": "Мин.",
  "wx.hourly": "По часам",
  "wx.humidity": "Влажность",
  "wx.no_hourly_forecast": "Нет почасового прогноза",

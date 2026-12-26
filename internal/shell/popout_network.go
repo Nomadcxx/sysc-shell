@@ -208,7 +208,9 @@ func networkWifiTree(aps []services.AccessPoint, st services.NetworkState, h *Pa
 	default:
 		rows := make([]*ui.Node, 0, len(aps))
 		for _, ap := range aps {
-			rows = append(rows, networkAPRow(ap, m, tr))
+			row := networkAPRow(ap, m, tr)
+			row.Height = h.twoLineRowHeight(theme.RoleBody, m.ButtonPadding)
+			rows = append(rows, row)
 		}
 		body = &ui.Node{Kind: ui.KindCapsule, Padding: m.CardPadding,
 			Fill: ui.FillContainerHigh, Shape: ui.ShapeCard,
@@ -311,10 +313,10 @@ func networkPasswordCard(h *PanelHost) *ui.Node {
 func networkAPRow(ap services.AccessPoint, m theme.Metrics, tr translateFunc) *ui.Node {
 	leading := &ui.Node{Kind: ui.KindRow, Gap: theme.MarginL, Children: []*ui.Node{
 		{Kind: ui.KindIcon, Icon: wifiBandGlyph(ap.Strength), IconSize: m.IconNormal},
-		{Kind: ui.KindColumn, Gap: theme.MarginXXS, Children: []*ui.Node{
+		{Kind: ui.KindColumn, Children: []*ui.Node{{Kind: ui.KindColumn, CenterY: true, Gap: theme.MarginXXS, Children: []*ui.Node{
 			{Kind: ui.KindText, Text: ap.SSID},
 			{Kind: ui.KindText, Text: apDetail(ap, tr), TextRole: theme.RoleCaption, Tabular: true},
-		}},
+		}}}},
 	}}
 	trailing := &ui.Node{Kind: ui.KindRow, Gap: theme.MarginM}
 	if ap.Secured {

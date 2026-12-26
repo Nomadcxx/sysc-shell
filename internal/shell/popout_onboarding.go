@@ -1170,7 +1170,7 @@ func onbPlaceCard(r *Registry, h *PanelHost) *ui.Node {
 		lines = []*ui.Node{
 			{Kind: ui.KindText, Text: reading.Location, TextRole: theme.RoleLabel},
 			{Kind: ui.KindText, Text: fmt.Sprintf("%.0f%s · %s", reading.Temperature, unitSuffix(reading.Unit),
-				h.tr("wx.cond."+condKey(condition), condition)), TextRole: theme.RoleCaption, Tone: ui.ToneSubtle},
+				h.tr(condKey(condition), condition)), TextRole: theme.RoleCaption, Tone: ui.ToneSubtle},
 		}
 	}
 	return &ui.Node{
