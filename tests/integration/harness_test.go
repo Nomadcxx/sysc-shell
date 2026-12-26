@@ -11,7 +11,6 @@ import (
 	"syscall"
 	"testing"
 
-	v1 "github.com/Nomadcxx/sysc-shell/plugin/v1"
 )
 
 // runGateFakeRecorder backs the gpu-screen-recorder symlink that the recorder
@@ -80,9 +79,4 @@ func repoRoot(t *testing.T) string {
 		t.Fatal("no caller")
 	}
 	return filepath.Clean(filepath.Join(filepath.Dir(file), "../.."))
-}
-
-func dumpTree(n *v1.Node) string {
-	raw, _ := json.Marshal(n)
-	return string(raw)
 }

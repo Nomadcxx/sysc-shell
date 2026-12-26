@@ -278,26 +278,6 @@ func weatherMetaLine(reading services.Reading, location string, tr translateFunc
 	return strings.Join(parts, " · ")
 }
 
-func weatherEssentials(reading services.Reading, m theme.Metrics, contentW int, tr translateFunc) *ui.Node {
-	cellW := max((contentW-2*theme.MarginS)/3, 0)
-	return &ui.Node{Kind: ui.KindRow, Height: max(m.StandardControl, 2*m.IconSmall+theme.MarginXXS), Gap: theme.MarginS, Children: []*ui.Node{
-		weatherEssentialCell(m, cellW, cardT(tr, "wx.feels_like", "Feels like"), weatherOptional(reading.Apparent, func(v float64) string {
-			return fmt.Sprintf("%.1f%s", v, unitSuffix(reading.Unit))
-		})),
-		weatherEssentialCell(m, cellW, cardT(tr, "wx.wind", "Wind"), weatherWind(reading)),
-		weatherEssentialCell(m, cellW, cardT(tr, "wx.humidity", "Humidity"), weatherOptional(reading.Humidity, func(v float64) string {
-			return fmt.Sprintf("%.0f%%", v)
-		})),
-	}}
-}
-
-func weatherEssentialCell(m theme.Metrics, width int, label, value string) *ui.Node {
-	return &ui.Node{Kind: ui.KindColumn, Width: width, Gap: theme.MarginXXS, Children: []*ui.Node{
-		{Kind: ui.KindText, Text: label, TextRole: theme.RoleCaption},
-		{Kind: ui.KindText, Text: value, TextRole: theme.RoleBody, Tabular: true},
-	}}
-}
-
 // weatherMetaFreshness is the terse form for the hero's one meta line. A stale
 // reading keeps the full wording; a fresh one is just its time, because the
 // panel is too narrow to spend eight characters saying "Updated".

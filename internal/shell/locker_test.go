@@ -15,7 +15,6 @@ type fakeLock struct {
 	mu     sync.Mutex
 	codes  []int
 	lines  []string
-	slept  []time.Duration
 	starts int
 	exits  []chan int
 	outs   []*io.PipeWriter

@@ -179,13 +179,6 @@ func (h *depthClockHost) clearOwner(owner string) {
 	h.emit(effects)
 }
 
-func (h *depthClockHost) syncOutputs(globals map[string]uint32) {
-	h.r.mu.Lock()
-	effects := h.syncOutputsLocked(globals)
-	h.r.mu.Unlock()
-	h.emit(effects)
-}
-
 func (h *depthClockHost) syncOutputsLocked(globals map[string]uint32) depthClockEffects {
 	effects := depthClockEffects{}
 	for connector, surface := range h.surfaces {

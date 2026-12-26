@@ -414,24 +414,6 @@ func onboardingNodeByKey(root *ui.Node, key string) *ui.Node {
 	return nil
 }
 
-func onboardingStepNodes(root *ui.Node) []*ui.Node {
-	var out []*ui.Node
-	var walk func(*ui.Node)
-	walk = func(n *ui.Node) {
-		if n == nil {
-			return
-		}
-		if strings.HasPrefix(n.Key, "onb-step-") {
-			out = append(out, n)
-		}
-		for _, child := range n.Children {
-			walk(child)
-		}
-	}
-	walk(root)
-	return out
-}
-
 func TestOnboardingErrorStaysBesidePinnedActions(t *testing.T) {
 	reg := newPanelRegistry(t)
 	if err := reg.OpenPanel(PanelOnboarding, 7, Trigger{OutW: 1536, OutH: 864}); err != nil {

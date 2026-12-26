@@ -356,14 +356,6 @@ func TestProcessSignalRunsUnlockedAndReportsIdentityFailure(t *testing.T) {
 	}
 }
 
-func processPIDs(processes []services.Process) []int {
-	out := make([]int, len(processes))
-	for i := range processes {
-		out[i] = processes[i].Identity.PID
-	}
-	return out
-}
-
 func treeHasNameOrText(n *ui.Node, value string) bool {
 	if n == nil {
 		return false

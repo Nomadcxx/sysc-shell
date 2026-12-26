@@ -190,18 +190,6 @@ func findKind(n *ui.Node, k ui.Kind) *ui.Node {
 	return nil
 }
 
-func floatSliceEqual(a, b []float64) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
 func TestParseCPUModel(t *testing.T) {
 	t.Parallel()
 	got := parseCPUModel("processor\t: 0\nvendor_id\t: AuthenticAMD\nmodel name\t: AMD Ryzen 9 9950X 16-Core Processor\n")
@@ -237,37 +225,6 @@ func TestFormatUptime(t *testing.T) {
 			t.Fatalf("formatUptime(%v) = %q, want %q", tc.d, got, tc.want)
 		}
 	}
-}
-
-func legendRowHolds(n *ui.Node, text string) bool {
-	for _, row := range findAllKind(n, ui.KindRow) {
-		if len(row.Children) == 0 {
-			continue
-		}
-		// A legend sits under a graph: every child is a figure, none a card.
-		if row.Children[0].Kind == ui.KindCapsule {
-			continue
-		}
-		if treeHasText(row, text) {
-			return true
-		}
-	}
-	return false
-}
-
-func treeHasName(n *ui.Node, name string) bool {
-	if n == nil {
-		return false
-	}
-	if n.Name == name {
-		return true
-	}
-	for _, c := range n.Children {
-		if treeHasName(c, name) {
-			return true
-		}
-	}
-	return false
 }
 
 func findAllKind(n *ui.Node, kind ui.Kind) []*ui.Node {

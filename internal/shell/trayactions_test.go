@@ -11,7 +11,6 @@ import (
 // recordSender captures the commands a shell would emit for pointer input.
 type recordSender struct {
 	sent    []tray.Command
-	replies []trayclient.Message // replayed back into the tracker, in order
 }
 
 func (s *recordSender) Send(c tray.Command) (uint64, error) {

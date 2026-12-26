@@ -74,12 +74,6 @@ func (o *owner) unitBySurface(surface *client.Surface) (*OutputHost, *surfaceUni
 	return nil, nil, false
 }
 
-// hostBySurface resolves a wl_surface to the host that owns it.
-func (o *owner) hostBySurface(surface *client.Surface) (*OutputHost, bool) {
-	h, _, ok := o.unitBySurface(surface)
-	return h, ok
-}
-
 // deliver hands a pointer event to one bar and invalidates it when the
 // application reports that its state changed.
 func (o *owner) deliver(h *OutputHost, e Event) {
