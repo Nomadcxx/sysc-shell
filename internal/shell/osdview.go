@@ -19,7 +19,7 @@ const (
 	osdPrivacy     = "privacy"
 
 	osdPad         = 12
-	osdInnerW      = osdWidth - 16 - 2*osdPad
+	osdInnerW      = osdCardWidth - 16 - 2*osdPad
 	osdIconSz      = 20
 	osdGap         = 10
 	osdStackGap    = theme.MarginS
@@ -124,6 +124,21 @@ func osdLabel(v OSDView) string {
 	return v.Kind
 }
 
+func osdLabelRole(v OSDView) theme.TextRole {
+	if v.Kind == osdLayout {
+		return theme.RoleTitle
+	}
+	return theme.RoleBody
+}
+
+// osdLabelInset is the card width a text-only view spends around its label.
+func osdLabelInset(v OSDView) int {
+	if v.Kind == osdLayout {
+		return 2 * osdPad
+	}
+	return 2*osdPad + osdIconSz + osdGap
+}
+
 // osdTree is the OSD's content for one view, laid out inside the body the
 // manager paints. Metered kinds put the icon beside a label over a meter;
 // media leads with its title; toggles are icon and label; layout is a
@@ -133,7 +148,11 @@ func osdTree(v OSDView) *ui.Node {
 	if v.Kind == osdConfigError {
 		tone = ui.ToneError
 	}
-	label := &ui.Node{Kind: ui.KindText, Text: osdLabel(v), MaxWidth: osdInnerW - osdIconSz - osdGap, Tone: tone}
+	maxLabel := osdInnerW - osdIconSz - osdGap
+	if !osdMetered(v.Kind) {
+		maxLabel = osdWidth - 16 - osdLabelInset(v)
+	}
+	label := &ui.Node{Kind: ui.KindText, Text: osdLabel(v), MaxWidth: maxLabel, Tone: tone, TextRole: osdLabelRole(v)}
 	icon := &ui.Node{Kind: ui.KindIcon, Icon: osdIcon(v), IconSize: osdIconSz, Tone: tone}
 	meter := func(w int) *ui.Node {
 		tone := ui.ToneNormal
@@ -145,9 +164,7 @@ func osdTree(v OSDView) *ui.Node {
 	root := &ui.Node{Kind: ui.KindColumn, Padding: osdPad, Gap: osdStackGap}
 	switch {
 	case v.Kind == osdLayout:
-		label.MaxWidth = osdInnerW
 		label.CenterX = true
-		label.TextRole = theme.RoleTitle
 		root.Children = []*ui.Node{label}
 	case v.Kind == osdMedia:
 		root.Children = []*ui.Node{

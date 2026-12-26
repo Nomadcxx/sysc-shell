@@ -13,9 +13,13 @@ import (
 )
 
 const (
-	osdWidth  = 220
-	osdHeight = 64
-	osdHide   = 1500 * time.Millisecond
+	// osdWidth is the surface's width and the widest card it holds. A card is
+	// osdCardWidth unless its text needs more; the rest of the surface stays
+	// clear, so a longer message needs no new surface.
+	osdWidth     = 440
+	osdCardWidth = 220
+	osdHeight    = 64
+	osdHide      = 1500 * time.Millisecond
 )
 
 type OSDManager struct {
@@ -225,6 +229,28 @@ func (m *OSDManager) ensureText() error {
 	return nil
 }
 
+// cardBody is the card's place on the surface: against the screen edge the OSD
+// is configured to sit at, or centred.
+func (m *OSDManager) cardBody(scale ui.Scale120) ui.Rect {
+	w := osdCardWidth - 16
+	if !osdMetered(m.view.Kind) {
+		style := m.theme.PanelStyle()
+		style.Scale120 = scale
+		spec := render.SpecFor(style, ui.TextAttrs{Role: osdLabelRole(m.view)})
+		if tw, _, err := m.text.Measure(osdLabel(m.view), spec, false); err == nil {
+			w = min(max(w, scale.Logical(tw)+1+osdLabelInset(m.view)), osdWidth-16)
+		}
+	}
+	x := (osdWidth - w) / 2
+	switch pos := m.r.cfg.Panels.OSD; {
+	case strings.HasSuffix(pos, "left"):
+		x = 8
+	case strings.HasSuffix(pos, "right"):
+		x = osdWidth - 8 - w
+	}
+	return ui.Rect{X: x, Y: 8, W: w, H: osdHeight - 16}
+}
+
 // layoutView lays the current view out inside the OSD body at the given
 // scale and returns it with the style it paints with.
 func (m *OSDManager) layoutView(scale ui.Scale120, body ui.Rect) (*ui.Node, render.Style, error) {
@@ -259,7 +285,8 @@ func (m *OSDManager) render(pixels []byte, width, height, stride int) error {
 		scale = ui.ScaleUnit
 	}
 	slide := m.slidePx()
-	body := ui.Rect{X: 8, Y: 8 + slide, W: osdWidth - 16, H: osdHeight - 16}
+	body := m.cardBody(scale)
+	body.Y += slide
 	root, style, err := m.layoutView(scale, body)
 	if err != nil {
 		return err

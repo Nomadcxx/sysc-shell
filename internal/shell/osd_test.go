@@ -490,3 +490,43 @@ func TestOSDRevealUsesReloadedCap(t *testing.T) {
 		t.Fatal("a reveal in flight kept the cap it started with")
 	}
 }
+
+// A message longer than the usual card widens it; it is never cut while the
+// surface has room (sysc-2510).
+func TestOSDCardFitsItsText(t *testing.T) {
+	reg := newPanelRegistry(t)
+	m := newOSDManager(reg, 0)
+	reg.mu.Lock()
+	defer reg.mu.Unlock()
+	m.theme = reg.panelTheme()
+	if err := m.ensureText(); err != nil {
+		t.Fatal(err)
+	}
+	for _, scale := range []ui.Scale120{120, 150} {
+		for _, text := range []string{"Microphone started", "Microphone stopped", "Microphone and camera stopped"} {
+			m.view = OSDView{Kind: osdPrivacy, Text: text}
+			body := m.cardBody(scale)
+			root, _, err := m.layoutView(scale, body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			style := m.theme.PanelStyle()
+			style.Scale120 = scale
+			w, _, err := m.text.Measure(text, render.SpecFor(style, ui.TextAttrs{}), false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			label := root.Children[0].Children[1]
+			if scale.Physical(label.Bounds.W) < w || label.Bounds.X+label.Bounds.W > body.X+body.W {
+				t.Errorf("%q at %d: label %+v holds %d px in body %+v", text, scale, label.Bounds, w, body)
+			}
+		}
+	}
+	m.view = OSDView{Kind: osdAudio, Level: 40}
+	for pos, x := range map[string]int{"bottom-left": 8, "bottom-center": 118, "top-right": 228} {
+		reg.cfg.Panels.OSD = pos
+		if got := m.cardBody(120); got.X != x || got.W != osdCardWidth-16 {
+			t.Errorf("%s: volume card at %+v, want x %d", pos, got, x)
+		}
+	}
+}

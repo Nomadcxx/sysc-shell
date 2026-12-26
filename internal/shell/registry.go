@@ -2542,6 +2542,11 @@ func (r *Registry) PrepareConfigWithGeneration(cfg config.Config, identities []w
 							clear(r.settingsWriteReloads[len(retained):])
 							r.settingsWriteReloads = retained
 						}
+						for id, h := range r.panelHosts {
+							if id != PanelSettings && id != PanelTerminalArt && id != PanelOnboarding {
+								h.draft.Session.Language = cfg.Session.Language
+							}
+						}
 						for _, id := range []PanelID{PanelSettings, PanelTerminalArt} {
 							if h := r.panelHosts[id]; h != nil {
 								if id == PanelSettings {
