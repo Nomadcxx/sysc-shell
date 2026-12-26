@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/Nomadcxx/sysc-shell/internal/services"
 	"github.com/Nomadcxx/sysc-shell/internal/theme"
@@ -93,6 +95,47 @@ func hostT(h *PanelHost) translateFunc {
 		return h.tr
 	}
 	return nil
+}
+
+// say is an interface phrase in the panel's language. Phrases are keyed by
+// their English, so one sentence is translated once however many controls use
+// it, and one that a catalog lacks reads in English. Never pass it anything
+// that came from a file, a device or a person.
+func (h *PanelHost) say(english string) string { return phrase(hostT(h), english) }
+
+// phrase is say where there is a language but no panel.
+func phrase(tr translateFunc, english string) string {
+	if english == "" {
+		return ""
+	}
+	return cardT(tr, "phrase."+english, english)
+}
+
+// sayTree puts a finished card in the panel's language: every text in it that
+// is a known phrase. It is for cards whose words are the shell's own, and
+// must run before anything measures them. Names stay as they are, because
+// focus is restored by name.
+func (h *PanelHost) sayTree(n *ui.Node) *ui.Node {
+	if n == nil || hostT(h) == nil {
+		return n
+	}
+	text := n.Text
+	// A card title may carry its symbol in front of the words.
+	if symbol, size := utf8.DecodeRuneInString(text); unicode.Is(unicode.Co, symbol) && len(text) > size+1 {
+		n.Text = text[:size+1] + h.say(text[size+1:])
+	} else {
+		n.Text = h.say(text)
+	}
+	n.Tooltip, n.Placeholder = h.say(n.Tooltip), h.say(n.Placeholder)
+	for _, child := range n.Children {
+		h.sayTree(child)
+	}
+	return n
+}
+
+// sayf is say for a phrase with values in it.
+func (h *PanelHost) sayf(format string, args ...any) string {
+	return fmt.Sprintf(h.say(format), args...)
 }
 
 func networkHeaderCard(h *PanelHost, st services.NetworkState, snap services.Snapshot, m theme.Metrics) *ui.Node {

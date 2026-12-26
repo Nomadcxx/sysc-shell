@@ -101,10 +101,17 @@ func TestMachineFactsAreCopyButtonsExceptMissingValues(t *testing.T) {
 func TestHeaderCarriesPagePillsAndProcessControlsOnlyOnProcesses(t *testing.T) {
 	h := &PanelHost{search: ui.NewField(""), monitorPage: monitorPageProcesses}
 	head := monitorHeader(h, monitorPageProcesses)
-	for _, name := range []string{"Processes", "System", "Search", "Clear search", "View options", "Monitor settings", "Close"} {
+	for _, name := range []string{"Processes", "System", "Search", "View options", "Monitor settings", "Close"} {
 		if findByName(head, name) == nil && !treeHasNameOrText(head, name) {
 			t.Errorf("processes header missing %q", name)
 		}
+	}
+	if findByName(head, "Clear search") != nil {
+		t.Error("an empty search offers to be cleared")
+	}
+	h.search = ui.NewField("fire")
+	if findByName(monitorHeader(h, monitorPageProcesses), "Clear search") == nil {
+		t.Error("a search in progress cannot be cleared")
 	}
 	sys := monitorHeader(h, monitorPageMetrics)
 	for _, name := range []string{"Search", "Clear search", "View options"} {

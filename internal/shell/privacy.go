@@ -330,7 +330,7 @@ func privacyStatus(activity privacyActivity) string {
 	case privacyInactive:
 		return "Not in use"
 	default:
-		return "Unavailable"
+		return "Unknown"
 	}
 }
 
@@ -365,31 +365,31 @@ func privacyAccessibleName(state privacyState) string {
 	return name
 }
 
-func privacyTooltip(state privacyState) string {
-	return "Microphone: " + privacySignalDetail(state, privacyMicrophone) +
-		"\nCamera: " + privacySignalDetail(state, privacyCamera) +
-		"\nScreen sharing: " + privacySignalDetail(state, privacyScreenShare)
+func privacyTooltip(state privacyState, tr translateFunc) string {
+	return phrase(tr, "Microphone") + ": " + privacySignalDetail(state, privacyMicrophone, tr) +
+		"\n" + phrase(tr, "Camera") + ": " + privacySignalDetail(state, privacyCamera, tr) +
+		"\n" + phrase(tr, "Screen sharing") + ": " + privacySignalDetail(state, privacyScreenShare, tr)
 }
 
-func privacySignalDetail(state privacyState, source string) string {
+func privacySignalDetail(state privacyState, source string, tr translateFunc) string {
 	switch source {
 	case privacyMicrophone:
 		return privacyDetail(state.microphone, state.microphoneApps, state.microphoneIncomplete, state.microphoneDetailsMissing,
-			privacyIncompleteDetail(source), "Application details unavailable")
+			phrase(tr, privacyIncompleteDetail(source)), phrase(tr, "Application details unavailable"), tr)
 	case privacyCamera:
 		return privacyDetail(state.camera, state.cameraApps, state.cameraIncomplete, state.cameraDetailsMissing,
-			privacyIncompleteDetail(source), "Application details unavailable")
+			phrase(tr, privacyIncompleteDetail(source)), phrase(tr, "Application details unavailable"), tr)
 	case privacyScreenShare:
 		return privacyDetail(state.screenShare, state.screenTargets, state.screenShareIncomplete, false,
-			privacyIncompleteDetail(source), "Target unavailable")
+			phrase(tr, privacyIncompleteDetail(source)), phrase(tr, "Target unavailable"), tr)
 	default:
-		return "Unavailable"
+		return phrase(tr, "Unavailable")
 	}
 }
 
-func privacyDetail(activity privacyActivity, detail string, incomplete, detailsMissing bool, incompleteLabel, fallback string) string {
+func privacyDetail(activity privacyActivity, detail string, incomplete, detailsMissing bool, incompleteLabel, fallback string, tr translateFunc) string {
 	if activity != privacyActive {
-		return privacyStatus(activity)
+		return phrase(tr, privacyStatus(activity))
 	}
 	var parts []string
 	if detail != "" {

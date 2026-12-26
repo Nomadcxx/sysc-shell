@@ -41,7 +41,7 @@ func terminalArtTree(r *Registry, h *PanelHost) *ui.Node {
 		if e := h.set.ByPath("terminal-art.blur"); e != nil {
 			row := settingsEntryRow(h, *e, artInnerW)
 			row.Height = 2 * h.metrics().StandardControl
-			settingsDimTerminalBlur(r, row)
+			settingsDimTerminalBlur(h, r, row)
 			children = append(children, row)
 		}
 		used := 0
@@ -74,7 +74,7 @@ func artHeader(h *PanelHost) *ui.Node {
 	return &ui.Node{
 		Kind: ui.KindRow, Gap: wallpaperGridGap, Height: h.theme.Metrics.StandardControl,
 		Children: []*ui.Node{
-			{Kind: ui.KindText, Text: "Terminal Art", TextRole: theme.RoleTitle},
+			{Kind: ui.KindText, Text: h.say("Terminal Art"), TextRole: theme.RoleTitle},
 			wallpaperOutputSelect(h, "art-output:"),
 			{
 				Kind: ui.KindButton, Action: "art-close", Name: "Close",
@@ -88,10 +88,10 @@ func artHeader(h *PanelHost) *ui.Node {
 
 // artNowPlaying is a section heading and one row per selected output.
 func artNowPlaying(h *PanelHost) []*ui.Node {
-	out := []*ui.Node{artSectionLabel("Now playing")}
+	out := []*ui.Node{artSectionLabel(h.say("Now playing"))}
 	targets := wallpaperTargets(h)
 	if len(targets) == 0 {
-		return append(out, &ui.Node{Kind: ui.KindText, Text: "No outputs", Tone: ui.ToneSubtle, Height: wallpaperCaptionH})
+		return append(out, &ui.Node{Kind: ui.KindText, Text: h.say("No outputs"), Tone: ui.ToneSubtle, Height: wallpaperCaptionH})
 	}
 	// Every row's connector takes the widest one's width, so the details
 	// start in one column.
@@ -119,7 +119,7 @@ func artPlayingRow(h *PanelHost, connector, widest string) *ui.Node {
 		Height: h.theme.Metrics.StandardControl, Children: []*ui.Node{info},
 	}
 	if !artLive(h, connector) {
-		info.Children = append(info.Children, &ui.Node{Kind: ui.KindText, Text: artIdleText(h, connector), Tone: ui.ToneSubtle})
+		info.Children = append(info.Children, &ui.Node{Kind: ui.KindText, Text: h.say(artIdleText(h, connector)), Tone: ui.ToneSubtle})
 		return row
 	}
 	a := h.wallpaperSnap.Assignments[connector]
@@ -130,22 +130,22 @@ func artPlayingRow(h *PanelHost, connector, widest string) *ui.Node {
 	}
 	info.Children = append(info.Children,
 		&ui.Node{Kind: ui.KindText, Text: a.Effect + " \u00b7 " + a.Theme},
-		&ui.Node{Kind: ui.KindText, Text: wallpaperStateName(state), TextRole: theme.RoleCaption, Tone: stateTone},
+		&ui.Node{Kind: ui.KindText, Text: h.say(wallpaperStateName(state)), TextRole: theme.RoleCaption, Tone: stateTone},
 	)
-	if chip := wallpaperPauseChip(h.wallpaperSnap, connector, h.wallpaperCharge); chip != "" {
+	if chip := wallpaperPauseChip(h.say, h.wallpaperSnap, connector, h.wallpaperCharge); chip != "" {
 		info.Children = append(info.Children, &ui.Node{Kind: ui.KindText, Text: chip, TextRole: theme.RoleCaption, Tone: ui.ToneSubtle})
 	}
 	controls := &ui.Node{Kind: ui.KindRow, Gap: theme.MarginS}
 	switch {
 	case h.wallpaperSnap.PausedBy[connector].Has(wallpaper.ReasonManual):
-		controls.Children = append(controls.Children, artIconButton(h, "art-resume:"+connector, "play_arrow", "Resume "+connector))
+		controls.Children = append(controls.Children, artIconButton(h, "art-resume:"+connector, "play_arrow", h.sayf("Resume %s", connector)))
 	case state == wallpaper.StatePlaying:
-		controls.Children = append(controls.Children, artIconButton(h, "art-pause:"+connector, "pause", "Pause "+connector))
+		controls.Children = append(controls.Children, artIconButton(h, "art-pause:"+connector, "pause", h.sayf("Pause %s", connector)))
 	}
-	restore := artIconButton(h, "art-restore:"+connector, "wallpaper", "Restore still on "+connector)
+	restore := artIconButton(h, "art-restore:"+connector, "wallpaper", h.sayf("Restore still on %s", connector))
 	if a.PreviewPath == "" {
 		restore.State |= ui.StateDisabled
-		restore.Tooltip = "No previous still recorded"
+		restore.Tooltip = h.say("No previous still recorded")
 	}
 	controls.Children = append(controls.Children, restore)
 	row.Children = append(row.Children, controls)
@@ -180,11 +180,11 @@ func artEffectsHeader(h *PanelHost, count int) *ui.Node {
 		Kind: ui.KindRow, PinEnd: true, Gap: wallpaperGridGap, Height: h.theme.Metrics.StandardControl,
 		Children: []*ui.Node{
 			{Kind: ui.KindRow, Gap: theme.MarginS, Children: []*ui.Node{
-				{Kind: ui.KindText, Text: "Effects", TextRole: theme.RoleLabel, Tone: ui.ToneSubtle},
+				{Kind: ui.KindText, Text: h.say("Effects"), TextRole: theme.RoleLabel, Tone: ui.ToneSubtle},
 				{Kind: ui.KindText, Text: fmt.Sprint(count), TextRole: theme.RoleCaption, Tone: ui.ToneSubtle},
 			}},
 			{Kind: ui.KindRow, Gap: theme.MarginM, Children: []*ui.Node{
-				{Kind: ui.KindText, Text: "Palette", Tone: ui.ToneSubtle},
+				{Kind: ui.KindText, Text: h.say("Palette"), Tone: ui.ToneSubtle},
 				artPaletteControl(h),
 			}},
 		},
@@ -428,7 +428,7 @@ func artUnavailable(r *Registry) string {
 }
 
 // Apply capability gating to section rows and search results alike.
-func settingsDimTerminalBlur(r *Registry, root *ui.Node) {
+func settingsDimTerminalBlur(h *PanelHost, r *Registry, root *ui.Node) {
 	var caps wallpaper.Capabilities
 	if r != nil {
 		if svc := r.wallpaperServiceLocked(); svc != nil {
@@ -442,9 +442,9 @@ func settingsDimTerminalBlur(r *Registry, root *ui.Node) {
 		}
 		if settingsRowPath(n) == "terminal-art.blur" {
 			if !caps.Terminal {
-				settingsDimRow(n, artUnavailable(r))
+				settingsDimRow(n, h.say(artUnavailable(r)))
 			} else if caps.Catalog.BlurMax == 0 {
-				settingsDimRow(n, "Update sysc-terminal to enable wallpaper blur.")
+				settingsDimRow(n, h.say("Update sysc-terminal to enable wallpaper blur."))
 			}
 		}
 		if n.Action == "set:terminal-art.blur" && caps.Catalog.BlurMax > 0 {
@@ -473,7 +473,7 @@ func terminalArtSettingsTree(r *Registry, h *PanelHost) *ui.Node {
 	} else {
 		effects := len(caps.Catalog.Effects)
 		rows = append(rows, &ui.Node{
-			Kind: ui.KindText, Text: "sysc-terminal \u00b7 sysc-Go \u00b7 " + plural(effects, "effect"),
+			Kind: ui.KindText, Text: "sysc-terminal \u00b7 sysc-Go \u00b7 " + sayCount(h.say, effects, "1 effect", "%d effects"),
 			Role: "status", Height: wallpaperCaptionH,
 		})
 		palette := h.draft.TerminalArt.Palette
@@ -484,7 +484,7 @@ func terminalArtSettingsTree(r *Registry, h *PanelHost) *ui.Node {
 		combo.Action = "art-menu:default"
 		rows = append(rows, &ui.Node{
 			Kind: ui.KindRow, Gap: wallpaperGridGap, Height: wallpaperChromeH(h),
-			Children: []*ui.Node{{Kind: ui.KindText, Text: "Default palette", Height: wallpaperChromeH(h)}, combo},
+			Children: []*ui.Node{{Kind: ui.KindText, Text: h.say("Default palette"), Height: wallpaperChromeH(h)}, combo},
 		})
 		if h.wallpaperMenu == "default" {
 			opts := make([]wallpaperOption, 0, len(caps.Catalog.Themes))
@@ -495,7 +495,12 @@ func terminalArtSettingsTree(r *Registry, h *PanelHost) *ui.Node {
 		}
 	}
 
-	open := wallpaperButton(h, "art-open", "Open Terminal Art", false)
+	open := wallpaperButton(h, "art-open", h.say("Open Terminal Art"), false)
+	if !caps.Terminal {
+		// Nothing to open: the line above says what is missing.
+		ccDisable(open)
+		open.Focusable = false
+	}
 	rows = append(rows, &ui.Node{Kind: ui.KindRow, Height: wallpaperChromeH(h), Children: []*ui.Node{open}})
 	return settingsBody(h, theme.MarginM, rows...)
 }

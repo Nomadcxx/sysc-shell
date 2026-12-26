@@ -237,10 +237,14 @@ func paletteStatusLine(r *Registry, h *PanelHost, inner int) []*ui.Node {
 }
 
 func palettesTree(r *Registry, h *PanelHost) *ui.Node {
+	return h.sayTree(palettesPageIn(r, h))
+}
+
+func palettesPageIn(r *Registry, h *PanelHost) *ui.Node {
 	m := h.metrics()
 	if r == nil || r.paletteStore == nil {
 		return &ui.Node{Kind: ui.KindColumn, Children: []*ui.Node{
-			{Kind: ui.KindText, Text: "Palettes are unavailable: the shell has no config directory.", TextRole: theme.RoleCaption, Tone: ui.ToneSubtle},
+			{Kind: ui.KindText, Text: h.say("Palettes are unavailable: the shell has no config directory."), TextRole: theme.RoleCaption, Tone: ui.ToneSubtle},
 		}}
 	}
 	if h.palettes.editing != "" {
@@ -263,7 +267,7 @@ func palettesTree(r *Registry, h *PanelHost) *ui.Node {
 			paletteButton(h, "palette-import-file", "Import", "Importing…", m),
 		}},
 		{Kind: ui.KindRow, PinEnd: true, Width: inner, Children: []*ui.Node{
-			{Kind: ui.KindText, Text: "Or paste a palette copied as JSON.", TextRole: theme.RoleCaption, Tone: ui.ToneSubtle},
+			{Kind: ui.KindText, Text: h.say("Or paste a palette copied as JSON."), TextRole: theme.RoleCaption, Tone: ui.ToneSubtle},
 			paletteButton(h, "palette-import-paste", "Paste from clipboard", "Importing…", m),
 		}},
 	}
@@ -318,9 +322,9 @@ func paletteRow(r *Registry, h *PanelHost, m theme.Metrics, inner int, p theme.P
 		var use *ui.Node
 		if active {
 			// A status, not a control: pressing it again would do nothing (R8).
-			use = &ui.Node{Kind: ui.KindText, Text: "In use", TextRole: theme.RoleLabel, Tone: ui.ToneAccent}
+			use = &ui.Node{Kind: ui.KindText, Text: h.say("In use"), TextRole: theme.RoleLabel, Tone: ui.ToneAccent}
 		} else {
-			use = paletteDisable(h, pluginManagerButton("palette-use:"+p.Slug, "Use", m))
+			use = paletteDisable(h, pluginManagerButton("palette-use:"+p.Slug, h.say("Use"), m))
 			use.Name = "Use " + p.Name
 		}
 		actions = []*ui.Node{

@@ -3,6 +3,7 @@ package wallpaper
 import (
 	"context"
 	"errors"
+	"log"
 	"maps"
 	"slices"
 	"sync"
@@ -620,6 +621,9 @@ func (s *Service) dispatch(jobs []Job) {
 
 func (s *Service) finish(r engineResult) {
 	if r.err != nil {
+		if !errors.Is(r.err, errEngineClosed) {
+			log.Printf("wallpaper: apply on %s: %v", r.job.Connector, r.err)
+		}
 		before, hadBefore := s.store.Assignment(r.job.Connector)
 		assignmentChanged := false
 		if s.store.Fail(r.job, r.err) {

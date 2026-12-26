@@ -90,8 +90,8 @@ func systemPageTree(h *PanelHost, in monitorView) *ui.Node {
 	pad := h.metrics().PanelPadding
 	bodyH := max(h.place.Panel.H-2*pad-monitorHeaderH-monitorInfoH-2*theme.MarginM, processRowPitch)
 	card := &ui.Node{Kind: ui.KindCapsule, Padding: h.metrics().CardPadding, Fill: ui.FillContainerHigh, Shape: ui.ShapeCard,
-		Children: []*ui.Node{{Kind: ui.KindScroll, Height: bodyH - 2*h.metrics().CardPadding, Children: []*ui.Node{body}}}}
+		Children: []*ui.Node{{Kind: ui.KindScroll, Height: bodyH - 2*h.metrics().CardPadding, Children: []*ui.Node{h.sayTree(body)}}}}
 	return &ui.Node{Kind: ui.KindColumn, Gap: theme.MarginM, Padding: pad, Children: []*ui.Node{
-		monitorHeader(h, monitorPageMetrics), monitorInfoCard(in, monitorFactsColumn(in.Facts)), card,
+		monitorHeader(h, monitorPageMetrics), h.sayTree(monitorInfoCard(in, monitorFactsColumn(in.Facts))), card,
 	}}
 }

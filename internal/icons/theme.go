@@ -32,7 +32,7 @@ var vectorExtensions = []string{".svg"}
 // path has already chosen the file, so theme-search preference does not apply:
 // the only question is whether the decoder understands it. Wallpaper previews
 // are JPEG, and gating them on the theme list rejected every one of them.
-var decodableExtensions = []string{".png", ".xpm", ".jpg", ".jpeg", ".gif", ".bmp", ".svg"}
+var decodableExtensions = []string{".png", ".xpm", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".svg"}
 
 // maxInheritDepth bounds theme inheritance. A cycle in index.theme files would
 // otherwise walk forever.
@@ -155,7 +155,9 @@ type FileResolver struct{}
 
 // Resolve reports the path itself when it names a file the decoder can read.
 func (FileResolver) Resolve(name string, size int) (string, bool) {
-	if !filepath.IsAbs(name) || !isDecodableFile(name) {
+	// Downloaded media is cached under its checksum with no extension. The
+	// decoder reads the content, so a bare name is no reason to refuse it.
+	if !filepath.IsAbs(name) || !hasReadableExtension(name, append([]string{""}, decodableExtensions...)) {
 		return "", false
 	}
 	return name, true

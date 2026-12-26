@@ -710,7 +710,7 @@ func launcherTree(r *Registry, h *PanelHost) *ui.Node {
 	results := h.launcherResults
 	if len(results) == 0 {
 		head = append(head,
-			&ui.Node{Kind: ui.KindText, Text: "No results"},
+			&ui.Node{Kind: ui.KindText, Text: h.tr("launcher.no_results", "No results")},
 			launcherFooter(h, 0, launcherLayoutFor(r, h)))
 		return &ui.Node{Kind: ui.KindColumn, Gap: theme.MarginM, Padding: theme.MarginL, Children: head}
 	}

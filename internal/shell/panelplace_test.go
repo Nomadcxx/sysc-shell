@@ -1,8 +1,11 @@
 package shell
 
 import (
+	"errors"
 	"testing"
 	"time"
+
+	metrics "github.com/Nomadcxx/sysc-metrics"
 
 	"github.com/Nomadcxx/sysc-shell/internal/platform/wayland"
 	"github.com/Nomadcxx/sysc-shell/internal/ui"
@@ -122,18 +125,23 @@ func TestSidePanelArrangementReflowsAlongYAndRestores(t *testing.T) {
 			cfg.Bar.Edge = edge
 			reg.mu.Lock()
 			reg.cfg = cfg
+			// Everything the session popout can show, so the two popouts are
+			// tall enough together that the first has to move.
+			reg.lookPath = func(name string) (string, error) { return "/usr/bin/" + name, nil }
+			reg.runArgvOutput = func([]string) (string, error) { return "", errors.New("not ready") }
+			reg.sample.Battery = &metrics.BatterySnapshot{Present: true, ChargeValid: true, Charge: 0.5}
 			reg.mu.Unlock()
 			bar, err := NewWithTheme(ThemeFrom(cfg, cfg.Bar).WithCompositor(true), cfg.Bar, "DP-1")
 			if err != nil {
 				t.Fatal(err)
 			}
 			t.Cleanup(bar.stopAnimation)
-			if err := bar.Configure(cfg.Bar.SurfaceExtent(), 864, 120); err != nil {
+			if err := bar.Configure(cfg.Bar.SurfaceExtent(), 640, 120); err != nil {
 				t.Fatal(err)
 			}
-			bar.setOutputSize(1536, 864)
+			bar.setOutputSize(1536, 640)
 			reg.setTestBar(7, bar)
-			trig := Trigger{BarEdge: edge, BarZone: cfg.Bar.Extent(), Align: "center", OutW: 1536, OutH: 864}
+			trig := Trigger{BarEdge: edge, BarZone: cfg.Bar.Extent(), Align: "center", OutW: 1536, OutH: 640}
 			if err := reg.OpenPanel(PanelClock, 7, trig); err != nil {
 				t.Fatal(err)
 			}

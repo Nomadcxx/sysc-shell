@@ -1354,6 +1354,9 @@ func (r *Registry) repositionPanelsLocked(output uint32) {
 			size = settingsPanelSize(trigger.OutW, trigger.OutH)
 		case PanelAudio:
 			size = audioPanelSize(trigger.OutW, trigger.OutH)
+			if h.ensureText() == nil {
+				size.H = audioPanelFit(r, h, size.H)
+			}
 		case PanelOnboarding:
 			size = onboardingPanelSize(trigger.OutW, trigger.OutH)
 		}
@@ -1637,6 +1640,16 @@ func (r *Registry) spawnPanelLocked(id PanelID, output uint32, trig Trigger, gen
 		_ = h.ensureText()
 		h.place.Panel.H = r.sessionSurfaceHeight(h)
 	}
+	if id == PanelClock || id == PanelAudio {
+		if err := h.ensureText(); err == nil {
+			if id == PanelClock {
+				h.place.Panel.H = clockSurfaceHeight(h)
+			} else {
+				h.place.Panel.H = audioPanelFit(r, h, h.place.Panel.H)
+			}
+			h.root = r.panelTree(h)
+		}
+	}
 	if id == PanelNotifications {
 		_ = h.ensureText()
 		h.place.Panel.H = notificationsSurfaceHeight(h)
@@ -1873,7 +1886,7 @@ func (r *Registry) acquirePanelLeases(h *PanelHost) error {
 		if err != nil {
 			// An unconfigured weather block has no interval to lease at; the
 			// panel still opens and renders its placeholder.
-			h.errLabel = "weather unavailable"
+			h.errLabel = h.tr("cc.weather_unavailable", "weather unavailable")
 			return nil
 		}
 		h.leases = []*services.Lease{lease}
@@ -2546,6 +2559,7 @@ func (h *PanelHost) surfaceSize() (w, hgt int) {
 // node's surface rect is moved by where the panel body sits there.
 func (h *PanelHost) driveTooltip(r *Registry) {
 	text, anchor := tooltipAt(h.root, h.hoverX, h.hoverY)
+	text = h.say(text)
 	if text == "" {
 		r.dwell.leave()
 		return
@@ -2572,6 +2586,10 @@ func tooltipAt(root *ui.Node, x, y int) (string, ui.Rect) {
 		}
 		if n.Tooltip != "" {
 			text, bounds = n.Tooltip, n.Bounds
+		} else if n.Kind == ui.KindButton && n.Name != "" && iconOnlyButton(n) {
+			// A glyph alone does not say what it does, and the name every
+			// control already carries for assistive software does.
+			text, bounds = n.Name, n.Bounds
 		}
 		for _, c := range n.Children {
 			walk(c)
@@ -2579,6 +2597,20 @@ func tooltipAt(root *ui.Node, x, y int) (string, ui.Rect) {
 	}
 	walk(root)
 	return text, bounds
+}
+
+// iconOnlyButton reports a button that shows a glyph and no words.
+func iconOnlyButton(n *ui.Node) bool {
+	icon := n.Icon != ""
+	var words func(*ui.Node) bool
+	words = func(n *ui.Node) bool {
+		if n == nil {
+			return false
+		}
+		icon = icon || n.Kind == ui.KindIcon
+		return n.Text != "" || slices.ContainsFunc(n.Children, words)
+	}
+	return !words(n) && icon
 }
 
 func (h *PanelHost) surfaceBody(w, hgt int) ui.Rect {
@@ -4736,6 +4768,9 @@ func (r *Registry) rebuildPanel(h *PanelHost) {
 	// A gesture belongs to a node of the outgoing tree. It ends here and is
 	// taken up again below by the same control, if the new tree has it.
 	gesture := h.takeGesture()
+	if h.id == PanelAudio {
+		r.syncAudioSize(h)
+	}
 	h.root = r.panelTree(h)
 	h.restoreScrolls(gesture)
 	if h.id == PanelFiles {
@@ -4799,6 +4834,9 @@ func (r *Registry) rebuildPanel(h *PanelHost) {
 	}
 	if h.id == PanelNotifications {
 		r.syncNotificationsSize(h)
+	}
+	if h.id == PanelSession {
+		r.syncSessionSize(h)
 	}
 	if h.id == PanelKeyboardLayout {
 		h.focusKeyboardLayout(r.niriSnapshot.Layouts)
@@ -4869,7 +4907,7 @@ func (r *Registry) panelTree(h *PanelHost) (root *ui.Node) {
 		if now.IsZero() {
 			now = time.Now()
 		}
-		return clockTree(now, h.monthDelta, h.theme)
+		return clockTree(now, h.monthDelta, h.theme, h.tr)
 	case PanelMonitor:
 		return monitorPanelTree(h, r.monitorViewLocked(h))
 	case PanelPower:
@@ -5011,12 +5049,11 @@ var sessionProfilesReserved = []string{"performance", "balanced", "power-saver"}
 // sessionSurfaceHeight is the session panel's height for everything it can
 // show: the battery card when the sample carries a battery, and the profile
 // row, which arrives after the panel opens and would otherwise push the
-// actions past a body sized without it (sysc-596). It never shrinks below the
-// design's target.
+// actions past a body sized without it (sysc-596).
 func (r *Registry) sessionSurfaceHeight(h *PanelHost) int {
 	target := panelTargetSize(PanelSession).H
 	profiles, loaded := h.profiles, h.profilesOK
-	if !loaded || len(profiles) == 0 {
+	if (!loaded || len(profiles) == 0) && r.lookPath != nil && powerProfilesAvailable(r.lookPath) {
 		h.profiles, h.profilesOK = sessionProfilesReserved, true
 	}
 	root := sessionTree(h, r.sample, r.cfg.Session.Locker)
@@ -5025,7 +5062,47 @@ func (r *Registry) sessionSurfaceHeight(h *PanelHost) int {
 	if err != nil {
 		return target
 	}
-	return max(target, ht)
+	return ht
+}
+
+// syncSessionSize refits an open session panel. The battery reading can land
+// after the panel opens, and a panel sized without it cut its card off.
+func (r *Registry) syncSessionSize(h *PanelHost) {
+	if h.ensureText() != nil {
+		return
+	}
+	r.resizePanelLocked(h, r.sessionSurfaceHeight(h))
+}
+
+// syncAudioSize grows an open mixer to hold what arrived after it opened: the
+// device list, a stream, or a warning. It never shrinks, so rows do not jump
+// about as streams come and go. It runs before the tree is built, which takes
+// its viewport from the panel height.
+func (r *Registry) syncAudioSize(h *PanelHost) {
+	if h.ensureText() != nil || h.place.Output.W <= 0 {
+		return
+	}
+	limit := audioPanelSize(h.place.Output.W, h.place.Output.H).H
+	if need := audioPanelFit(r, h, limit); need > h.place.Panel.H {
+		r.resizePanelLocked(h, need)
+	}
+}
+
+// resizePanelLocked gives an open panel a new height and tells the compositor.
+func (r *Registry) resizePanelLocked(h *PanelHost, height int) {
+	if height == h.place.Panel.H {
+		return
+	}
+	h.place.Panel.H = height
+	old := h.rect
+	h.rect = h.place.Rect()
+	if old == h.rect || r.panelHosts[h.id] != h {
+		return
+	}
+	if h.logicalW > 0 {
+		h.logicalW, h.logicalH = h.rect.W, h.rect.H
+	}
+	r.sendPanelPlacementLocked(h)
 }
 
 func notificationsSurfaceHeight(h *PanelHost) int {

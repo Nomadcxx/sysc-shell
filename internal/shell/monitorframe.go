@@ -41,6 +41,10 @@ type monitorView struct {
 // monitorHeader is the one header row both pages share: title, page pills,
 // the Processes page's search and options, then settings and close.
 func monitorHeader(h *PanelHost, page string) *ui.Node {
+	return h.sayTree(monitorHeaderRow(h, page))
+}
+
+func monitorHeaderRow(h *PanelHost, page string) *ui.Node {
 	title := "Processes"
 	if page == monitorPageMetrics {
 		title = "System"
@@ -74,12 +78,16 @@ func monitorHeader(h *PanelHost, page string) *ui.Node {
 		field := h.search.Node("Search")
 		field.Width, field.Height, field.Placeholder = monitorSearchW, monitorHeaderH, "type to search"
 		left.Children = append(left.Children, &ui.Node{Kind: ui.KindRow, Gap: theme.MarginS, CenterY: true, Children: []*ui.Node{
-			{Kind: ui.KindIcon, Icon: "search", IconSize: centreIconSize},
 			field,
-			{Kind: ui.KindButton, Action: "monitor:clear", Name: "Clear search", Role: "button", Focusable: true,
-				Width: monitorHeaderH, Height: monitorHeaderH, Shape: ui.ShapeSmall,
-				Children: []*ui.Node{{Kind: ui.KindIcon, Icon: "close", IconSize: monitorFactIcon}}},
 		}})
+		if h.search.Text != "" {
+			// Only while there is something to clear: beside the panel's own
+			// close it is otherwise a second cross that does nothing.
+			clear := left.Children[len(left.Children)-1]
+			clear.Children = append(clear.Children, &ui.Node{Kind: ui.KindButton, Action: "monitor:clear", Name: "Clear search", Role: "button", Focusable: true,
+				Width: monitorHeaderH, Height: monitorHeaderH, Shape: ui.ShapeSmall,
+				Children: []*ui.Node{{Kind: ui.KindIcon, Icon: "close", IconSize: monitorFactIcon}}})
+		}
 	}
 	right := &ui.Node{Kind: ui.KindRow, Gap: theme.MarginS, CenterY: true}
 	if page == monitorPageProcesses {
@@ -150,6 +158,10 @@ func monitorFactsColumn(f machineFacts) *ui.Node {
 // as the reference's view options do: two section toggles and the owner
 // filter the header pills gave up their place to.
 func monitorOptionsColumn(h *PanelHost, in monitorView) *ui.Node {
+	return h.sayTree(monitorOptions(h, in))
+}
+
+func monitorOptions(h *PanelHost, in monitorView) *ui.Node {
 	toggle := func(action, label string, on bool) *ui.Node {
 		return &ui.Node{Kind: ui.KindRow, Gap: theme.MarginL, CenterY: true, PinEnd: true, Width: monitorOptionW, Children: []*ui.Node{
 			{Kind: ui.KindText, Text: label, Tone: ui.ToneSubtle},

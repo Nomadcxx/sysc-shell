@@ -51,6 +51,8 @@ func (s Style) WithPaper(f ui.Fill) Style {
 	s.ContainerHighest = shade(10)
 	s.Outline, s.OutlineVariant = inkAt(0x59), inkAt(0x2E)
 	s.Subtle = blend(ink, 0xB8)
+	// Matched to the panel's grounds, not to paper.
+	s.AccentText, s.ErrorText = Color{}, Color{}
 	s.Error = paperErrorInk
 	return s
 }

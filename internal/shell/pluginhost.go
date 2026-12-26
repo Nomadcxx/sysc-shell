@@ -1103,7 +1103,7 @@ func (h *pluginHost) applyPluginImage(key icons.Key, image *ui.Image) {
 	}
 	h.r.mu.Lock()
 	storePanel := h.r.panelHosts[PanelPluginStore]
-	storeImage := storePanel != nil && fillPluginImages(storePanel.root, key, image, h.decodeScale())
+	storeImage := storePanel != nil && h.r.pluginStoreMediaLocked(key.Name)
 	var storeOutput uint32
 	if storeImage {
 		storeOutput = storePanel.output

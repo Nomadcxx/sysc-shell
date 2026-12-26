@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"github.com/Nomadcxx/sysc-shell/internal/i18n"
 	"github.com/Nomadcxx/sysc-shell/internal/theme"
 	"github.com/Nomadcxx/sysc-shell/internal/ui"
 )
@@ -27,22 +28,22 @@ func buildPrivacyWidget(pad int, m theme.Metrics) textWidget {
 	node := &ui.Node{
 		Kind: ui.KindCapsule, Padding: max(pad, 0), Shape: ui.ShapeMedium,
 		Action: panelPrivacyAction, Name: privacyAccessibleName(state), Role: "button",
-		Tooltip: privacyTooltip(state), Children: []*ui.Node{row},
+		Tooltip: privacyTooltip(state, nil), Children: []*ui.Node{row},
 	}
 	w := textWidget{node: node, hideWhenAbsent: true}
 	var previous privacyState
-	initialized := false
+	locale, initialized := "", false
 	w.refresh = func(view barView) bool {
-		if initialized && previous == view.Privacy {
+		if initialized && previous == view.Privacy && locale == view.Locale {
 			return false
 		}
 		initialized = true
-		previous = view.Privacy
+		previous, locale = view.Privacy, view.Locale
 		icons := privacyWidgetIcons(view.Privacy)
 		row.Children = privacyIconNodes(icons, m)
 		node.Absent = len(icons) == 0
 		node.Name = privacyAccessibleName(view.Privacy)
-		node.Tooltip = privacyTooltip(view.Privacy)
+		node.Tooltip = privacyTooltip(view.Privacy, func(key, english string) string { return i18n.T(locale, key, english) })
 		return true
 	}
 	return w

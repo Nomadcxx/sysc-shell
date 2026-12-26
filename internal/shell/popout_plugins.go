@@ -1,7 +1,10 @@
 package shell
 
 import (
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -39,13 +42,13 @@ func pluginsTree(r *Registry, h *PanelHost) *ui.Node {
 	browse.Text = ""
 	// The body scrolls; its bar keeps a lane at the right edge.
 	store := &ui.Node{Kind: ui.KindRow, PinEnd: true, Width: max(settingsBodyWidth(h)-theme.MarginM, 1), Height: metrics.StandardControl, Children: []*ui.Node{
-		{Kind: ui.KindText, Text: "Find and install plugins from the store", TextRole: theme.RoleCaption, Tone: ui.ToneSubtle},
+		{Kind: ui.KindText, Text: h.say("Find and install plugins from the store"), TextRole: theme.RoleCaption, Tone: ui.ToneSubtle},
 		browse,
 	}}
 	children := []*ui.Node{segments, store}
 	switch {
 	case r == nil:
-		children = append(children, &ui.Node{Kind: ui.KindText, Text: "Plugin store unavailable", TextRole: theme.RoleCaption})
+		children = append(children, &ui.Node{Kind: ui.KindText, Text: h.say("Plugin store unavailable"), TextRole: theme.RoleCaption})
 	case h.pluginManagerTab == "sources":
 		children = append(children, pluginManagerSourcesTree(r, h, metrics)...)
 	default:
@@ -255,12 +258,12 @@ func pluginSettingRow(r *Registry, h *PanelHost, pluginID string, s plugin.Setti
 		trailingChildren = append(trailingChildren, value)
 	}
 	if control.Kind == ui.KindTextField {
-		pill := pluginManagerButton("plugin-set-save:"+pluginID+":"+s.Key, "Save", h.metrics())
+		pill := pluginManagerButton("plugin-set-save:"+pluginID+":"+s.Key, h.say("Save"), h.metrics())
 		pill.Name = "Save " + s.Label
 		trailingChildren = append(trailingChildren, pill)
 		if fills && controlWidth > 0 {
 			pillWidth := 48 // token-exempt: fallback for "Save" + outline padding
-			if measured, _ := h.measureText()("Save", ui.TextAttrs{}); measured > 0 {
+			if measured, _ := h.measureText()(h.say("Save"), ui.TextAttrs{}); measured > 0 {
 				pillWidth = measured + 2*h.metrics().ButtonPadding
 			}
 			control.Width = max(controlWidth-pillWidth-theme.MarginS, 1)
@@ -583,7 +586,30 @@ func pluginManagerName(row pluginManagerRow, locale string) string {
 	if row.listing != nil && row.listing.Entry.LocalizedName(locale) != "" {
 		return row.listing.Entry.LocalizedName(locale)
 	}
-	return row.id
+	// A folder that failed discovery has no manifest to name it, so its row is
+	// keyed by its path. The folder's own name is the plugin's id, or starts
+	// with it when someone kept a copy beside it.
+	return filepath.Base(row.id)
+}
+
+// pluginManagerDuplicates are the folders that declare the same plugin, when
+// that is why row was rejected.
+func pluginManagerDuplicates(row pluginManagerRow) []string {
+	var dup plugin.DuplicateError
+	if row.candidate != nil && errors.As(row.candidate.Err, &dup) {
+		return dup.Dirs
+	}
+	return nil
+}
+
+// homePath shortens a path in the user's home to ~, as they would type it.
+func homePath(path string) string {
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		if rest, ok := strings.CutPrefix(path, home+string(filepath.Separator)); ok {
+			return "~/" + rest
+		}
+	}
+	return path
 }
 
 // pluginManagerInstalledRow is one plugin in the settings row anatomy: its
@@ -612,8 +638,10 @@ func pluginManagerInstalledRow(r *Registry, h *PanelHost, row pluginManagerRow, 
 			required = listing.Resolution.Release.Requires.Commands
 		}
 		switch {
-		case listing.LocalDir != "":
-			provenance = "local override"
+		case listing.LocalDir != "" && listing.Installed != nil:
+			// Only when it stands in front of a store copy; the badge alone
+			// says that a plugin is local.
+			provenance = cardT(hostT(h), "plugins.override", "Your local copy is used instead of the store's.")
 		case listing.Status == store.StatusUnlisted:
 			provenance = "managed, unlisted"
 		}
@@ -655,7 +683,7 @@ func pluginManagerInstalledRow(r *Registry, h *PanelHost, row pluginManagerRow, 
 	failing := row.candidate != nil && (row.candidate.Err != nil || status.Failure != "" ||
 		status.State == plugin.StateFailed || status.State == plugin.StateDegraded || status.State == plugin.StateIncompatible)
 	if failing && progress == "" {
-		actions = append(actions, pluginManagerIconButton("plugin-retry:"+id, "Retry "+name, "refresh", metrics))
+		actions = append(actions, pluginManagerIconButton("plugin-retry:"+id, h.sayf("Retry %s", name), "refresh", metrics))
 	}
 	consent := pluginConsentLine(h, status.Consent)
 	if consent.ask && progress == "" {
@@ -694,11 +722,17 @@ func pluginManagerInstalledRow(r *Registry, h *PanelHost, row pluginManagerRow, 
 	// Name, source badge and version flow in the label column, each bounded
 	// by it: a long name beside a long source name wraps instead of failing
 	// the row.
-	heading := h.flowRows([]*ui.Node{
+	headingParts := []*ui.Node{
 		{Kind: ui.KindText, Text: name, TextRole: theme.RoleLabel, MaxWidth: labelW},
-		pluginSourceBadge(badge, labelW),
-		{Kind: ui.KindText, Text: versionText, TextRole: theme.RoleCaption, Tone: ui.ToneSubtle, MaxWidth: labelW},
-	}, labelW, theme.MarginS)
+		pluginSourceBadge(h.say(badge), labelW),
+	}
+	if status.Boundary == plugin.BoundaryLimited || status.Boundary == plugin.BoundaryNoLandlock {
+		headingParts = append(headingParts, pluginStoreTag(cardT(hostT(h), "plugins.unconfined_badge", "Full access"), ui.FillContainerHighest, labelW))
+	}
+	if versionText != "" {
+		headingParts = append(headingParts, &ui.Node{Kind: ui.KindText, Text: versionText, TextRole: theme.RoleCaption, Tone: ui.ToneSubtle, MaxWidth: labelW})
+	}
+	heading := h.flowRows(headingParts, labelW, theme.MarginS)
 	label := &ui.Node{Kind: ui.KindColumn, Gap: theme.MarginXXS, Width: labelW, Children: []*ui.Node{heading}}
 	if description != "" {
 		label.Children = append(label.Children, h.wrappedText(description, theme.RoleCaption, ui.ToneSubtle, labelW, 2))
@@ -726,19 +760,26 @@ func pluginManagerInstalledRow(r *Registry, h *PanelHost, row pluginManagerRow, 
 	}
 	signalAny := row.candidate != nil && row.candidate.Manifest.Filesystem != nil && row.candidate.Manifest.Filesystem.SignalAny
 	if boundary := pluginBoundaryLine(h, status.Boundary, signalAny); boundary != "" {
-		if status.Boundary == plugin.BoundaryConfined && !signalAny {
-			details = append(details, boundary)
-		} else {
-			label.Children = append(label.Children, h.wrappedText(boundary, theme.RoleCaption, ui.ToneSubtle, labelW, 0))
-		}
+		// What the boundary allows is a particular, under the fold. That there
+		// is none stays on the row, as a badge rather than the same sentence
+		// on every plugin.
+		details = append(details, boundary)
 	}
 	if failing {
 		detail := status.Failure
 		if row.candidate.Err != nil {
 			detail = row.candidate.Err.Error()
 		}
-		if detail != "" {
-			label.Children = append(label.Children, &ui.Node{Kind: ui.KindText, Text: detail, TextRole: theme.RoleCaption, Tone: ui.ToneError, MaxWidth: labelW, Multiline: true})
+		if dirs := pluginManagerDuplicates(row); len(dirs) > 0 {
+			detail = cardT(hostT(h), "plugins.duplicate", "This plugin is installed more than once, so no copy runs. Delete the folders you do not want:")
+			for _, dir := range dirs {
+				detail += "\n" + homePath(dir)
+			}
+		}
+		for _, line := range strings.Split(detail, "\n") {
+			if line != "" {
+				label.Children = append(label.Children, h.wrappedText(line, theme.RoleCaption, ui.ToneError, labelW, 0))
+			}
 		}
 		if tail := pluginStderrTail(status.Stderr, 3); tail != "" {
 			label.Children = append(label.Children, &ui.Node{Kind: ui.KindText, Text: tail, TextRole: theme.RoleCaption, Tone: ui.ToneError, MaxWidth: labelW, Multiline: true})
@@ -1035,8 +1076,8 @@ func pluginManagerSourcesTree(r *Registry, h *PanelHost, metrics theme.Metrics) 
 	if h.pluginManagerSourceWarning {
 		add = append(add, &ui.Node{Kind: ui.KindCapsule, Fill: ui.FillContainerHighest, Shape: ui.ShapeMedium, Padding: metrics.CardPadding, Width: inner, Children: []*ui.Node{
 			{Kind: ui.KindColumn, Gap: theme.MarginS, Children: []*ui.Node{
-				{Kind: ui.KindText, Text: "Review source permissions", TextRole: theme.RoleLabel, Tone: ui.ToneError},
-				{Kind: ui.KindText, Text: "Plugins from this source run as your user with full file and network access.", MaxWidth: inner - 2*metrics.CardPadding, Multiline: true},
+				{Kind: ui.KindText, Text: h.say("Review source permissions"), TextRole: theme.RoleLabel, Tone: ui.ToneError},
+				{Kind: ui.KindText, Text: h.say("Plugins from this source run as your user with full file and network access."), MaxWidth: inner - 2*metrics.CardPadding, Multiline: true},
 				{Kind: ui.KindRow, PinEnd: true, Width: inner - 2*metrics.CardPadding, Height: metrics.CompactControl, Children: []*ui.Node{
 					{Kind: ui.KindText, Text: ""},
 					{Kind: ui.KindRow, Gap: theme.MarginXS, Children: []*ui.Node{
@@ -1050,14 +1091,14 @@ func pluginManagerSourcesTree(r *Registry, h *PanelHost, metrics theme.Metrics) 
 
 	suggested := &ui.Node{Kind: ui.KindRow, PinEnd: true, Width: inner, Height: metrics.StandardControl, Children: []*ui.Node{
 		{Kind: ui.KindColumn, Gap: theme.MarginXXS, Children: []*ui.Node{
-			{Kind: ui.KindText, Text: "Community catalog", Tone: ui.ToneSubtle},
-			{Kind: ui.KindText, Text: "Third-party plugins reviewed by pull request", TextRole: theme.RoleCaption, Tone: ui.ToneSubtle},
+			{Kind: ui.KindText, Text: h.say("Community catalog"), Tone: ui.ToneSubtle},
+			{Kind: ui.KindText, Text: h.say("Third-party plugins reviewed by pull request"), TextRole: theme.RoleCaption, Tone: ui.ToneSubtle},
 		}},
 		{Kind: ui.KindText, Text: cardT(hostT(h), "plugins.not_published", "Not published yet"), TextRole: theme.RoleCaption, Tone: ui.ToneSubtle},
 	}}
 	local := &ui.Node{Kind: ui.KindRow, PinEnd: true, Width: inner, Height: metrics.StandardControl, Children: []*ui.Node{
 		{Kind: ui.KindText, Text: pluginDirectoryLabel(r), TextRole: theme.RoleCaption, Tone: ui.ToneSubtle},
-		pluginManagerButton("plugin-rescan", "Rescan", metrics),
+		pluginManagerButton("plugin-rescan", h.say("Rescan"), metrics),
 	}}
 	return []*ui.Node{
 		settingsGroupCard(h, cardT(hostT(h), "plugins.tab.sources", "Sources"), rows),
@@ -1106,7 +1147,7 @@ func pluginManagerSourceRow(h *PanelHost, source config.PluginSource, state stor
 	if source.Enabled {
 		value = 1
 	}
-	actions := []*ui.Node{pluginManagerIconButton("plugins-source-refresh:"+source.Name, "Refresh "+name, "refresh", metrics)}
+	actions := []*ui.Node{pluginManagerIconButton("plugins-source-refresh:"+source.Name, h.sayf("Refresh %s", name), "refresh", metrics)}
 	if source.Name != "sysc" {
 		actions = append(actions, pluginManagerIconButton("plugins-source-remove:"+source.Name, fmt.Sprintf(cardT(hostT(h), "plugins.remove_name", "Remove %s"), name), "delete", metrics))
 	}

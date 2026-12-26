@@ -95,7 +95,7 @@ func settingsBarDisplays(r *Registry, h *PanelHost) *ui.Node {
 	children := []*ui.Node{{Kind: ui.KindText, Text: h.tr("bar.displays.intro", "Choose where the bar appears and override its size and position. Other settings follow Appearance."), TextRole: theme.RoleCaption}}
 	connectors := r.barDisplayConnectorsLocked(h.draft)
 	if len(connectors) == 0 {
-		return settingsBody(h, theme.MarginL, settingsEmptyNote("Displays"))
+		return settingsBody(h, theme.MarginL, settingsEmptyNote(h, "Displays"))
 	}
 	visible := false
 	for _, conn := range connectors {
@@ -137,7 +137,7 @@ func settingsBarDisplays(r *Registry, h *PanelHost) *ui.Node {
 				row.Children[0].Children = append(row.Children[0].Children, &ui.Node{Kind: ui.KindText, Text: state, TextRole: theme.RoleCaption, Tone: ui.ToneSubtle})
 				shared := "bar." + strings.TrimPrefix(entry.Path, "outputs."+conn+".")
 				if reason := settingsBarDimReasonFor(h.draft.ForConnector(conn), h.draft.Accessibility.HighContrast, shared); reason != "" {
-					settingsDimRow(row, reason)
+					settingsDimRow(row, h.say(reason))
 				}
 				rows = append(rows, row)
 			}

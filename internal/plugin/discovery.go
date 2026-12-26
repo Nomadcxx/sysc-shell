@@ -166,6 +166,16 @@ func Discover(roots ...Root) (Catalog, error) {
 	return Catalog{Plugins: found}, nil
 }
 
+// DuplicateError rejects a plugin that more than one directory declares.
+type DuplicateError struct {
+	ID   string
+	Dirs []string
+}
+
+func (e DuplicateError) Error() string {
+	return fmt.Sprintf("plugin id %q is declared by more than one directory: %v", e.ID, e.Dirs)
+}
+
 // rejectDuplicates fails every side of an ID collision.
 //
 // Neither side wins. Letting user content shadow packaged code would make a
@@ -194,7 +204,7 @@ func rejectDuplicates(found []Candidate) {
 		}
 		sort.Strings(paths)
 		for _, i := range idx {
-			found[i].Err = fmt.Errorf("plugin id %q is declared by more than one directory: %v", id, paths)
+			found[i].Err = DuplicateError{ID: id, Dirs: paths}
 			found[i].Manifest = Manifest{}
 			found[i].MissingCommands = nil
 		}

@@ -131,7 +131,7 @@ func processTableTree(h *PanelHost, in monitorView) *ui.Node {
 	if h.monitorOptions {
 		middle = monitorOptionsColumn(h, in)
 	}
-	info := monitorInfoCard(in, middle)
+	info := h.sayTree(monitorInfoCard(in, middle))
 	if detail := processDetailCard(h, in, snapshot); detail != nil {
 		info = detail
 	}
@@ -173,11 +173,11 @@ func monitorRole(name string, fallback ui.PaintRole) ui.PaintRole {
 
 func processTableHeader(h *PanelHost, in monitorView) *ui.Node {
 	cell := func(key, label string, width int) *ui.Node {
-		text := label
+		text := h.say(label)
 		if h.processSort == key {
-			text = "▲ " + label
+			text = "▲ " + h.say(label)
 			if h.processDesc {
-				text = "▼ " + label
+				text = "▼ " + h.say(label)
 			}
 		}
 		n := processCell(in, h.processSort == key, width, processHeaderHeight,
@@ -202,7 +202,7 @@ func processLineRow(h *PanelHost, in monitorView, l processLine) *ui.Node {
 		return &ui.Node{Kind: ui.KindRow, Height: processRowHeight, Gap: theme.MarginS, CenterY: true,
 			Action: "monitor:toggle:" + l.Key, Name: l.Name, Role: "button", Focusable: true, Children: []*ui.Node{
 				{Kind: ui.KindIcon, Icon: chevron, IconSize: processIconSize},
-				{Kind: ui.KindText, Text: l.Name, TextRole: theme.RoleTitle, Tone: ui.ToneActivity, Role: "heading"},
+				{Kind: ui.KindText, Text: h.say(l.Name), TextRole: theme.RoleTitle, Tone: ui.ToneActivity, Role: "heading"},
 			}}
 	}
 	nameCell := &ui.Node{Kind: ui.KindRow, Width: processNameWidth(h), Gap: theme.MarginS, CenterY: true}
@@ -328,10 +328,10 @@ func processFooter(h *PanelHost, snapshot services.ProcessSnapshot, uid uint32) 
 			users++
 		}
 	}
-	text := fmt.Sprintf("Total processes: %d (user: %d  system: %d)", len(snapshot.Processes), users, len(snapshot.Processes)-users)
+	text := h.sayf("Total processes: %d (user: %d  system: %d)", len(snapshot.Processes), users, len(snapshot.Processes)-users)
 	tone := ui.ToneSubtle
 	if len(snapshot.Issues) > 0 {
-		text += fmt.Sprintf(" · %d could not be read", len(snapshot.Issues))
+		text += " · " + h.sayf("%d could not be read", len(snapshot.Issues))
 	}
 	// The last action's outcome sits beside the totals rather than in their
 	// place, so one Kill does not hide the counts for the panel's lifetime.
@@ -585,7 +585,7 @@ func (r *Registry) scheduleProcessSignal(h *PanelHost, identity services.Process
 			if signal == syscall.SIGKILL {
 				name = "KILL"
 			}
-			current.processStatus = fmt.Sprintf("Sent %s to PID %d", name, identity.PID)
+			current.processStatus = current.sayf("Sent %s to PID %d", name, identity.PID)
 			current.processSelected = services.ProcessIdentity{}
 			current.processMemory = services.ProcessMemory{}
 			current.processMemoryOf = services.ProcessIdentity{}
@@ -655,10 +655,10 @@ func (r *Registry) scheduleMonitorCopy(h *PanelHost, value string) {
 			return
 		}
 		if err == nil {
-			current.processStatus = "Copied to clipboard"
+			current.processStatus = current.say("Copied to clipboard")
 			current.processStatusErr = nil
 		} else {
-			current.processStatus = "Could not copy to clipboard: " + err.Error()
+			current.processStatus = current.say("Could not copy to clipboard:") + " " + err.Error()
 			current.processStatusErr = err
 		}
 		r.rebuildPanel(current)

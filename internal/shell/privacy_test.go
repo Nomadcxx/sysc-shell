@@ -118,7 +118,7 @@ func TestPrivacyStateCarriesSafeApplicationAndCastTargetDetails(t *testing.T) {
 	}); got != want {
 		t.Fatalf("privacy state = %+v, want %+v", got, want)
 	}
-	tooltip := privacyTooltip(state)
+	tooltip := privacyTooltip(state, nil)
 	for _, want := range []string{"Microphone: Jitsi Meet", "Camera: Cheese", "Screen sharing: Window 70"} {
 		if !strings.Contains(tooltip, want) {
 			t.Errorf("privacy tooltip %q is missing %q", tooltip, want)
@@ -195,7 +195,7 @@ func TestPrivacySurfacesKeepPartialActivityUncertaintyVisible(t *testing.T) {
 			if warnings != 1 {
 				t.Fatalf("warning icons = %d, want one when activity is partly unknown", warnings)
 			}
-			if tooltip := privacyTooltip(state); !strings.Contains(tooltip, tc.label) {
+			if tooltip := privacyTooltip(state, nil); !strings.Contains(tooltip, tc.label) {
 				t.Errorf("privacy tooltip %q is missing %q", tooltip, tc.label)
 			}
 			page := renderText(ccPrivacy(&Registry{privacy: state}, &PanelHost{theme: DefaultTheme()}))
@@ -246,7 +246,7 @@ func TestPrivacyDetailsShowUnattributedApplicationsAlongsideKnownNames(t *testin
 		t.Fatal("PipeWire snapshot did not become known")
 	}
 	state := privacyStateFrom(snapshot, niri.Snapshot{CastsKnown: true})
-	tooltip := privacyTooltip(state)
+	tooltip := privacyTooltip(state, nil)
 	for _, want := range []string{
 		"Jitsi Meet; Application details unavailable",
 		"Cheese; Application details unavailable",
@@ -281,7 +281,7 @@ func TestPrivacyWidgetHidesKnownInactiveAndShowsUnknownOnce(t *testing.T) {
 		t.Fatal("refresh did not report the initial privacy state")
 	}
 	name := strings.ToLower(w.node.Name)
-	if w.node.Absent || !strings.Contains(name, "microphone unavailable") || !strings.Contains(name, "screen sharing in use") {
+	if w.node.Absent || !strings.Contains(name, "microphone unknown") || !strings.Contains(name, "screen sharing in use") {
 		t.Fatalf("widget state name = %q, absent=%v", w.node.Name, w.node.Absent)
 	}
 	if len(w.node.Children) != 1 || len(w.node.Children[0].Children) != 2 {
@@ -372,7 +372,7 @@ func TestPrivacyWidgetTooltipIncludesActiveDetailsAndUnavailableSignals(t *testi
 		screenShare: privacyActive, screenTargets: "Output DP-1",
 	}
 	w.refresh(barView{Privacy: state})
-	for _, want := range []string{"Microphone: Jitsi Meet", "Camera: Unavailable", "Screen sharing: Output DP-1"} {
+	for _, want := range []string{"Microphone: Jitsi Meet", "Camera: Unknown", "Screen sharing: Output DP-1"} {
 		if !strings.Contains(w.node.Tooltip, want) {
 			t.Errorf("privacy tooltip %q is missing %q", w.node.Tooltip, want)
 		}
@@ -463,7 +463,7 @@ func TestPrivacyRegistryRefreshesBarAndClearsStaleActivityOnFailure(t *testing.T
 	if err := os.WriteFile(fail, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	waitRegistryPrivacy(t, r, bar, privacyUnknown, "Microphone unavailable")
+	waitRegistryPrivacy(t, r, bar, privacyUnknown, "Microphone unknown")
 
 	if err := os.WriteFile(result, []byte(`[]`), 0o600); err != nil {
 		t.Fatal(err)
