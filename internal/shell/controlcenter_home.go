@@ -59,7 +59,7 @@ func ccHome(r *Registry, h *PanelHost) *ui.Node {
 		identity = r.controlIdentity
 		snap, now, reading = r.sample, r.now, r.reading
 		caffeine = r.inhibitWanted
-		wallsStatus = wallsServiceStatus(r.wallsSnapshot)
+		wallsStatus = wallsServiceStatus(r.wallsSnapshot, tr)
 		if r.notify != nil {
 			_, dnd = r.notify.dndState(now)
 		}
@@ -101,7 +101,7 @@ func ccHomeIdentity(r *Registry, h *PanelHost, identity ccIdentity, width int) *
 	rows := []*ui.Node{
 		{Kind: ui.KindText, Text: ccText(identity.Name), TextRole: theme.RoleTitle},
 		{Kind: ui.KindText, Text: ccText(identity.Account), TextRole: theme.RoleCaption},
-		{Kind: ui.KindText, Text: cardT(tr, "cc.uptime", "Uptime") + " " + ccText(identity.Uptime), TextRole: theme.RoleCaption},
+		{Kind: ui.KindText, Text: cardT(tr, "cc.uptime", "Uptime") + " " + uptimeText(identity.Uptime, tr), TextRole: theme.RoleCaption},
 	}
 	if h != nil && h.errLabel != "" {
 		// The card has a fixed height, so a failure takes the lines under the
@@ -360,7 +360,7 @@ func ccHomeWeather(r *Registry, m theme.Metrics, now time.Time, reading services
 	summary, tone := ccWeatherSummary(reading, tr)
 	card := monitorCard(m, []*ui.Node{
 		monitorCardTitle(ccClock(now), 0),
-		{Kind: ui.KindText, Text: ccDate(now), TextRole: theme.RoleCaption},
+		{Kind: ui.KindText, Text: ccDate(now, tr), TextRole: theme.RoleCaption},
 		{Kind: ui.KindText, Text: summary, Tone: tone},
 	})
 	card.Height = ccHomeWeatherH

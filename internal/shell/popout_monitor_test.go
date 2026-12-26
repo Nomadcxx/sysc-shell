@@ -221,7 +221,7 @@ func TestFormatUptime(t *testing.T) {
 		{4*time.Hour + 59*time.Minute, "4 hours 59 minutes"},
 	}
 	for _, tc := range cases {
-		if got := formatUptime(tc.d); got != tc.want {
+		if got := formatUptime(tc.d, nil); got != tc.want {
 			t.Fatalf("formatUptime(%v) = %q, want %q", tc.d, got, tc.want)
 		}
 	}

@@ -65,7 +65,8 @@ const (
 )
 
 type ccIdentity struct {
-	Name, Account, Uptime, ImagePath string
+	Name, Account, ImagePath string
+	Uptime                   time.Duration // zero when unknown
 }
 
 func readCCIdentity() ccIdentity {
@@ -158,11 +159,11 @@ func ccClock(now time.Time) string {
 	return now.Format("15:04")
 }
 
-func ccDate(now time.Time) string {
+func ccDate(now time.Time, tr translateFunc) string {
 	if now.IsZero() {
 		return ccDash
 	}
-	return now.Format("Monday, 2 January")
+	return dateText(tr, now, "full", "Monday, 2 January")
 }
 
 func ccWeatherSummary(reading services.Reading, tr translateFunc) (string, ui.Tone) {
@@ -360,13 +361,13 @@ func ccWeather(r *Registry, h *PanelHost) *ui.Node {
 		if i+1 < len(reading.Daily) {
 			day = &reading.Daily[i+1]
 		}
-		forecast.Children = append(forecast.Children, ccForecastDay(m, slotW, day, reading.Unit))
+		forecast.Children = append(forecast.Children, ccForecastDay(m, slotW, day, reading.Unit, tr))
 	}
 	return &ui.Node{Kind: ui.KindColumn, Height: ccPageH, Gap: theme.MarginL, Children: []*ui.Node{today, forecast}}
 }
 
-func ccForecastDay(m theme.Metrics, width int, day *services.Day, unit services.Unit) *ui.Node {
-	return weatherForecastSlot(m, width, ccForecastH, day, unit)
+func ccForecastDay(m theme.Metrics, width int, day *services.Day, unit services.Unit, tr translateFunc) *ui.Node {
+	return weatherForecastSlot(m, width, ccForecastH, day, unit, tr)
 }
 
 // ccAudioMixerAction hands the Control Centre over to the Audio panel, which
@@ -1054,12 +1055,12 @@ func ccCalendar(r *Registry, h *PanelHost) *ui.Node {
 	rows := []*ui.Node{{
 		Kind: ui.KindRow, Gap: theme.MarginS, Children: []*ui.Node{
 			calendarArrow("chevron_left", "cal-prev", cardT(tr, "cc.prev_month", "Previous month"), h.theme),
-			{Kind: ui.KindText, Text: view.Format("January 2006"), TextRole: theme.RoleTitle},
+			{Kind: ui.KindText, Text: dateText(tr, view, "month", "January 2006"), TextRole: theme.RoleTitle},
 			calendarArrow("chevron_right", "cal-next", cardT(tr, "cc.next_month", "Next month"), h.theme),
 		},
 	}}
 	weekdays := &ui.Node{Kind: ui.KindRow, Height: ccCalendarWeekdayH, Gap: theme.MarginXS}
-	for _, day := range []string{"S", "M", "T", "W", "T", "F", "S"} {
+	for _, day := range weekdayInitials(tr) {
 		weekdays.Children = append(weekdays.Children, calendarCell(cellW,
 			&ui.Node{Kind: ui.KindText, Text: day, TextRole: theme.RoleLabel, Tone: ui.ToneSubtle, CenterX: true}))
 	}
@@ -1098,7 +1099,7 @@ func ccCalendar(r *Registry, h *PanelHost) *ui.Node {
 			rows = append(rows, &ui.Node{Kind: ui.KindText, Text: cardT(tr, "cc.calendar_empty", "No upcoming events"), TextRole: theme.RoleLabel, Tone: ui.ToneSubtle, CenterX: true})
 		}
 		for _, occ := range snapshot.Upcoming[:min(len(snapshot.Upcoming), 3)] {
-			label := ccCalendarOccurrenceLabel(occ, now)
+			label := ccCalendarOccurrenceLabel(occ, now, tr)
 			rows = append(rows, &ui.Node{
 				Kind: ui.KindButton, Action: "plugin-calendar:open", Name: label, Role: "button", Focusable: true,
 				Height: m.CompactControl, Gap: theme.MarginM, Padding: m.CardPadding,
@@ -1119,17 +1120,17 @@ func ccCalendar(r *Registry, h *PanelHost) *ui.Node {
 	return &ui.Node{Kind: ui.KindColumn, Height: ccPageH, Children: []*ui.Node{card}}
 }
 
-func ccCalendarOccurrenceLabel(occ ccCalOccurrence, now time.Time) string {
+func ccCalendarOccurrenceLabel(occ ccCalOccurrence, now time.Time, tr translateFunc) string {
 	when := ""
 	if occ.AllDay {
 		if day, err := time.Parse("2006-01-02", occ.Start); err == nil {
-			when = day.Format("Mon 2 Jan")
+			when = dateText(tr, day, "day", "Mon 2 Jan")
 		}
 	} else if at, err := time.Parse(time.RFC3339, occ.Start); err == nil {
 		if at.Format("2006-01-02") == now.Format("2006-01-02") {
 			when = at.Format("15:04")
 		} else {
-			when = at.Format("Mon 15:04")
+			when = dateText(tr, at, "time", "Mon 15:04")
 		}
 	}
 	label := when + "  " + occ.Summary

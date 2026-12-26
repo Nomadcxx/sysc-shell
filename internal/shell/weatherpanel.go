@@ -41,7 +41,7 @@ func weatherTree(r *Registry, h *PanelHost) *ui.Node {
 		forecastH = weatherHourlyHeight(m)
 		forecast = weatherHourlyList(reading, m, tr, forecastH)
 	} else {
-		forecast = weatherForecastStrip(reading, m, bodyW, forecastH)
+		forecast = weatherForecastStrip(reading, m, bodyW, forecastH, tr)
 	}
 	heroH := max(bodyH-theme.MarginL-forecastH, 0)
 	hero := weatherHero(reading, location, m, heroH, tr, r.weatherNow())
@@ -314,7 +314,7 @@ func weatherHourlyRowHeight(m theme.Metrics) int {
 	return m.IconSmall + 2*theme.MarginXXS
 }
 
-func weatherForecastStrip(reading services.Reading, m theme.Metrics, width, height int) *ui.Node {
+func weatherForecastStrip(reading services.Reading, m theme.Metrics, width, height int, tr translateFunc) *ui.Node {
 	const forecastSlots = 4
 	slotW := max((width-(forecastSlots-1)*theme.MarginM)/forecastSlots, 0)
 	strip := &ui.Node{Kind: ui.KindRow, Height: height, Gap: theme.MarginM}
@@ -323,17 +323,17 @@ func weatherForecastStrip(reading services.Reading, m theme.Metrics, width, heig
 		if i+1 < len(reading.Daily) {
 			day = &reading.Daily[i+1]
 		}
-		strip.Children = append(strip.Children, weatherForecastSlot(m, slotW, height, day, reading.Unit))
+		strip.Children = append(strip.Children, weatherForecastSlot(m, slotW, height, day, reading.Unit, tr))
 	}
 	return strip
 }
 
-func weatherForecastSlot(m theme.Metrics, width, height int, day *services.Day, unit services.Unit) *ui.Node {
+func weatherForecastSlot(m theme.Metrics, width, height int, day *services.Day, unit services.Unit, tr translateFunc) *ui.Node {
 	label, icon, temperature := absent, "cloud", absent
 	if day != nil {
 		label = day.Date
 		if parsed, err := time.Parse("2006-01-02", day.Date); err == nil {
-			label = parsed.Format("Mon")
+			label = dateText(tr, parsed, "weekday", "Mon")
 		}
 		icon = render.WeatherIconName(day.Code, true)
 		temperature = fmt.Sprintf("%.0f%s / %.0f%s", day.High, unitSuffix(unit), day.Low, unitSuffix(unit))
