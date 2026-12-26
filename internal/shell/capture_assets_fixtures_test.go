@@ -85,7 +85,7 @@ func assetWeather() services.Reading {
 // the screenshot was taken on.
 var assetMachine = machineFacts{
 	Distro: "Arch Linux", Kernel: "6.17.4-arch1-1", CPU: "Quantum Q7 8-Core Processor",
-	Board: "Acme Systems A550M", Uptime: "3 hours", UptimeLong: "0 days 3 hours 12 minutes",
+	Board: "Acme Systems A550M", Uptime: 3 * time.Hour, UptimeLong: "0 days 3 hours 12 minutes",
 	Logo: "archlinux", LogoLetter: "A",
 }
 

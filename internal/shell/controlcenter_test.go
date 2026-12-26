@@ -879,7 +879,7 @@ func TestControlCentreHomeMarksInvalidThermalAndGPUUnavailable(t *testing.T) {
 
 func TestHomeUsesTheRegistryIdentitySnapshot(t *testing.T) {
 	r := &Registry{controlIdentity: ccIdentity{
-		Name: "Nomad", Account: "nomadx@pony", Uptime: "2 hours",
+		Name: "Nomad", Account: "nomadx@pony", Uptime: 2 * time.Hour,
 	}}
 	h := &PanelHost{id: PanelControlCenter, section: "home", theme: DefaultTheme()}
 	got := renderText(ccHome(r, h))

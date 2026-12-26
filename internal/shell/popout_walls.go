@@ -37,7 +37,7 @@ func screensaverSettingsBody(r *Registry, h *PanelHost) *ui.Node {
 	syncWallsDraft(h, snapshot)
 
 	lead := []*ui.Node{
-		{Kind: ui.KindText, Text: wallsServiceStatus(snapshot), Name: "Screensaver service status", TextRole: theme.RoleBody},
+		{Kind: ui.KindText, Text: wallsServiceStatus(snapshot, h.tr), Name: "Screensaver service status", TextRole: theme.RoleBody},
 		{Kind: ui.KindText, Text: wallsConfigStatus(snapshot), TextRole: theme.RoleCaption, Tone: ui.ToneSubtle},
 		{Kind: ui.KindText, Text: "The delay lives under Session → When idle (After idle on Session). Shell blank and suspend timers still apply.", TextRole: theme.RoleCaption, Tone: ui.ToneSubtle},
 		{Kind: ui.KindText, Text: "Display coverage is unknown until sysc-walls reports it.", TextRole: theme.RoleCaption, Tone: ui.ToneSubtle},
@@ -160,7 +160,7 @@ func screensaverServiceCard(h *PanelHost, snapshot walls.Snapshot, locked bool) 
 	row := &ui.Node{Kind: ui.KindRow, PinEnd: true, Children: []*ui.Node{
 		{Kind: ui.KindColumn, Width: max(settingsBodyWidth(h)-h.metrics().BaseWidget-theme.MarginL, 0), Children: []*ui.Node{
 			{Kind: ui.KindText, Text: "Enable screensaver", Name: "Enable screensaver"},
-			{Kind: ui.KindText, Text: wallsUnitEnabledState(snapshot) + " · " + wallsUnitRunningState(snapshot), TextRole: theme.RoleCaption, Tone: ui.ToneSubtle},
+			{Kind: ui.KindText, Text: wallsUnitEnabledState(snapshot, h.tr) + " · " + wallsUnitRunningState(snapshot, h.tr), TextRole: theme.RoleCaption, Tone: ui.ToneSubtle},
 		}},
 		toggle,
 	}}
