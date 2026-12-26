@@ -107,9 +107,13 @@ func TestSampleTickKeepsTheDashboardScroll(t *testing.T) {
 }
 
 func TestPluginQuickActionIsNamedAfterItsService(t *testing.T) {
-	n := ccPluginQuickAction(200, pluginQuickAction{pluginID: "org.x.vpn", serviceID: "vpn", label: "VPN", running: true, hasStatus: true, status: activeServiceStatus()})
-	if got := treeText(n); got != "VPN On" {
-		t.Fatalf("quick action reads %q, want %q", got, "VPN On")
+	h := &PanelHost{id: PanelControlCenter, theme: DefaultTheme()}
+	action := pluginQuickAction{pluginID: "org.x.vpn", serviceID: "vpn", icon: "wifi", label: "Work VPN", running: true, hasStatus: true, status: activeServiceStatus()}
+	for width, want := range map[int]string{240: "Work VPN On", 90: "Work VPN"} {
+		n := ccPluginQuickAction(h, width, action)
+		if got := treeText(n); got != want || n.Name != "Work VPN: On" || !n.State.Has(ui.StateSelected) {
+			t.Errorf("at %d the quick action reads %q (name %q), want %q", width, got, n.Name, want)
+		}
 	}
 }
 

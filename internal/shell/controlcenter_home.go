@@ -205,12 +205,12 @@ func ccHomeToggles(r *Registry, h *PanelHost, body int, caffeine bool, wallsStat
 		children = append(children, night)
 	}
 	for _, action := range pluginActions {
-		children = append(children, ccPluginQuickAction(w, action))
+		children = append(children, ccPluginQuickAction(h, w, action))
 	}
 	return &ui.Node{Kind: ui.KindRow, Height: ccHomeToggleH, Gap: ccHomeGap, Children: children}
 }
 
-func ccPluginQuickAction(width int, action pluginQuickAction) *ui.Node {
+func ccPluginQuickAction(h *PanelHost, width int, action pluginQuickAction) *ui.Node {
 	label, tooltip, tone := "Checking", "Waiting for the plugin to report service status.", ui.ToneSubtle
 	selected, disabled := false, false
 	switch {
@@ -261,6 +261,15 @@ func ccPluginQuickAction(width int, action pluginQuickAction) *ui.Node {
 	}
 	actionID := "cc:plugin-service:" + action.pluginID + ":" + action.serviceID + ":" + action.action
 	n := ccHomePill(width, action.icon, displayLabel, actionID, selected)
+	if displayLabel != label {
+		// In a crowded row the state would be the part cut off, so the pill
+		// keeps the name alone, as Night does: its fill and tooltip say which.
+		natural := *n
+		natural.Width = 0
+		if w, _, err := ui.Measure(&natural, h.measureText()); err == nil && w > width {
+			n = ccHomePill(width, action.icon, action.label, actionID, selected)
+		}
+	}
 	n.Name = action.label + ": " + label
 	n.Tooltip = tooltip
 	if tone == ui.ToneError {
