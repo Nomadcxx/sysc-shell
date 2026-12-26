@@ -193,20 +193,21 @@ func ccHomeToggles(r *Registry, h *PanelHost, body int, caffeine bool, wallsStat
 	}
 	w := (body - (count-1)*ccHomeGap) / count
 	caffeineButton := caffeinePresetControl(r, h, w, tr)
-	screensaver := ccHomePill(w, "schedule", "Screensaver", "settings-section:Screensaver", false)
-	screensaver.Tooltip = "Screensaver: " + ccText(wallsStatus)
+	saverLabel := cardT(tr, "cc.screensaver", "Screensaver")
+	screensaver := ccHomePill(w, "schedule", saverLabel, "settings-section:Screensaver", false)
+	screensaver.Tooltip = saverLabel + ": " + ccText(wallsStatus)
 	if caffeine && r != nil && r.wallsSnapshot.Running() {
-		screensaver.Tooltip += ". Caffeine does not pause the screensaver."
+		screensaver.Tooltip += ". " + cardT(tr, "cc.screensaver.caffeine", "Caffeine does not pause the screensaver.")
 	}
 	children := []*ui.Node{
 		caffeineButton,
 		ccHomePill(w, "wallpaper", cardT(tr, "cc.wallpaper", "Wallpaper"), "cc:wallpaper", false),
-		ccHomePill(w, "terminal", "Terminal Art", "cc:terminal-art", false),
+		ccHomePill(w, "terminal", cardT(tr, "cc.terminal_art", "Terminal Art"), "cc:terminal-art", false),
 		screensaver,
 	}
 	if supported {
-		night := ccHomePill(w, "bedtime", "Night", "cc:nightlight", nightState.Active)
-		night.Tooltip = nightLightTooltip(nightState)
+		night := ccHomePill(w, "bedtime", cardT(tr, "cc.night", "Night"), "cc:nightlight", nightState.Active)
+		night.Tooltip = nightLightTooltip(nightState, tr)
 		children = append(children, night)
 	}
 	for _, action := range pluginActions {
@@ -320,6 +321,7 @@ func caffeinePresetControl(r *Registry, h *PanelHost, width int, tr translateFun
 		status = fmt.Sprintf("%dm", caffeineRemainingMinutes(r.inhibitUntil, now))
 	}
 	n.Text = n.Name + " " + status
+	n.TextRole, n.Tooltip = theme.RoleCaption, n.Text
 	n.Width, n.Height, n.Shape = width, ccHomeToggleH, ui.ShapeStadium
 	if active {
 		n.State |= ui.StateSelected
@@ -343,6 +345,14 @@ func caffeinePresetControl(r *Registry, h *PanelHost, width int, tr translateFun
 func ccHomePill(width int, icon, label, action string, selected bool) *ui.Node {
 	n := ccQuickAccessButton(width, icon, label, action, selected)
 	n.Height = ccHomeToggleH
+	// Five or more share the row, so the label is small and the tooltip
+	// repeats it in full for when it is still cut off.
+	n.Tooltip = label
+	for _, c := range n.Children {
+		if c.Kind == ui.KindText {
+			c.TextRole = theme.RoleCaption
+		}
+	}
 	return n
 }
 

@@ -211,21 +211,21 @@ func nightLightStatusText(state services.NightLightState) string {
 	return strings.Join(parts, " · ")
 }
 
-func nightLightTooltip(state services.NightLightState) string {
+func nightLightTooltip(state services.NightLightState, tr translateFunc) string {
 	if !state.Available || state.Kelvin == 0 && state.Reason != "" {
 		if state.Reason != "" {
 			return state.Reason
 		}
-		return "Waiting for gamma control."
+		return cardT(tr, "cc.night.waiting", "Waiting for gamma control.")
 	}
-	value := "Off"
+	value := cardT(tr, "cc.off", "Off")
 	if state.Target > 0 {
 		value = strconv.Itoa(state.Target) + " K"
 	}
 	if !state.NextChange.IsZero() {
-		value += " until " + state.NextChange.Format("15:04")
+		value += " " + fmt.Sprintf(cardT(tr, "cc.night.until", "until %s"), state.NextChange.Format("15:04"))
 	} else if state.Override {
-		value += " until toggled"
+		value += " " + cardT(tr, "cc.night.until_toggled", "until toggled")
 	}
 	if state.Reason != "" {
 		value += " · " + state.Reason
