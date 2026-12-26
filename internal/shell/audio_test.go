@@ -84,7 +84,7 @@ func TestAudioPanelOpenUsesTheOutputResponsiveSize(t *testing.T) {
 	defer func() { reg.audio = mixer }()
 	// The panel only grows, so a warning the live mixer gave at opening would
 	// leave room for the one below. Start from nothing.
-	h.place.Panel.H = 1
+	h.errLabel, h.place.Panel.H = "", 1
 	reg.rebuildPanel(h)
 	// Both tabs fit without scrolling.
 	for _, tab := range []string{"volumes", "devices"} {
