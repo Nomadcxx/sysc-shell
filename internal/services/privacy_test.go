@@ -1,6 +1,8 @@
 package services
 
 import (
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -304,4 +306,19 @@ func waitPrivacy(t *testing.T, p *Privacy, match func(PrivacySnapshot) bool) {
 		time.Sleep(time.Millisecond)
 	}
 	t.Fatalf("privacy snapshot did not reach expected state; latest=%+v", p.Snapshot())
+}
+
+func parsePrivacyDump(data []byte) (PrivacySnapshot, error) {
+	var entries []pipeWireObject
+	if err := json.Unmarshal(data, &entries); err != nil {
+		return PrivacySnapshot{}, err
+	}
+	if entries == nil {
+		return PrivacySnapshot{}, errors.New("expected a complete object array")
+	}
+	graph := make(privacyGraph)
+	if _, err := graph.apply(entries, true); err != nil {
+		return PrivacySnapshot{}, err
+	}
+	return graph.snapshot()
 }

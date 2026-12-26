@@ -2,10 +2,7 @@ package services
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
-	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,8 +12,9 @@ import (
 )
 
 const (
-	privacyPollInterval = 500 * time.Millisecond
-	maxPrivacyDumpBytes = 16 << 20
+	// privacyRetry is the wait before a stopped pw-dump monitor is relaunched.
+	privacyRetry          = 500 * time.Millisecond
+	maxPipeWireBatchBytes = 16 << 20
 )
 
 // PrivacyVideoPath is one active video source-to-capture-stream path. Camera
@@ -51,21 +49,21 @@ func (s PrivacySnapshot) Clone() PrivacySnapshot {
 	return s
 }
 
-type privacyDumpInfo struct {
+type pipeWireObjectInfo struct {
 	State        *string        `json:"state"`
 	Props        map[string]any `json:"props"`
 	OutputNodeID *uint32        `json:"output-node-id"`
 	InputNodeID  *uint32        `json:"input-node-id"`
 }
 
-type privacyDumpEntry struct {
-	ID    *uint32          `json:"id"`
-	Type  string           `json:"type"`
-	Props map[string]any   `json:"props"`
-	Info  *privacyDumpInfo `json:"info"`
+type pipeWireObject struct {
+	ID    *uint32             `json:"id"`
+	Type  string              `json:"type"`
+	Props map[string]any      `json:"props"`
+	Info  *pipeWireObjectInfo `json:"info"`
 }
 
-func (e privacyDumpEntry) props() map[string]any {
+func (e pipeWireObject) props() map[string]any {
 	if e.Info != nil && e.Info.Props != nil {
 		return e.Info.Props
 	}
@@ -90,30 +88,49 @@ type privacyLink struct {
 	inputNodeID  uint32
 }
 
-// parsePrivacyDump classifies capture consumers by complete PipeWire graph
-// links and device metadata. Node and application names never affect class.
-func parsePrivacyDump(data []byte) (PrivacySnapshot, error) {
-	var entries []privacyDumpEntry
-	if err := json.Unmarshal(data, &entries); err != nil {
-		return PrivacySnapshot{}, fmt.Errorf("services: pw-dump privacy: %w", err)
-	}
-	if entries == nil {
-		return PrivacySnapshot{}, fmt.Errorf("services: pw-dump privacy: expected a complete object array")
-	}
+// privacyGraph is the part of the PipeWire graph that privacy depends on.
+type privacyGraph map[uint32]pipeWireObject
 
+// apply merges one monitor batch. The first batch of a launch is the complete
+// graph and replaces what was there. It reports whether anything relevant
+// changed.
+func (g privacyGraph) apply(entries []pipeWireObject, first bool) (bool, error) {
+	if first {
+		clear(g)
+	}
+	seen := make(map[uint32]struct{}, len(entries))
+	changed := first
+	for _, entry := range entries {
+		if entry.ID == nil {
+			return false, fmt.Errorf("services: pw-dump privacy: object is missing id")
+		}
+		id := *entry.ID
+		if _, exists := seen[id]; exists && first {
+			return false, fmt.Errorf("services: pw-dump privacy: duplicate object id %d", id)
+		}
+		seen[id] = struct{}{}
+		switch entry.Type {
+		case "PipeWire:Interface:Device", "PipeWire:Interface:Node", "PipeWire:Interface:Link":
+			g[id] = entry
+			changed = true
+		default:
+			// A removal carries no type, and an id can be reused by another kind.
+			if _, known := g[id]; known {
+				delete(g, id)
+				changed = true
+			}
+		}
+	}
+	return changed, nil
+}
+
+// snapshot classifies capture consumers by complete PipeWire graph links and
+// device metadata. Node and application names never affect class.
+func (g privacyGraph) snapshot() (PrivacySnapshot, error) {
 	devices := make(map[uint32]privacyDevice)
 	nodes := make(map[uint32]privacyNode)
 	links := make([]privacyLink, 0)
-	seenIDs := make(map[uint32]struct{}, len(entries))
-	for _, entry := range entries {
-		if entry.ID == nil {
-			return PrivacySnapshot{}, fmt.Errorf("services: pw-dump privacy: object is missing id")
-		}
-		id := *entry.ID
-		if _, exists := seenIDs[id]; exists {
-			return PrivacySnapshot{}, fmt.Errorf("services: pw-dump privacy: duplicate object id %d", id)
-		}
-		seenIDs[id] = struct{}{}
+	for id, entry := range g {
 		props := entry.props()
 		switch entry.Type {
 		case "PipeWire:Interface:Device":
@@ -368,12 +385,12 @@ func audioSourceKind(formFactor string) audioSourceClassification {
 	}
 }
 
-// Privacy owns the bounded full-snapshot poller used by the persistent bar
-// indicator.
+// Privacy follows the PipeWire graph through one long-lived pw-dump monitor for
+// the persistent bar indicator.
 type Privacy struct {
 	mu       sync.Mutex
 	bin      string
-	interval time.Duration
+	retry    time.Duration
 	snapshot PrivacySnapshot
 	changes  chan PrivacySnapshot
 	stop     chan struct{}
@@ -381,17 +398,19 @@ type Privacy struct {
 	close    sync.Once
 }
 
-func NewPrivacy(interval time.Duration, path string) *Privacy {
-	if interval <= 0 {
-		interval = privacyPollInterval
+// NewPrivacy starts the monitor. retry is the wait before relaunching one that
+// stopped.
+func NewPrivacy(retry time.Duration, path string) *Privacy {
+	if retry <= 0 {
+		retry = privacyRetry
 	}
 	bin, _ := resolveBin(path, "pw-dump")
 	p := &Privacy{
-		bin:      bin,
-		interval: interval,
-		changes:  make(chan PrivacySnapshot, 1),
-		stop:     make(chan struct{}),
-		done:     make(chan struct{}),
+		bin:     bin,
+		retry:   retry,
+		changes: make(chan PrivacySnapshot, 1),
+		stop:    make(chan struct{}),
+		done:    make(chan struct{}),
 	}
 	if bin == "" {
 		close(p.done)
@@ -417,77 +436,65 @@ func (p *Privacy) Close() {
 func (p *Privacy) run() {
 	defer close(p.done)
 	ctx, cancel := context.WithCancel(context.Background())
-	stopped := make(chan struct{})
-	defer close(stopped)
-	defer cancel()
-	go func() {
+	type update struct {
+		objects []pipeWireObject
+		first   bool
+		down    bool
+	}
+	updates := make(chan update)
+	send := func(u update) {
 		select {
-		case <-p.stop:
-			cancel()
-		case <-stopped:
+		case updates <- u:
+		case <-ctx.Done():
 		}
+	}
+	watched := make(chan struct{})
+	go func() {
+		defer close(watched)
+		watchPipeWire(ctx, p.bin, p.retry,
+			func(objects []pipeWireObject, first bool) { send(update{objects: objects, first: first}) },
+			func() { send(update{down: true}) })
+	}()
+	defer func() {
+		cancel()
+		<-watched
 	}()
 
-	// ponytail: Full snapshots cost one short-lived process per tick, but they
-	// observe object removals. Switch to a PipeWire event binding only if the
-	// laptop gate measures this 500 ms poll as too costly.
-	p.poll(ctx)
-	tick := time.NewTicker(p.interval)
-	defer tick.Stop()
+	graph := make(privacyGraph)
+	var settle <-chan time.Time
+	unknown := func() {
+		clear(graph)
+		settle = nil
+		p.publish(PrivacySnapshot{})
+	}
 	for {
 		select {
 		case <-p.stop:
 			return
-		case <-tick.C:
-			p.poll(ctx)
+		case u := <-updates:
+			if u.down {
+				unknown()
+				continue
+			}
+			changed, err := graph.apply(u.objects, u.first)
+			if err != nil {
+				unknown()
+				continue
+			}
+			// The timer is not pushed back by later batches, so a busy graph
+			// still reports within one settle.
+			if changed && settle == nil {
+				settle = time.After(pipeWireSettle)
+			}
+		case <-settle:
+			settle = nil
+			next, err := graph.snapshot()
+			if err != nil {
+				next = PrivacySnapshot{}
+			}
+			p.publish(next)
 		}
 	}
-}
-
-func (p *Privacy) poll(ctx context.Context) {
-	data, err := readPrivacyDump(ctx, p.bin)
-	if err != nil {
-		if ctx.Err() == nil {
-			p.publish(PrivacySnapshot{})
-		}
-		return
-	}
-	next, err := parsePrivacyDump(data)
-	if err != nil {
-		next = PrivacySnapshot{}
-	}
-	if ctx.Err() == nil {
-		p.publish(next)
-	}
-}
-
-func readPrivacyDump(parent context.Context, bin string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(parent, execTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, bin)
-	cmd.Stderr = io.Discard
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, fmt.Errorf("services: pw-dump privacy: stdout: %w", err)
-	}
-	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("services: pw-dump privacy: start: %w", err)
-	}
-	data, readErr := io.ReadAll(io.LimitReader(stdout, maxPrivacyDumpBytes+1))
-	if len(data) > maxPrivacyDumpBytes {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-		return nil, fmt.Errorf("services: pw-dump privacy exceeds %d bytes", maxPrivacyDumpBytes)
-	}
-	if readErr != nil {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-		return nil, fmt.Errorf("services: pw-dump privacy: read: %w", readErr)
-	}
-	if err := cmd.Wait(); err != nil {
-		return nil, fmt.Errorf("services: pw-dump privacy: %w", err)
-	}
-	return data, nil
 }
 
 func (p *Privacy) publish(next PrivacySnapshot) {
