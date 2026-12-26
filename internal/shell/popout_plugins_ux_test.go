@@ -249,3 +249,45 @@ func TestStoreCardStatusSitsAtTheCardEdge(t *testing.T) {
 		t.Fatalf("the status ends at %d, %d short of the card's edge", got, edge-got)
 	}
 }
+
+func TestInstalledPluginsCanBeFiltered(t *testing.T) {
+	var listings []store.Listing
+	for _, name := range []string{"Calendar", "Docker", "Github", "Notes", "Timer", "Weather Radar"} {
+		l := modelListing("org.sysc."+strings.ToLower(strings.Fields(name)[0]), name, "sysc", "productivity", "1.4.0")
+		l.Installed = &store.Record{Source: "sysc", Version: "1.4.0"}
+		listings = append(listings, l)
+	}
+	reg, h, panel := openPluginManagerTestPanel(t, config.Default(), store.State{Listings: listings})
+	renderPluginManagerPanel(t, panel)
+	type_ := func(text string) {
+		t.Helper()
+		reg.mu.Lock()
+		defer reg.mu.Unlock()
+		if !h.focusByAction(pluginManagerFilterAction) {
+			t.Fatal("six installed plugins offer no filter")
+		}
+		h.editField(reg, func(f *ui.Field) { f.SelectAll(); f.Insert(text) })
+		if n := h.focused(); n == nil || n.Action != pluginManagerFilterAction {
+			t.Fatalf("typing %q moved the keyboard to %+v", text, n)
+		}
+	}
+	shown := func(name string) bool { return strings.Contains(flatText(h.root), name) }
+	type_("radar weather")
+	if !shown("Weather Radar") || shown("Docker") {
+		t.Error("the filter does not keep only the plugin with all its words")
+	}
+	type_("org.sysc.docker")
+	if !shown("Docker") || shown("Weather Radar") {
+		t.Error("the filter does not match an id")
+	}
+	type_("zzz")
+	if !shown("No installed plugin matches") {
+		t.Error("a filter with no match says nothing")
+	}
+	reg.mu.Lock()
+	h.showInstalledPlugin(reg, "org.sysc.notes")
+	reg.mu.Unlock()
+	if !shown("Notes") || !shown("Docker") {
+		t.Error("opening a plugin from Settings search leaves it filtered out")
+	}
+}
