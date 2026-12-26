@@ -157,6 +157,29 @@ func planOutput(out niri.Output, want Policy) (geometry, layout []niri.OutputCha
 	return geometry, layout, nil
 }
 
+// changesHDR reports whether want asks for another HDR setting than the one in
+// force. HDR is only sent then: every switch blanks the monitor, and a request
+// the driver already refused would only be refused again.
+func changesHDR(out niri.Output, want Policy) bool {
+	return want.HDR != nil && want.HDR.Mode != "" && out.HDR != nil &&
+		(want.HDR.Mode != out.HDR.Mode || want.HDR.SDRWhite != out.HDR.SDRWhite)
+}
+
+// verifyHDRChange checks what came of a changed setting. Auto is right either way.
+func verifyHDRChange(out niri.Output, want HDRPolicy) error {
+	if out.HDR == nil || want.Mode == "auto" || out.HDR.Enabled == (want.Mode == "on") {
+		return nil
+	}
+	if want.Mode == "off" {
+		return fmt.Errorf("displays: %s did not leave HDR", out.Name)
+	}
+	why := out.HDR.Note
+	if why == "" {
+		why = "the compositor gave no reason"
+	}
+	return fmt.Errorf("displays: %s stays in SDR: %s", out.Name, why)
+}
+
 // restorePolicy is the policy that reproduces a pre-preview output. A mode the
 // hardware no longer advertises falls back to niri's automatic choice rather
 // than failing the whole restoration over a mode the user cannot select any
@@ -213,6 +236,12 @@ func verifyOutput(out niri.Output, want Policy) error {
 		if out.Logical.X != want.Position.X || out.Logical.Y != want.Position.Y {
 			return fmt.Errorf("displays: %s sits at %d,%d, not %d,%d", out.Name, out.Logical.X, out.Logical.Y, want.Position.X, want.Position.Y)
 		}
+	}
+	// Whether HDR is really on is checked only when it was changed: a saved On
+	// that the driver refuses must not block every other setting.
+	if changesHDR(out, want) {
+		return fmt.Errorf("displays: %s has HDR set to %s at %g, not %s at %g", out.Name,
+			out.HDR.Mode, out.HDR.SDRWhite, want.HDR.Mode, want.HDR.SDRWhite)
 	}
 	if !out.VRRSupported {
 		return nil

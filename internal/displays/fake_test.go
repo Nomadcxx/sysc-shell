@@ -55,6 +55,27 @@ type fakeOut struct {
 	// vrrSupported is false by default, as on the laptop panel: niri then
 	// accepts a VRR request and reports it off.
 	vrrSupported bool
+	// hdr is nil for a compositor that knows nothing of it, such as niri.
+	hdr *fakeHDR
+}
+
+// fakeHDR stays SDR and says why while refused is set.
+type fakeHDR struct {
+	supported, enabled bool
+	mode               string
+	white              float64
+	refused            string
+	err                bool
+	sent               int
+}
+
+func (h *fakeHDR) wire() map[string]any {
+	var note any
+	if h.refused != "" {
+		note = h.refused
+	}
+	return map[string]any{"supported": h.supported, "enabled": h.enabled, "mode": h.mode,
+		"modes": []string{"off", "on"}, "sdr_white": h.white, "note": note}
 }
 
 type niriMode struct {
@@ -82,6 +103,9 @@ func (f *fakeNiri) outputsJSON() []byte {
 				"scale": o.scale, "transform": o.tx,
 			},
 		}
+		if o.hdr != nil {
+			outs[name].(map[string]any)["hdr"] = o.hdr.wire()
+		}
 	}
 	body, err := json.Marshal(map[string]any{"Ok": map[string]any{"Outputs": outs}})
 	if err != nil {
@@ -107,6 +131,10 @@ func (f *fakeNiri) apply(conn net.Conn, output string, action json.RawMessage) {
 		reply(conn, []byte(`{"Ok":{"OutputConfigChanged":"OutputWasMissing"}}`))
 		return
 	}
+	if o.hdr != nil && o.hdr.err && strings.HasPrefix(string(action), `{"Hdr"`) {
+		reply(conn, []byte(`{"Err":"injected HDR failure"}`))
+		return
+	}
 	applyAction(o, action)
 	f.applied++
 	f.say("%s %s", output, compact(action))
@@ -116,7 +144,7 @@ func (f *fakeNiri) apply(conn net.Conn, output string, action json.RawMessage) {
 func applyAction(o *fakeOut, action json.RawMessage) {
 	// Every OutputAction variant is externally tagged, and the ones that matter
 	// here are all nested one level: {"Scale":{"scale":{...}}}.
-	for _, kind := range []string{"Mode", "CustomMode", "Scale", "Transform", "Position", "Vrr", "On", "Off"} {
+	for _, kind := range []string{"Mode", "CustomMode", "Scale", "Transform", "Position", "Vrr", "Hdr", "On", "Off"} {
 		raw, ok := cut(object(action), kind)
 		if !ok {
 			continue
@@ -151,6 +179,11 @@ func applyAction(o *fakeOut, action json.RawMessage) {
 		case "Vrr":
 			enabled, onDemand := vrr(object(raw))
 			o.vrr, o.vrrOnDemand = enabled, onDemand
+		case "Hdr":
+			_ = json.Unmarshal(object(raw)["mode"], &o.hdr.mode)
+			_ = json.Unmarshal(object(raw)["sdr_white"], &o.hdr.white)
+			o.hdr.enabled = o.hdr.mode == "on" && o.hdr.refused == ""
+			o.hdr.sent++
 		}
 		return
 	}

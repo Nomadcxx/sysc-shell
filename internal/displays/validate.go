@@ -37,12 +37,23 @@ type Validator func(ctx context.Context, wrapper string) error
 // concatenation, and no string that a path could escape from: a connector name
 // or a path with a space in it reaches niri as one argument.
 func NiriValidator() (Validator, error) {
-	return NativeValidator(compositor.Niri)
+	return NativeValidator("", compositor.Niri)
 }
 
-func NativeValidator(kind compositor.Kind) (Validator, error) {
+// NativeValidator prefers the build that listens on socket. Another build on
+// PATH may know other settings, and what counts is what the running one takes.
+func NativeValidator(socket string, kind compositor.Kind) (Validator, error) {
 	name := kind.Executable()
-	path, err := exec.LookPath(name)
+	path := ""
+	if socket != "" {
+		if peer, err := compositorIdentity(socket); err == nil {
+			path = runningExecutable(peer.PID, kind)
+		}
+	}
+	var err error
+	if path == "" {
+		path, err = exec.LookPath(name)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("displays: %s is not on PATH, so candidate display settings cannot be validated: %w", name, err)
 	}
@@ -61,6 +72,17 @@ func NativeValidator(kind compositor.Kind) (Validator, error) {
 		}
 		return nil
 	}, nil
+}
+
+// runningExecutable is the file a compositor was started from, or "" when that
+// cannot be read or has another name. The kernel appends " (deleted)" to the
+// name of a file that was replaced since.
+func runningExecutable(pid int, kind compositor.Kind) string {
+	path, err := os.Readlink(procPath(pid, "exe"))
+	if err != nil || filepath.Base(path) != kind.Executable() {
+		return ""
+	}
+	return path
 }
 
 // Continue draining the child after the diagnostic ceiling, without retaining

@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"net"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -307,6 +309,11 @@ func TestSetOutputWritesValidatedRequests(t *testing.T) {
 			`{"Ok":{"OutputConfigChanged":"Applied"}}`, OutcomeApplied, false,
 		},
 		{
+			"HDR", "DP-1", HDRValue("on", 250),
+			`{"Output":{"output":"DP-1","action":{"Hdr":{"mode":"on","sdr_white":250}}}}`,
+			`{"Ok":{"OutputConfigChanged":"Applied"}}`, OutcomeApplied, false,
+		},
+		{
 			// A missing output means the change is stored for a later
 			// connection, which is not the same as the change taking effect.
 			"missing output", "DP-9", scale,
@@ -506,4 +513,21 @@ func startSilentNiri(t *testing.T) string {
 		<-time.After(2 * time.Second)
 	}()
 	return socket
+}
+
+func TestOutputsReadsHDR(t *testing.T) {
+	const output = `{"Ok":{"Outputs":{"DP-1":{"name":"DP-1","make":"","model":"","modes":[]%s}}}}`
+	for name, test := range map[string]struct {
+		hdr  string
+		want *OutputHDR
+	}{
+		"niri":    {"", nil},
+		"on":      {`,"hdr":{"supported":true,"enabled":true,"mode":"on","modes":["off","on"],"sdr_white":203,"note":null}`, &OutputHDR{Supported: true, Enabled: true, Mode: "on", Modes: []string{"off", "on"}, SDRWhite: 203}},
+		"refused": {`,"hdr":{"supported":true,"enabled":false,"mode":"on","modes":["off","on"],"sdr_white":203,"note":"refused"}`, &OutputHDR{Supported: true, Mode: "on", Modes: []string{"off", "on"}, SDRWhite: 203, Note: "refused"}},
+	} {
+		outs, err := Outputs(context.Background(), startFakeNiri(t, fmt.Sprintf(output, test.hdr)).path)
+		if err != nil || len(outs) != 1 || !reflect.DeepEqual(outs[0].HDR, test.want) {
+			t.Errorf("%s: %+v, %v, want %+v", name, outs, err, test.want)
+		}
+	}
 }

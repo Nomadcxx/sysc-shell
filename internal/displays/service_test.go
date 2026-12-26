@@ -41,6 +41,18 @@ func niriValidator(t *testing.T) Validator {
 // service pointed at both.
 func serviceFor(t *testing.T) (*Service, *fakeNiri) {
 	t.Helper()
+	return serviceWith(t, niriValidator(t))
+}
+
+// serviceForAny is the same with a validator that accepts everything, for
+// settings niri does not have.
+func serviceForAny(t *testing.T) (*Service, *fakeNiri) {
+	t.Helper()
+	return serviceWith(t, func(context.Context, string) error { return nil })
+}
+
+func serviceWith(t *testing.T, validate Validator) (*Service, *fakeNiri) {
+	t.Helper()
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	stubUnits(t)
 	root, _ := setupDir(t, userRoot)
@@ -48,7 +60,7 @@ func serviceFor(t *testing.T) (*Service, *fakeNiri) {
 		t.Fatalf("Setup: %v", err)
 	}
 	fake := newFakeNiri(t, filepath.Join(t.TempDir(), "niri.log"))
-	svc, err := New(fake.start(t), root, niriValidator(t))
+	svc, err := New(fake.start(t), root, validate)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}

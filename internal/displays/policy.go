@@ -85,9 +85,33 @@ func savedPolicy(graph *Graph, name Name) (Policy, string, error) {
 				}
 				p.VRR.OnDemand = b
 			}
+		case "hdr":
+			p.HDR = savedHDR(child)
 		}
 	}
 	return p, unavailable, nil
+}
+
+// savedHDR never fails: only HDR is out of reach when its line cannot be read.
+func savedHDR(node *document.Node) *HDRPolicy {
+	p := HDRPolicy{SDRWhite: DefaultSDRWhite}
+	properties := 0
+	if v, ok := node.Properties.Get("sdr-white"); ok {
+		white, err := numeric(v)
+		if err != nil {
+			return &HDRPolicy{}
+		}
+		p.SDRWhite = white
+		properties++
+	}
+	if len(node.Arguments) != 1 || len(node.Children) != 0 || node.Properties.Len() != properties {
+		return &HDRPolicy{}
+	}
+	p.Mode = text(node.Arguments[0])
+	if validateHDR(p) != nil {
+		return &HDRPolicy{}
+	}
+	return &p
 }
 
 func numeric(v *document.Value) (float64, error) {
