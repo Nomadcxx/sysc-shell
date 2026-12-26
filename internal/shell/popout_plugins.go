@@ -1333,3 +1333,17 @@ func (r *Registry) pluginsManagerLocale(h *PanelHost) string {
 	}
 	return i18n.Resolve(r.cfg.Session.Language)
 }
+
+// showInstalledPlugin opens Settings at one plugin with its details unfolded.
+// Registry.mu is held.
+func (h *PanelHost) showInstalledPlugin(r *Registry, id string) {
+	h.pluginManagerTab = "installed"
+	if h.pluginManagerExpanded == nil {
+		h.pluginManagerExpanded = map[string]bool{}
+	}
+	h.pluginManagerExpanded[id] = true
+	h.showSettingsSection(r, "Plugins")
+	if h.focusByAction("plugins-settings:" + id) {
+		h.revealFocusedNode()
+	}
+}
