@@ -73,7 +73,7 @@ func TestNightLightStatusTextShowsUnavailableReason(t *testing.T) {
 func TestNightLightTooltipShowsPartialOutputFailure(t *testing.T) {
 	state := services.NightLightState{Available: true, Kelvin: 4000, Target: 4000,
 		Reason: "Some outputs cannot adjust colour (DP-1); other outputs remain active."}
-	if got := nightLightTooltip(state); !strings.Contains(got, state.Reason) {
+	if got := nightLightTooltip(state, nil); !strings.Contains(got, state.Reason) {
 		t.Fatalf("tooltip = %q, want partial failure reason %q", got, state.Reason)
 	}
 }
