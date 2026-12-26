@@ -2,7 +2,6 @@ package shell
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/Nomadcxx/sysc-shell/internal/services"
@@ -192,7 +191,7 @@ func bluetoothDeviceRow(device services.BluetoothDevice, h *PanelHost, state ser
 		{Kind: ui.KindIcon, Icon: bluetoothDeviceGlyph(device.Icon), IconSize: m.IconNormal},
 		{Kind: ui.KindColumn, Gap: theme.MarginXXS, Children: []*ui.Node{
 			{Kind: ui.KindText, Text: device.Alias},
-			{Kind: ui.KindText, Text: bluetoothDeviceSummary(device), TextRole: theme.RoleCaption, Tabular: true},
+			{Kind: ui.KindText, Text: bluetoothDeviceSummary(device, tr), TextRole: theme.RoleCaption, Tabular: true},
 		}},
 	}}
 	row := &ui.Node{Kind: ui.KindRow, Gap: theme.MarginM, PinEnd: true, Height: m.StandardControl,
@@ -231,16 +230,26 @@ func bluetoothActionProgress(action services.BluetoothAction, tr translateFunc) 
 	}
 }
 
-func bluetoothDeviceSummary(device services.BluetoothDevice) string {
-	parts := make([]string, 0, 3)
-	if device.Address != "" {
-		parts = append(parts, device.Address)
-	}
+// bluetoothDeviceSummary is what a person can act on: the charge of a device
+// in use, how well one in range is heard. The address tells two devices of one
+// name apart only when there is nothing better, and is in the details anyway.
+func bluetoothDeviceSummary(device services.BluetoothDevice, tr translateFunc) string {
+	parts := make([]string, 0, 2)
 	if device.Battery != nil {
-		parts = append(parts, strconv.Itoa(int(*device.Battery))+"%")
+		parts = append(parts, fmt.Sprintf(cardT(tr, "bt.battery", "Battery %d%%"), *device.Battery))
 	}
 	if device.RSSI != nil {
-		parts = append(parts, strconv.Itoa(int(*device.RSSI))+" dBm")
+		switch rssi := *device.RSSI; {
+		case rssi >= -60:
+			parts = append(parts, cardT(tr, "bt.signal.strong", "Strong signal"))
+		case rssi >= -75:
+			parts = append(parts, cardT(tr, "bt.signal.fair", "Fair signal"))
+		default:
+			parts = append(parts, cardT(tr, "bt.signal.weak", "Weak signal"))
+		}
+	}
+	if len(parts) == 0 {
+		return device.Address
 	}
 	return strings.Join(parts, " · ")
 }
@@ -277,9 +286,15 @@ func bluetoothDeviceDetails(device services.BluetoothDevice, state services.Blue
 	return &ui.Node{Kind: ui.KindColumn, Gap: theme.MarginXS, Padding: theme.MarginXS, Children: rows}
 }
 
+// bluetoothDeviceGlyph takes BlueZ's Icon, a freedesktop name such as
+// audio-headphones or input-keyboard, or the bare kind.
 func bluetoothDeviceGlyph(hint string) string {
 	hint = strings.ToLower(strings.TrimSpace(hint))
 	hint = strings.ReplaceAll(hint, "-", "_")
+	hint = strings.TrimPrefix(hint, "input_")
+	if hint != "audio_card" {
+		hint = strings.TrimPrefix(hint, "audio_")
+	}
 	switch hint {
 	case "headset", "headphones":
 		return "headphones"
@@ -287,6 +302,8 @@ func bluetoothDeviceGlyph(hint string) string {
 		return "desktop_windows"
 	case "keyboard":
 		return "keyboard"
+	case "gaming":
+		return "sports_esports"
 	case "mouse":
 		return "mouse"
 	case "phone":

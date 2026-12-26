@@ -252,8 +252,11 @@ func audioVolumeRow(n services.AudioNode, role string, icon *ui.Image, m theme.M
 		slider.Absent = true
 	}
 	mid := &ui.Node{Kind: ui.KindColumn, Gap: theme.MarginS, Children: []*ui.Node{
-		{Kind: ui.KindText, Text: role, TextRole: theme.RoleLabel},
-		nameNode,
+		// One line: under each other they pushed the slider out of the card.
+		{Kind: ui.KindRow, Gap: theme.MarginM, CenterY: true, Children: []*ui.Node{
+			{Kind: ui.KindText, Text: role, TextRole: theme.RoleLabel},
+			nameNode,
+		}},
 		slider,
 	}}
 	muteIcon := "volume_up"
@@ -286,7 +289,7 @@ func audioVolumeCard(n services.AudioNode, role string, icon *ui.Image, h *Panel
 	m := h.metrics()
 	row := audioVolumeRow(n, role, icon, m)
 	// The role is the shell's word; the name under it is the device's.
-	row.Children[1].Children[0].Text = h.say(role)
+	row.Children[1].Children[0].Children[0].Text = h.say(role)
 	panelW := h.place.Panel.W
 	if panelW <= 0 {
 		panelW = panelTargetSize(PanelAudio).W
@@ -297,6 +300,15 @@ func audioVolumeCard(n services.AudioNode, role string, icon *ui.Image, h *Panel
 	valueW := audioValueColumn(h)
 	row.Children[1].Width = max(innerW-m.CompactControl-valueW-m.CompactControl-3*row.Gap, 0)
 	row.Children[2].Width = valueW
+	// The device's name takes what the role leaves and is cut short past it.
+	head := row.Children[1].Children[0]
+	roleW, _ := h.measureText()(head.Children[0].Text, ui.TextAttrs{Role: theme.RoleLabel})
+	nameW := max(row.Children[1].Width-roleW-head.Gap, 0)
+	name := head.Children[1]
+	if name.Kind == ui.KindButton {
+		name = name.Children[0]
+	}
+	name.MaxWidth = nameW
 	children := []*ui.Node{row}
 	cardH := row.Height + 2*m.CardPadding
 	if role == "Application" {

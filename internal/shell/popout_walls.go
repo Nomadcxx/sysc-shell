@@ -119,14 +119,14 @@ func screensaverEntries(h *PanelHost) []settings.Entry {
 }
 
 func screensaverChoiceEntry(h *PanelHost, get func(string) settings.Getter, key, label, description, group string, options []string) settings.Entry {
-	kind := settings.KindEnum
-	if value := h.wallsDraft[key]; !slices.Contains(options, value) {
-		kind = settings.KindString
-		description = h.sayf("Saved value “%s” is unsupported. Enter one of: %s.", value, strings.Join(options, ", "))
+	value := h.wallsDraft[key]
+	describe := h.say(description)
+	if value != "" && !slices.Contains(options, value) {
+		describe = h.sayf("Saved value “%s” is unsupported. Choose another.", value)
 	}
 	return settings.Entry{
-		Path: "walls." + key, Label: h.say(label), Describe: h.say(description), Section: "Screensaver",
-		Group: group, Kind: kind, Options: options, Get: get(key),
+		Path: "walls." + key, Label: h.say(label), Describe: describe, Section: "Screensaver",
+		Group: group, Kind: settings.KindEnum, Options: options, Legacy: []string{value}, Get: get(key),
 	}
 }
 
@@ -136,9 +136,8 @@ func screensaverBooleanEntry(h *PanelHost, get func(string) settings.Getter) set
 		Path: "walls.datetime", Label: h.say("Show date and time"), Section: "Screensaver",
 		Group: "Appearance", Kind: settings.KindBool, Get: get("datetime"),
 	}
-	if value != "true" && value != "false" {
-		entry.Kind = settings.KindString
-		entry.Describe = h.sayf("Saved value “%s” is invalid. Enter true or false to correct it.", value)
+	if value != "" && value != "true" && value != "false" {
+		entry.Describe = h.sayf("Saved value “%s” is unsupported. Choose another.", value)
 	}
 	return entry
 }

@@ -290,7 +290,7 @@ func TestTerminalArtUnavailableExplains(t *testing.T) {
 	defer reg.mu.Unlock()
 	found := false
 	for _, text := range artTexts(h.root) {
-		if strings.Contains(text, "sysc-terminal") && strings.Contains(text, "/usr/local/bin") {
+		if text == artNotInstalled {
 			found = true
 		}
 	}
@@ -831,7 +831,7 @@ func TestTerminalArtSettingsShowsEngineAndDefault(t *testing.T) {
 	h = openArtSettings(t, reg)
 	reg.mu.Lock()
 	defer reg.mu.Unlock()
-	if !slices.Contains(artTexts(h.root), "sysc-terminal is not installed. Install it to /usr/local/bin") ||
+	if !slices.Contains(artTexts(h.root), artNotInstalled) ||
 		findAction(h.root, "art-menu:default") != nil {
 		t.Fatalf("without sysc-terminal: %q", artTexts(h.root))
 	}

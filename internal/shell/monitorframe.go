@@ -51,7 +51,7 @@ func monitorHeaderRow(h *PanelHost, page string) *ui.Node {
 	}
 	pill := func(id, label, icon string) *ui.Node {
 		n := &ui.Node{Kind: ui.KindButton, Action: "monitor:page:" + id, Name: label, Role: "tab",
-			Focusable: true, Height: monitorHeaderH, Fill: ui.FillContainerHighest, Shape: ui.ShapeSmall,
+			Focusable: true, Height: monitorHeaderH, Padding: theme.MarginS, Fill: ui.FillContainerHighest, Shape: ui.ShapeSmall,
 			Children: []*ui.Node{{Kind: ui.KindRow, Gap: theme.MarginS, CenterY: true, Children: []*ui.Node{
 				{Kind: ui.KindIcon, Icon: icon, IconSize: monitorFactIcon},
 				{Kind: ui.KindText, Text: label},

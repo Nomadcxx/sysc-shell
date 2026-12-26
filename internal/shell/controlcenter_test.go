@@ -1169,6 +1169,10 @@ func TestControlCentreNativePagesFillTheBody(t *testing.T) {
 func TestControlCentreNotificationsClearAllUsesServiceScopes(t *testing.T) {
 	r := &Registry{notify: newNotifyState(), notifySender: &fakeNotifySender{}}
 	h := &PanelHost{id: PanelControlCenter, section: "notifications", theme: DefaultTheme()}
+	if n := findByName(ccNotifications(r, h), "Clear all"); n == nil || n.Action != "" || !n.State.Has(ui.StateDisabled) {
+		t.Fatalf("Clear all with nothing to clear = %+v, want it disabled", n)
+	}
+	r.notify.history = append(r.notify.history, protocol.HistoryEntry{ID: 1, Summary: "Hello"})
 	h.root = ccNotifications(r, h)
 	h.focus = ui.Focusables(h.root)
 	h.roving.Count = len(h.focus)

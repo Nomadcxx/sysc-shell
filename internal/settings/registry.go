@@ -137,6 +137,8 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 			Describe: "Pick a built-in palette. This also switches the source to Palette.",
 			Kind:     KindEnum,
 			Options:  theme.PaletteNames(),
+			// With another source no palette is in use, and the menu says so.
+			Legacy: []string{""},
 			Get: func(c config.Config) string {
 				if c.ThemeGen.Source == "palette" {
 					return c.ThemeGen.Seed
@@ -368,8 +370,8 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 			Set: setInt("panels.padding", 0, 64, func(c *config.Config, n int) { c.Panels.Padding = n }),
 		},
 		{
-			Path: "panels.osd", Label: "OSD position", Section: "Panels", Group: "Placement",
-			Describe: "Where the on-screen display appears.",
+			Path: "panels.osd", Label: "Pop-up position", Section: "Panels", Group: "Placement",
+			Describe: "Where the volume and brightness pop-ups appear.",
 			Kind:     KindEnum,
 			Options:  osdPositions,
 			Get:      func(c config.Config) string { return c.Panels.OSD },
@@ -866,7 +868,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 
 // insertAfter places e right after the entry at path, or appends it.
 // nameOptions gives every fixed choice a readable name where its entry did not
-// supply one, so a picker shows "Bottom center" and never bottom-center.
+// supply one, so a picker shows "Bottom centre" and never bottom-center.
 func (r *Registry) nameOptions() {
 	for i := range r.entries {
 		e := &r.entries[i]
@@ -882,7 +884,7 @@ func (r *Registry) nameOptions() {
 // OptionLabel turns a stored value into a label: "auto-pause" reads
 // "Auto pause".
 func OptionLabel(option string) string {
-	s := strings.NewReplacer("-", " ", "_", " ").Replace(option)
+	s := strings.NewReplacer("-", " ", "_", " ", "center", "centre").Replace(option)
 	if s == "" {
 		return s
 	}
@@ -1171,6 +1173,22 @@ func seedEntry(cfg config.Config, custom, names []string) Entry {
 	return e
 }
 
+// templateLabels are the applications as they name themselves.
+var templateLabels = map[string]string{
+	"alacritty": "Alacritty", "foot": "foot", "ghostty": "Ghostty", "kitty": "kitty", "wezterm": "WezTerm", "niri": "niri",
+	"gtk3": "GTK 3", "gtk4": "GTK 4", "qt": "Qt", "kcolorscheme": "KDE colour scheme", "helix": "Helix",
+	"btop": "btop", "cava": "CAVA", "starship": "Starship",
+}
+
+// clockFormats are the offered layouts. Each is shown as a sample of itself.
+var clockFormats = []string{
+	"15:04", "15:04:05", "3:04 PM", "3:04:05 PM", "Mon 2 Jan", "Monday 2 January", "2 January 2006", "2006-01-02",
+	"Mon 2 Jan 15:04", "Mon 2 Jan 3:04 PM",
+}
+
+// clockSample is a moment whose every part tells its place in a format.
+var clockSample = time.Date(2026, time.October, 9, 14, 30, 45, 0, time.UTC)
+
 func (r *Registry) addTemplateEntries() {
 	for _, name := range []string{
 		"alacritty", "foot", "ghostty", "kitty", "wezterm", "niri",
@@ -1182,13 +1200,7 @@ func (r *Registry) addTemplateEntries() {
 		if !theming.Complete(name) {
 			continue
 		}
-		label := name
-		switch name {
-		case "gtk3":
-			label = "GTK 3"
-		case "gtk4":
-			label = "GTK 4"
-		}
+		label := templateLabels[name]
 		r.entries = append(r.entries, Entry{
 			Path: "theme.templates." + name, Label: label, Section: "Templates", Group: "Applications", Kind: KindBool,
 			Describe: "Write this application's colours when the theme changes.",
@@ -1253,7 +1265,7 @@ func widgetEntryGroup(ref config.ItemRef, it config.Item) string {
 	if it.Instance != "" {
 		return name + " (" + it.Instance + ")"
 	}
-	where := ref.Lane + " " + strconv.Itoa(ref.Path.Index+1)
+	where := strings.Replace(ref.Lane, "center", "centre", 1) + " " + strconv.Itoa(ref.Path.Index+1)
 	// A widget inside a group shares the group's position; without the
 	// member, two grouped clocks merged into one card of identical rows.
 	if ref.Path.Member >= 0 {
@@ -1313,12 +1325,22 @@ func widgetEntries(cfg config.Config, ref config.ItemRef, it config.Item) []Entr
 	}
 	switch it.ID {
 	case "clock":
+		// The file may hold any layout; one the list lacks stays offered.
+		formats := slices.Clone(clockFormats)
+		if it.Format != "" && !slices.Contains(formats, it.Format) {
+			formats = append(formats, it.Format)
+		}
+		samples := make([]string, len(formats))
+		for i, format := range formats {
+			samples[i] = clockSample.Format(format)
+		}
 		return append(entries, Entry{
 			Path: widgetEntryPath(ref, "format"), Label: "Format",
 			Section: "Widgets", Group: group,
-			Describe: "Go layout string, such as 15:04 for a 24-hour clock.",
-			Kind:     KindString,
-			Get:      read(func(i config.Item) string { return i.Format }),
+			Describe: "How the time or date is written, shown with a sample.",
+			Kind:     KindEnum, Present: PresentMenu,
+			Options: formats, OptionLabels: samples, Legacy: []string{""},
+			Get: read(func(i config.Item) string { return i.Format }),
 			Set: func(c *config.Config, v string) error {
 				return writeItem(ref, func(i *config.Item) error {
 					i.Format = v
