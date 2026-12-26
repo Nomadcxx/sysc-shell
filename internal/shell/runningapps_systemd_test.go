@@ -468,12 +468,147 @@ func TestAppProcessTargetsSparesTheTerminalAnAppWasRunFrom(t *testing.T) {
 		process(1500000, 1332462, "xeyes"),
 		process(1500001, 1500000, "xeyes-helper"),
 	}
-	scopes, trees := appProcessTargets(uid, []string{"xeyes"}, processes, func(int) string { return terminal })
+	scopes, trees := appProcessTargets(uid, []string{"xeyes"}, nil, processes,
+		func(int) string { return terminal }, func(int) bool { return true })
 	if len(scopes) != 0 {
 		t.Fatalf("killed scopes = %v, want the terminal tab left running", scopes)
 	}
 	want := []services.ProcessIdentity{{PID: 1500000, StartTimeTicks: 15000000}, {PID: 1500001, StartTimeTicks: 15000010}}
 	if len(trees) != 1 || !slices.Equal(trees[0], want) {
 		t.Fatalf("process trees = %v, want only the app run from the shell", trees)
+	}
+}
+
+// sysc-compositor and Steam put an app's scope in a slice of its own. The
+// shell took only scopes directly in app.slice, so nothing it launched on
+// sysc-compositor could be force quit.
+func TestAppScopeInItsOwnSliceIsRecognised(t *testing.T) {
+	t.Parallel()
+	uid := os.Getuid()
+	path := fmt.Sprintf("/user.slice/user-%d.slice/user@%d.service/app.slice/app-env.slice/app-sysc-env-528485.scope", uid, uid)
+	unit, ok := appScopeUnitFromProcCgroup(uid, "1:net_cls:/\n0::"+path+"\n")
+	if !ok || unit != "app-sysc-env-528485.scope" {
+		t.Fatalf("unit = %q, %t", unit, ok)
+	}
+	if err := validateNiriAppScopeProperties(uid, unit, niriAppScopeProperties{
+		ID: unit, LoadState: "loaded", ActiveState: "active", KillMode: "control-group", ControlGroup: path,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !appScopeUnitMatchesWindowPID(528485, unit) || !appScopeUnitMatchesAppID("halloy", "app-sysc-halloy-7.scope") {
+		t.Fatal("a sysc-compositor scope does not match its app")
+	}
+}
+
+// forceQuitTable runs a force quit over a process table and reports what it
+// would kill.
+func forceQuitTable(t *testing.T, appID string, windowPID int, table []tableProcess) (scopes []string, killed []int) {
+	t.Helper()
+	uid := os.Getuid()
+	reg := NewRegistry(config.Default())
+	t.Cleanup(reg.Close)
+	root := fmt.Sprintf("/user.slice/user-%d.slice/user@%d.service/", uid, uid)
+	cgroups := map[int]string{}
+	units := map[string]string{}
+	var processes []services.Process
+	for _, p := range table {
+		cgroups[p.pid] = root + p.cgroup
+		if name := p.cgroup[strings.LastIndex(p.cgroup, "/")+1:]; strings.HasSuffix(name, ".scope") {
+			units[name] = root + p.cgroup
+		}
+		processes = append(processes, services.Process{
+			Identity: services.ProcessIdentity{PID: p.pid, StartTimeTicks: 1}, Name: p.name,
+			ParentPID: p.ppid, UID: uint32(uid), UIDValid: true,
+		})
+	}
+	reg.readAppProcesses = func() ([]services.Process, error) { return processes, nil }
+	reg.readProcessCgroup = func(pid int) (string, error) {
+		if path, ok := cgroups[pid]; ok {
+			return "0::" + path + "\n", nil
+		}
+		return "", os.ErrNotExist
+	}
+	reg.runArgvOutput = func(argv []string) (string, error) {
+		unit := argv[len(argv)-1]
+		switch {
+		case argv[0] == "systemd-escape":
+			return unit, nil
+		case argv[2] == "list-units":
+			var b strings.Builder
+			for name := range units {
+				b.WriteString(name + " loaded active running\n")
+			}
+			return b.String(), nil
+		}
+		return fmt.Sprintf("Id=%s\nLoadState=loaded\nActiveState=active\nKillMode=control-group\nControlGroup=%s\n", unit, units[unit]), nil
+	}
+	reg.forceQuitRunningAppScope = func(unit string) error { scopes = append(scopes, unit); return nil }
+	reg.forceQuitAppProcess = func(id services.ProcessIdentity) error { killed = append(killed, id.PID); return nil }
+	if err := reg.forceQuitRunningAppScopes([]string{appID}, []int{windowPID}); err != nil {
+		t.Fatal(err)
+	}
+	return scopes, killed
+}
+
+type tableProcess struct {
+	pid, ppid int
+	name      string
+	cgroup    string
+}
+
+func TestForceQuitFindsAppsOnSyscCompositor(t *testing.T) {
+	const (
+		compositor = "session.slice/sysc-compositor.service"
+		steam      = "app.slice/app-env.slice/app-sysc-env-200.scope"
+		game       = "app.slice/app-steam.slice/app-steam-app2051620-300.scope"
+		terminal   = "app.slice/app-ghostty.slice/app-ghostty-surface-transient-400.scope"
+		prompter   = "app.slice/app-dbus.slice/dbus-prompter@0.service"
+	)
+	table := []tableProcess{
+		{100, 1, "sysc-compositor", compositor},
+		{110, 100, "xwayland-satell", compositor},
+		{120, 100, "viewer", compositor},
+		{121, 120, "viewer-helper", compositor},
+		{200, 100, "bash", steam},
+		{210, 200, "steam", steam},
+		{300, 210, "reaper", game},
+		{310, 300, "enlisted", game},
+		{311, 310, "crashpad", game},
+		{400, 1, "zsh", terminal},
+		{410, 400, "foot", terminal},
+		{411, 410, "bash", terminal},
+		{500, 1, "gcr-prompter", prompter},
+		// Same name as an app, in an unrelated service.
+		{600, 1, "viewer", "app.slice/other.service"},
+	}
+	for _, tc := range []struct {
+		name, appID string
+		pid         int
+		scopes      []string
+		killed      []int
+	}{
+		{"X11 app in its own scope", "steam", 110, []string{"app-sysc-env-200.scope"}, nil},
+		{"game Steam started", "enlisted", 110, nil, []int{310, 311}},
+		{"X11 app the compositor left in its own service", "viewer", 110, nil, []int{120, 121}},
+		{"Wayland app run from a terminal tab spares the tab", "foot", 410, nil, []int{410, 411}},
+		{"D-Bus activated prompt", "gcr-prompter", 500, nil, []int{500}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			scopes, killed := forceQuitTable(t, tc.appID, tc.pid, table)
+			if !slices.Equal(scopes, tc.scopes) || !slices.Equal(killed, tc.killed) {
+				t.Fatalf("killed scopes %v and processes %v, want %v and %v", scopes, killed, tc.scopes, tc.killed)
+			}
+		})
+	}
+}
+
+// A bridge started as an app has a scope that matches every X11 window's PID.
+func TestForceQuitSparesAnX11BridgeInItsOwnScope(t *testing.T) {
+	scopes, killed := forceQuitTable(t, "xeyes", 110, []tableProcess{
+		{110, 1, "xwayland-satell", "app.slice/app-niri-xwayland-110.scope"},
+		{200, 1, "xeyes", "app.slice/app-niri-env-200.scope"},
+	})
+	if !slices.Equal(scopes, []string{"app-niri-env-200.scope"}) || len(killed) != 0 {
+		t.Fatalf("killed scopes %v and processes %v, want only the app's scope", scopes, killed)
 	}
 }
