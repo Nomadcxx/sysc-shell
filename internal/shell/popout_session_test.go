@@ -371,23 +371,6 @@ func waitSessionSurfaceInvalidation(t *testing.T, reg *Registry) {
 	}
 }
 
-func waitSessionPanelClosed(t *testing.T, reg *Registry) {
-	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		reg.mu.Lock()
-		_, open := reg.panelHosts[PanelSession]
-		reg.mu.Unlock()
-		if !open {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the successful session action never closed the panel")
-		}
-		time.Sleep(time.Millisecond)
-	}
-}
-
 func newSessionHost(t *testing.T, locker string) (*Registry, *PanelHost) {
 	t.Helper()
 	cfg := config.Default()

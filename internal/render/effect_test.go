@@ -411,25 +411,6 @@ func weatherRGBDistance(a, b [3]byte) uint8 {
 	return uint8(max(absWeatherByte(a[0], b[0]), max(absWeatherByte(a[1], b[1]), absWeatherByte(a[2], b[2]))))
 }
 
-func weatherDifferenceBounds(pixels []byte, width int, base Color, threshold uint8) (ui.Rect, bool) {
-	height := len(pixels) / (width * 4)
-	minX, minY, maxX, maxY := width, height, -1, -1
-	for y := 0; y < height; y++ {
-		for x := 0; x < width; x++ {
-			i := y*width*4 + x*4
-			if weatherColorDistance(pixels[i:i+4], base) < threshold {
-				continue
-			}
-			minX, minY = min(minX, x), min(minY, y)
-			maxX, maxY = max(maxX, x), max(maxY, y)
-		}
-	}
-	if maxX < minX || maxY < minY {
-		return ui.Rect{}, false
-	}
-	return ui.Rect{X: minX, Y: minY, W: maxX - minX + 1, H: maxY - minY + 1}, true
-}
-
 func TestWeatherSkyIsStaticAcrossPhases(t *testing.T) {
 	t.Parallel()
 	// The sky is a static gradient and all motion comes from the forms. A

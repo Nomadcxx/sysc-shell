@@ -72,11 +72,12 @@ func selectGPU(snap services.Snapshot) (services.Selector, bool) {
 // machineFacts is the monitor's info card: the five identity rows the
 // reference draws beside the distro logo. Logo is an icon-theme name from
 // os-release; the letter tile stands in when it is empty or unresolvable.
-// Uptime is the short form the Control Centre's Home identity shows;
-// UptimeLong is the monitor's always-three-units form.
+// Uptime is zero when it could not be read; UptimeLong is the monitor's
+// always-three-units form.
 type machineFacts struct {
 	Distro, Kernel, CPU, Board string
-	Uptime, UptimeLong         string
+	Uptime                     time.Duration
+	UptimeLong                 string
 	Logo, LogoLetter           string
 }
 
@@ -101,7 +102,7 @@ func readMachineFacts() machineFacts {
 		break
 	}
 	if d, ok := services.ReadUptime(); ok {
-		facts.Uptime, facts.UptimeLong = formatUptime(d), formatUptimeLong(d)
+		facts.Uptime, facts.UptimeLong = d, formatUptimeLong(d)
 	}
 	return facts
 }
@@ -161,7 +162,23 @@ func parseOSRelease(text string) string {
 	return ""
 }
 
-func formatUptime(d time.Duration) string {
+// uptimeText is the short uptime the Control Centre's Home shows.
+func uptimeText(d time.Duration, tr translateFunc) string {
+	if d <= 0 {
+		return ccDash
+	}
+	return formatUptime(d, tr)
+}
+
+// formatUptime names the two largest units. The other languages use unit
+// abbreviations, which need no plural forms.
+func formatUptime(d time.Duration, tr translateFunc) string {
+	unit := func(n int64, key, one, many string) string {
+		if format := cardT(tr, "cc.uptime."+key, ""); format != "" {
+			return fmt.Sprintf(format, n)
+		}
+		return countUnit(n, one, many)
+	}
 	if d < 0 {
 		d = 0
 	}
@@ -171,15 +188,15 @@ func formatUptime(d time.Duration) string {
 	mins := int64((rem % time.Hour) / time.Minute)
 	switch {
 	case days > 0 && hours > 0:
-		return fmt.Sprintf("%s %s", countUnit(days, "day", "days"), countUnit(hours, "hour", "hours"))
+		return fmt.Sprintf("%s %s", unit(days, "days", "day", "days"), unit(hours, "hours", "hour", "hours"))
 	case days > 0:
-		return countUnit(days, "day", "days")
+		return unit(days, "days", "day", "days")
 	case hours > 0 && mins > 0:
-		return fmt.Sprintf("%s %s", countUnit(hours, "hour", "hours"), countUnit(mins, "minute", "minutes"))
+		return fmt.Sprintf("%s %s", unit(hours, "hours", "hour", "hours"), unit(mins, "minutes", "minute", "minutes"))
 	case hours > 0:
-		return countUnit(hours, "hour", "hours")
+		return unit(hours, "hours", "hour", "hours")
 	default:
-		return countUnit(mins, "minute", "minutes")
+		return unit(mins, "minutes", "minute", "minutes")
 	}
 }
 

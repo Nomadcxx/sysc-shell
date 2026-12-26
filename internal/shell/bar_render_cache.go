@@ -2,7 +2,6 @@ package shell
 
 import (
 	"reflect"
-	"sync"
 
 	"github.com/Nomadcxx/sysc-shell/internal/render"
 	"github.com/Nomadcxx/sysc-shell/internal/ui"
@@ -35,6 +34,7 @@ func (cache *barPaintCache) paint(canvas *render.Canvas, root *ui.Node, text *re
 			*cache = barPaintCache{}
 			return err
 		}
+		cache.pixels = append(cache.pixels[:0], canvas.Pix...)
 	} else {
 		regions := barDamageRegions(cache.root, root, style.Scale120, width, height)
 		copy(canvas.Pix, cache.pixels)
@@ -43,10 +43,13 @@ func (cache *barPaintCache) paint(canvas *render.Canvas, root *ui.Node, text *re
 				*cache = barPaintCache{}
 				return err
 			}
+			// Only the region differs from the frame the cache already holds.
+			for y := region.Y; y < region.Y+region.H; y++ {
+				from, to := y*stride+region.X*4, y*stride+(region.X+region.W)*4
+				copy(cache.pixels[from:to], canvas.Pix[from:to])
+			}
 		}
 	}
-
-	cache.pixels = append(cache.pixels[:0], canvas.Pix...)
 	cache.root, cache.style = root, style
 	cache.width, cache.height, cache.stride, cache.pixelLen = width, height, stride, pixelLen
 	cache.cacheable = safe
@@ -78,7 +81,7 @@ func barDamageRegions(previous, current *ui.Node, scale ui.Scale120, width, heig
 			regions = full
 			return
 		}
-		if old != nil && next != nil && !samePaintNode(old, next) {
+		if old != nil && next != nil && !ui.SamePaint(old, next) {
 			before := len(regions)
 			appendBarNodeBoundsOnly(&regions, old, scale, width, height)
 			appendBarNodeBoundsOnly(&regions, next, scale, width, height)
@@ -115,79 +118,6 @@ func barDamageRegions(previous, current *ui.Node, scale ui.Scale120, width, heig
 		return nil
 	}
 	return mergeBarDamage(regions, width, height)
-}
-
-func samePaintNode(a, b *ui.Node) bool {
-	left, right := reflect.ValueOf(a).Elem(), reflect.ValueOf(b).Elem()
-	children := nodeChildrenFieldIndex()
-	for i := 0; i < left.NumField(); i++ {
-		if i == children {
-			continue
-		}
-		if !samePaintValue(left.Field(i), right.Field(i)) {
-			return false
-		}
-	}
-	return true
-}
-
-// nodeChildrenFieldIndex is the field index of ui.Node.Children. It is a
-// function rather than a package-level variable so no test can swap it out
-// from under the bar's render goroutine, and it is computed once.
-var nodeChildrenFieldIndex = sync.OnceValue(func() int {
-	field, ok := reflect.TypeOf(ui.Node{}).FieldByName("Children")
-	if !ok {
-		panic("shell: ui.Node.Children field is missing")
-	}
-	return field.Index[0]
-})
-
-// nodeChildrenFieldIndexReady forces the index to be resolved at start-up, so
-// a ui.Node without a Children field fails the process rather than the first
-// frame that compares two nodes.
-var _ = nodeChildrenFieldIndex()
-
-func samePaintValue(a, b reflect.Value) bool {
-	if a.Type() != b.Type() {
-		return false
-	}
-	switch a.Kind() {
-	case reflect.Ptr:
-		return a.Pointer() == b.Pointer()
-	case reflect.Func:
-		return a.IsNil() && b.IsNil()
-	case reflect.Slice, reflect.Array:
-		if a.Len() != b.Len() {
-			return false
-		}
-		for i := 0; i < a.Len(); i++ {
-			if !samePaintValue(a.Index(i), b.Index(i)) {
-				return false
-			}
-		}
-		return true
-	case reflect.Interface:
-		if a.IsNil() || b.IsNil() {
-			return a.IsNil() && b.IsNil()
-		}
-		return samePaintValue(a.Elem(), b.Elem())
-	case reflect.Struct:
-		for i := 0; i < a.NumField(); i++ {
-			if !samePaintValue(a.Field(i), b.Field(i)) {
-				return false
-			}
-		}
-		return true
-	case reflect.Bool, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
-		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr,
-		reflect.Float32, reflect.Float64, reflect.Complex64, reflect.Complex128, reflect.String,
-		reflect.Chan, reflect.UnsafePointer:
-		return a.Equal(b)
-	default:
-		// A new non-comparable Node field conservatively causes damage rather
-		// than allowing the cache to retain stale pixels.
-		return false
-	}
 }
 
 func appendBarNodeBoundsOnly(regions *[]ui.Rect, n *ui.Node, scale ui.Scale120, width, height int) {

@@ -341,19 +341,6 @@ func TestOsdHideReleasesLockBeforeAux(t *testing.T) {
 	}
 }
 
-func regionHasColor(pix []byte, width, x, y, w, h int, col Color) bool {
-	stride := width * 4
-	for row := y; row < y+h; row++ {
-		for colx := x; colx < x+w; colx++ {
-			i := row*stride + colx*4
-			if i+2 < len(pix) && pix[i] == col.B && pix[i+1] == col.G && pix[i+2] == col.R {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func osdBox(pos string, output, size ui.Rect, m Margins) ui.Rect {
 	box := ui.Rect{X: m.Left, W: size.W, H: size.H, Y: m.Top}
 	if strings.HasPrefix(pos, "bottom") {

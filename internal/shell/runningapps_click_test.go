@@ -583,26 +583,6 @@ func findWorkspaceMoveRow(rows []runningAppMenuRow, workspaceID uint64) int {
 	return -1
 }
 
-func firstCapsule(n *ui.Node) *ui.Node {
-	for _, c := range capsules(n) {
-		return c
-	}
-	return nil
-}
-
-func capsules(n *ui.Node) []*ui.Node {
-	if n == nil {
-		return nil
-	}
-	var out []*ui.Node
-	for _, c := range n.Children {
-		if c != nil && c.Kind == ui.KindCapsule {
-			out = append(out, c)
-		}
-	}
-	return out
-}
-
 func steamMenuReg(t *testing.T) (*Registry, *Bar) {
 	t.Helper()
 	cfg := config.Default()

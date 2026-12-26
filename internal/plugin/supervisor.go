@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -183,6 +184,10 @@ type Session struct {
 	// death signal end of stream cannot be: a descendant that inherited the
 	// standard output keeps that pipe open long after the plugin is gone.
 	exited chan struct{}
+
+	// stalled is set when the plugin left its replies unread and the host
+	// ended the session for it.
+	stalled atomic.Bool
 
 	closeOnce sync.Once
 	reason    ExitReason

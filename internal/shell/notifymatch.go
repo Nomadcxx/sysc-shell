@@ -13,32 +13,54 @@ import (
 // {pid,start_time} lineage entries.
 const maxLineage = 16
 
-// focusTarget picks the one window an accepted action may focus. The match is
-// deliberately conservative: every step that cannot prove identity answers
-// no-focus. A stale start_time (recycled pid), a dead process, an ambiguous
-// set of windows, or an empty lineage all refuse.
-func focusTarget(lineage []protocol.Process, windows []niri.Window, procStart func(pid uint32) (uint64, bool), owns func(niri.Window, uint32) bool) (uint64, bool) {
-	if len(lineage) == 0 || len(lineage) > maxLineage {
+// focusTarget picks the one window an accepted action may focus: the window of
+// the nearest live process in the sender's lineage that has one, so an app
+// started from a terminal wins over that terminal. A recycled pid, a dead
+// process, several windows of that process, or an empty lineage all refuse.
+func focusTarget(lineage []protocol.Process, windows []niri.Window, procStart func(pid uint32) (uint64, bool)) (uint64, bool) {
+	if len(lineage) > maxLineage {
 		return 0, false
 	}
-	var match uint64
-	found := false
 	for _, p := range lineage {
-		start, ok := procStart(p.PID)
-		if !ok || start != p.StartTime {
+		if start, ok := procStart(p.PID); !ok || start != p.StartTime {
 			continue // dead or recycled
 		}
+		var match uint64
+		found := 0
 		for _, w := range windows {
-			if !owns(w, p.PID) {
-				continue
+			if w.Pid > 0 && uint64(w.Pid) == uint64(p.PID) {
+				match = w.ID
+				found++
 			}
-			if found && match != w.ID {
-				return 0, false // ambiguous
-			}
-			match, found = w.ID, true
+		}
+		if found > 0 {
+			return match, found == 1
 		}
 	}
-	return match, found
+	return 0, false
+}
+
+// focusSenderLocked focuses the window of the app that sent notification id.
+// Caller holds r.mu.
+func (r *Registry) focusSenderLocked(id uint32) {
+	var windows []niri.Window
+	for _, app := range r.running {
+		windows = append(windows, app.Members...)
+	}
+	if target, ok := focusTarget(r.notify.senderLineage(id), windows, procStartTime); ok {
+		r.sendNiriLocked(niri.FocusWindow{ID: target})
+	}
+}
+
+// senderLineage is the process chain behind a live notification. The service
+// does not keep it for history.
+func (s *notifyState) senderLineage(id uint32) []protocol.Process {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.active[id].SenderLineage
 }
 
 // procStartTime reads a process's start time from /proc so a recycled pid

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -34,6 +35,12 @@ type Audio struct {
 	done     chan struct{}
 	changes  chan AudioState
 
+	// watchBin is the pw-dump whose monitor says when to read the volume.
+	// Without one, or while it is down (watching is false), the volume is read
+	// every interval.
+	watchBin string
+	watching atomic.Bool
+
 	dumpBin   string
 	mixerN    int
 	mixerStop chan struct{}
@@ -56,6 +63,9 @@ func NewAudio(interval time.Duration, path string) *Audio {
 		ok:       err == nil,
 		changes:  make(chan AudioState, 1),
 		mixerCh:  make(chan AudioSnapshot, 1),
+	}
+	if path == "" {
+		a.watchBin, _ = resolveBin("", "pw-dump")
 	}
 	return a
 }
@@ -146,6 +156,19 @@ func (a *Audio) stopIfUnusedLocked() chan struct{} {
 func (a *Audio) run(stop, done chan struct{}) {
 	defer close(done)
 	a.poll(true)
+	dirty := make(chan struct{}, 1)
+	if a.watchBin != "" {
+		ctx, cancel := context.WithCancel(context.Background())
+		watched := make(chan struct{})
+		go func() {
+			defer close(watched)
+			a.watch(ctx, dirty)
+		}()
+		defer func() {
+			cancel()
+			<-watched
+		}()
+	}
 	tick := time.NewTicker(a.interval)
 	defer tick.Stop()
 	for {
@@ -153,9 +176,59 @@ func (a *Audio) run(stop, done chan struct{}) {
 		case <-stop:
 			return
 		case <-tick.C:
+			if !a.watching.Load() {
+				a.poll(false)
+			}
+		case <-dirty:
+			// A drag sends a burst; read once it has had time to land.
+			select {
+			case <-stop:
+				return
+			case <-time.After(pipeWireSettle):
+			}
+			select {
+			case <-dirty:
+			default:
+			}
 			a.poll(false)
 		}
 	}
+}
+
+// watch marks dirty when an object that can carry the default sink's volume
+// changes. Clients are left out: reading the volume connects one, so counting
+// them would make every read cause the next.
+func (a *Audio) watch(ctx context.Context, dirty chan<- struct{}) {
+	defer a.watching.Store(false)
+	relevant := make(map[uint32]struct{})
+	watchPipeWire(ctx, a.watchBin, a.interval, func(objects []pipeWireObject, first bool) {
+		if first {
+			clear(relevant)
+		}
+		changed := first
+		for _, object := range objects {
+			if object.ID == nil {
+				continue
+			}
+			switch object.Type {
+			case "PipeWire:Interface:Node", "PipeWire:Interface:Device", "PipeWire:Interface:Metadata":
+				relevant[*object.ID] = struct{}{}
+				changed = true
+			default:
+				if _, known := relevant[*object.ID]; known {
+					delete(relevant, *object.ID)
+					changed = true
+				}
+			}
+		}
+		a.watching.Store(true)
+		if changed {
+			select {
+			case dirty <- struct{}{}:
+			default:
+			}
+		}
+	}, func() { a.watching.Store(false) })
 }
 
 func (a *Audio) poll(baseline bool) {

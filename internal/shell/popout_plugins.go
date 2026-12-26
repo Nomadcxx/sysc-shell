@@ -10,6 +10,7 @@ import (
 	"github.com/Nomadcxx/sysc-shell/internal/i18n"
 	"github.com/Nomadcxx/sysc-shell/internal/plugin"
 	"github.com/Nomadcxx/sysc-shell/internal/plugin/store"
+	"github.com/Nomadcxx/sysc-shell/internal/settings"
 	"github.com/Nomadcxx/sysc-shell/internal/theme"
 	"github.com/Nomadcxx/sysc-shell/internal/ui"
 )
@@ -448,7 +449,7 @@ func pluginManagerInstalledTree(r *Registry, h *PanelHost, metrics theme.Metrics
 	var lead []*ui.Node
 	if len(updates) > 0 {
 		lead = append(lead, &ui.Node{Kind: ui.KindRow, PinEnd: true, Width: inner, Height: metrics.CompactControl, Children: []*ui.Node{
-			settingsCardHeading(fmt.Sprintf("Updates (%d)", len(updates)), false),
+			settingsCardHeading(fmt.Sprintf(cardT(hostT(h), "plugins.updates", "Updates (%d)"), len(updates)), false),
 			pluginManagerButton("plugins-update-all", cardT(hostT(h), "plugins.update_all", "Update all"), metrics),
 		}})
 	}
@@ -462,7 +463,7 @@ func pluginManagerInstalledTree(r *Registry, h *PanelHost, metrics theme.Metrics
 		return !ok || !listing.UpdateAvailable
 	})
 	if len(h.pluginUpdateAllNeedsConsent) > 0 {
-		lead = append(lead, &ui.Node{Kind: ui.KindText, Text: "These updates need review", TextRole: theme.RoleLabel})
+		lead = append(lead, &ui.Node{Kind: ui.KindText, Text: cardT(hostT(h), "plugins.updates_review", "These updates need review"), TextRole: theme.RoleLabel})
 		for _, key := range h.pluginUpdateAllNeedsConsent {
 			listing, _ := pluginStoreFind(r.pluginStoreSnapshot.Listings, key)
 			name := listing.Entry.LocalizedName(r.pluginsManagerLocale(h))
@@ -480,7 +481,18 @@ func pluginManagerInstalledTree(r *Registry, h *PanelHost, metrics theme.Metrics
 	}
 	rows := pluginManagerRows(r)
 	var installed []*ui.Node
-	if len(rows) == 0 {
+	if len(rows) >= pluginManagerFilterFrom {
+		label := cardT(hostT(h), "plugins.filter", "Filter installed plugins")
+		filter := pluginManagerSourceField(h, pluginManagerFilterAction, label)
+		filter.Placeholder, filter.Width = label, inner
+		installed = append(installed, filter)
+		if words := strings.Fields(strings.ToLower(filter.Text)); len(words) > 0 {
+			rows = slices.DeleteFunc(rows, func(row pluginManagerRow) bool { return !row.matches(words, r.pluginsManagerLocale(h)) })
+			if len(rows) == 0 {
+				installed = append(installed, &ui.Node{Kind: ui.KindText, Text: cardT(hostT(h), "plugins.filter_empty", "No installed plugin matches. Try another word, or browse plugins."), TextRole: theme.RoleCaption, Tone: ui.ToneSubtle, MaxWidth: inner, Multiline: true})
+			}
+		}
+	} else if len(rows) == 0 {
 		installed = append(installed, &ui.Node{Kind: ui.KindText, Text: cardT(hostT(h), "plugins.empty", "No plugins installed yet. Browse plugins to add one."), TextRole: theme.RoleCaption, Tone: ui.ToneSubtle})
 	}
 	for i, row := range rows {
@@ -490,6 +502,26 @@ func pluginManagerInstalledTree(r *Registry, h *PanelHost, metrics theme.Metrics
 		installed = append(installed, pluginManagerInstalledRow(r, h, row, inner, metrics))
 	}
 	return append(cards, settingsGroupCard(h, cardT(hostT(h), "plugins.tab.installed", "Installed"), installed))
+}
+
+const (
+	pluginManagerFilterAction = "plugins-filter"
+	// pluginManagerFilterFrom is how many plugins make the list long enough
+	// to need a filter.
+	pluginManagerFilterFrom = 6
+)
+
+// matches reports whether every word appears in what the row says about the
+// plugin, or in its id.
+func (row pluginManagerRow) matches(words []string, locale string) bool {
+	texts := []string{row.id, pluginManagerName(row, locale)}
+	if row.candidate != nil {
+		texts = append(texts, row.candidate.Manifest.Description)
+	}
+	if row.listing != nil {
+		texts = append(texts, row.listing.Entry.LocalizedDescription(locale), pluginSourceLabel(row.listing.Source))
+	}
+	return settings.MatchWords(words, texts...)
 }
 
 func pluginManagerUpdates(listings []store.Listing) []store.Listing {
@@ -1482,6 +1514,7 @@ func (h *PanelHost) showInstalledPlugin(r *Registry, id string) {
 		h.pluginManagerExpanded = map[string]bool{}
 	}
 	h.pluginManagerExpanded[id] = true
+	delete(h.fields, pluginManagerFilterAction)
 	h.showSettingsSection(r, "Plugins")
 	if h.focusByAction("plugins-settings:" + id) {
 		h.revealFocusedNode()

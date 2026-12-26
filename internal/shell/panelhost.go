@@ -3127,8 +3127,12 @@ func (h *PanelHost) handle(r *Registry) func(wayland.Event) bool {
 				}
 				return !wasActive
 			}
-			if h.sliderDrag != nil {
-				ui.SliderAt(h.sliderDrag, h.hoverX)
+			if n := h.sliderDrag; n != nil {
+				before := int(n.Value)
+				ui.SliderAt(n, h.hoverX)
+				if liveSlider(n.Action) && int(n.Value) != before {
+					h.commitSlider(r, n)
+				}
 				return true
 			}
 			if h.scrollDrag != nil {
@@ -3903,6 +3907,9 @@ func (h *PanelHost) fieldChanged(r *Registry, n *ui.Node, f *ui.Field) bool {
 		switch n.Action {
 		case "palette-edit-name":
 			r.paletteNameEdited(h, f.Text)
+			return true
+		case pluginManagerFilterAction:
+			r.rebuildPanel(h)
 			return true
 		case "palette-name", "palette-import-path":
 			return true // read when their button is pressed; never a setting

@@ -1414,22 +1414,6 @@ func (h *pluginHost) frames(output string) map[string]pluginFrame {
 	return out
 }
 
-func (h *pluginHost) failPlugin(id, reason string) {
-	h.mu.Lock()
-	for _, v := range h.views {
-		if v.Plugin == id {
-			v.Failed = true
-			v.Root = nil
-			v.Label = reason
-			v.Revision++
-		}
-	}
-	h.mu.Unlock()
-	h.r.refreshPluginBars()
-	h.refreshPanel()
-	h.r.dwell.leave()
-}
-
 // pluginCallTimeout bounds one host.call. A hook still running when it
 // passes is answered as a failure and keeps its pending slot until it returns.
 const pluginCallTimeout = 10 * time.Second
@@ -2523,8 +2507,6 @@ func (h *pluginHost) retryLocked(id string) error {
 	h.r.mu.Lock()
 	return err
 }
-
-func (h *pluginHost) rescan() error { return h.syncEnabled() }
 
 // replace stops a plugin, lets the store swap its directory, and rescans. The
 // store calls it for every change to the managed tree, so no process runs from

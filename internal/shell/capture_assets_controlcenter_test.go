@@ -1,9 +1,12 @@
 package shell
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // fixtureIdentity is the account every asset shows: nobody real.
-var fixtureIdentity = ccIdentity{Name: "Alex Rivera", Account: "alex@workstation", Uptime: "3 hours"}
+var fixtureIdentity = ccIdentity{Name: "Alex Rivera", Account: "alex@workstation", Uptime: 3 * time.Hour}
 
 // assetBase puts the shared fixture state on a registry: the account, the
 // clock, a workstation under light use, a playing track and a mild day.

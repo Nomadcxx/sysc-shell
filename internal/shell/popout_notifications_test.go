@@ -611,15 +611,6 @@ func TestFilterRowIsOneSegmentedControl(t *testing.T) {
 	}
 }
 
-func buttonByAction(tree *ui.Node, action string) *ui.Node {
-	for _, b := range buttons(tree) {
-		if b.Action == action {
-			return b
-		}
-	}
-	return nil
-}
-
 func sectionLabels(n *ui.Node) []string {
 	var out []string
 	var walk func(*ui.Node)

@@ -569,7 +569,7 @@ func (h *PanelHost) applyNetworkControl(r *Registry, n *ui.Node) bool {
 			return true
 		}
 		want := !svc.CachedState().WirelessEnabled
-		r.scheduleControl(h, func() error { return svc.SetWirelessEnabled(want) })
+		r.scheduleLatest(h, n.Action, func() error { return svc.SetWirelessEnabled(want) })
 		return true
 	}
 	if security, ok := strings.CutPrefix(n.Action, "network-manual-security:"); ok {

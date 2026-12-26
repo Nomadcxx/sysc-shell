@@ -394,18 +394,6 @@ func blendRingBand(c *Canvas, r ui.Rect, radius, width int, col Color, band ui.R
 	blendMask(c, mask, r.X+band.X, r.Y+band.Y, col)
 }
 
-// strokeRoundedRect outlines one clipped rounded rectangle inward from its
-// bounds, so the stroke never grows the node's box. It draws the cached ring
-// mask, which carries the same antialiased coverage the rounded fill uses.
-//
-// This was a pair of scanline fills whose insets were rounded to whole pixels.
-// A wide band survives that, but a hairline border does not: the quantised
-// corner reads as a staircase, and the eye sees a broken line rather than a
-// thin one.
-func strokeRoundedRect(c *Canvas, r ui.Rect, radius, width int, col Color) {
-	blendRing(c, r, radius, width, col)
-}
-
 // col is the buffer from surface pixel (x, Oy) to the end. The caller has
 // checked that x is inside the buffer; the returned slice is indexed by y-Oy.
 func (c *Canvas) col(x int) []byte {

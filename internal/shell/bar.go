@@ -37,7 +37,6 @@ const barScrollActionPrefix = "bar-scroll:"
 type Bar struct {
 	mu                    sync.Mutex
 	pressed               string
-	hover                 ui.Rect
 	hoverAt               struct{ x, y int }
 	inside                bool
 	axisValue120Action    string

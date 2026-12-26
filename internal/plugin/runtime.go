@@ -533,12 +533,9 @@ func (r *Runtime) supervise(ctx, sessionCtx context.Context, cancel context.Canc
 			}
 			if overflow {
 				// Every call gets exactly one reply; a dropped one would leave
-				// the plugin waiting on its id until the session ends. Sent
-				// off this goroutine so a plugin not reading cannot stall Recv.
-				go func(id string) {
-					reply := failReply(id, "too many host calls before the host was ready")
-					_ = sess.Send(&reply)
-				}(call.ID)
+				// the plugin waiting on its id until the session ends.
+				reply := failReply(call.ID, "too many host calls before the host was ready")
+				r.sendReply(sess, &reply)
 			}
 			// A call is never a view update: it is answered under its own
 			// session's context, never queued for the consumer (gh #66).
@@ -587,6 +584,10 @@ func (r *Runtime) supervise(ctx, sessionCtx context.Context, cancel context.Canc
 		// intact and a retry can start it again, but it does not get to
 		// restart itself around a budget it just ignored.
 		r.setState(StateDegraded, "exceeded its update budget")
+		return
+	}
+	if sess.stalled.Load() {
+		r.setState(StateDegraded, "stopped reading the host's replies")
 		return
 	}
 	// The exit watcher closes the standard output to unblock a read that a
@@ -646,13 +647,25 @@ func (r *Runtime) Stop() {
 
 func (r *Runtime) answer(ctx context.Context, sess *Session, d *Dispatcher, call *v1.HostCall) {
 	reply := d.Handle(ctx, call)
+	r.sendReply(sess, &reply)
+}
+
+// sendReply queues a reply for the session's writer and never blocks. A reply
+// cannot be dropped the way a view update can, so a plugin that leaves the
+// queue full has its session ended: it asked and is not reading the answers.
+func (r *Runtime) sendReply(sess *Session, reply *v1.HostReply) {
 	r.mu.Lock()
-	live := r.session == sess && !r.stopping
-	r.mu.Unlock()
-	if !live {
+	defer r.mu.Unlock()
+	if r.session != sess || r.stopping || r.out == nil {
 		return
 	}
-	_ = sess.Send(&reply)
+	select {
+	case r.out <- outItem{m: reply}:
+	default:
+		if sess.stalled.CompareAndSwap(false, true) {
+			go sess.Close()
+		}
+	}
 }
 
 // markFailed records a fault the runtime did not produce itself.
