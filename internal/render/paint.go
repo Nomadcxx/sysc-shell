@@ -488,9 +488,9 @@ func paintNodeContent(c *Canvas, n *ui.Node, text *TextRenderer, style Style, si
 		}
 		if n.Shape != ui.ShapeInherit || n.Radius > 0 {
 			radius := chromeRadius(style, nodeRadius(style, n, 0), box)
-			paintImageMasked(c, box, n.Image, RoundedMask(radius, box.W, box.H))
+			paintImageMasked(c, box, n.Image, RoundedMask(radius, box.W, box.H), textColor(style, n.Tone))
 		} else {
-			paintImage(c, box, n.Image)
+			paintImageMasked(c, box, n.Image, nil, textColor(style, n.Tone))
 		}
 		return nil
 

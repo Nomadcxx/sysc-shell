@@ -15,7 +15,7 @@ import (
 // worker produces the size the node asked for, and resampling here would be a
 // second, worse scaler.
 func paintImage(c *Canvas, box ui.Rect, img *ui.Image) {
-	paintImageMasked(c, box, img, nil)
+	paintImageMasked(c, box, img, nil, Color{})
 }
 
 // imageAlpha samples a raster's alpha channel into a w×h mask, nearest
@@ -37,7 +37,9 @@ func imageAlpha(img *ui.Image, w, h int) *image.Alpha {
 	return mask
 }
 
-func paintImageMasked(c *Canvas, box ui.Rect, img *ui.Image, mask *image.Alpha) {
+// paintImageMasked draws img through mask, with its marked pixels in ink. A
+// clear ink leaves every pixel as decoded.
+func paintImageMasked(c *Canvas, box ui.Rect, img *ui.Image, mask *image.Alpha, ink Color) {
 	if img == nil || img.Width <= 0 || img.Height <= 0 {
 		return
 	}
@@ -50,6 +52,7 @@ func paintImageMasked(c *Canvas, box ui.Rect, img *ui.Image, mask *image.Alpha) 
 	if box.W <= 0 || box.H <= 0 {
 		return
 	}
+	inked := ink.A > 0 && len(img.Ink) == img.Width*img.Height
 	x0, y0, x1, y1 := c.clip(box)
 	for y := y0; y < y1; y++ {
 		srcY := (y - box.Y) * img.Height / box.H
@@ -75,6 +78,12 @@ func paintImageMasked(c *Canvas, box ui.Rect, img *ui.Image, mask *image.Alpha) 
 			}
 			dst := c.at(x, y)
 			if dst+4 > len(c.Pix) {
+				continue
+			}
+			if inked && img.Ink[srcY*img.Width+srcX] != 0 {
+				tint := ink
+				tint.A = uint8(alpha * uint32(ink.A) / 255)
+				blendPixel(c.Pix[dst:dst+4], tint.premultiply(), uint32(tint.A))
 				continue
 			}
 			var src [4]byte
