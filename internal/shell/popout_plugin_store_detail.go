@@ -50,7 +50,7 @@ func (op *pluginStorePendingOp) status(l store.Listing) string {
 		if op.enabled {
 			return done + op.name + " " + op.version + ". It is enabled and starts now."
 		}
-		return done + op.name + " " + op.version + ". Turn it on in Settings → Plugins."
+		return done + op.name + " " + op.version + ". Enable it to start it."
 	case op.update:
 		return "Updating " + op.name + " to " + op.version + "…"
 	default:
@@ -151,7 +151,7 @@ func pluginStoreDetail(r *Registry, h *PanelHost, key string, width int, metrics
 		children = append(children, &ui.Node{Kind: ui.KindSeparator, Width: body})
 		children = append(children, markdownNodes(detail.Readme, body, metrics, h.measureText())...)
 	}
-	header := pluginStoreDetailHeader(detail, consentOpen || h.pluginStoreRemoveConfirm, width, metrics)
+	header := pluginStoreDetailHeader(detail, enabled, consentOpen || h.pluginStoreRemoveConfirm, width, metrics)
 	headerH, _ := ui.ContentHeight(header, width, h.measureText())
 	bodyHeight := max(h.place.Panel.H-2*pluginStorePadding-headerH-pluginStoreGap, metrics.StandardControl)
 	return &ui.Node{Kind: ui.KindColumn, Gap: pluginStoreGap, Children: []*ui.Node{
@@ -168,7 +168,7 @@ func pluginStoreDetail(r *Registry, h *PanelHost, key string, width int, metrics
 // pluginStoreDetailHeader is back and the plugin's name at the start, and its
 // links, primary action and close pinned to the end (DMS's detail bar). While
 // a confirmation is open it carries the action, so the header drops its own.
-func pluginStoreDetailHeader(detail Detail, confirming bool, width int, metrics theme.Metrics) *ui.Node {
+func pluginStoreDetailHeader(detail Detail, enabled, confirming bool, width int, metrics theme.Metrics) *ui.Node {
 	var actions []*ui.Node
 	if detail.Homepage != "" {
 		actions = append(actions, pluginStoreIconButton("store-open-homepage", "Open homepage", "link", metrics))
@@ -176,9 +176,20 @@ func pluginStoreDetailHeader(detail Detail, confirming bool, width int, metrics 
 	if detail.ReleaseNotes != "" {
 		actions = append(actions, pluginStoreIconButton("store-open-release-notes", "Open release notes", "description", metrics))
 	}
-	// With no action to offer, the reason sits where the action would.
+	// With no action to offer, the reason sits where the action would. An
+	// installed plugin leads with using it; removing it is the quiet choice.
 	if !confirming {
-		actions = append(actions, pluginStoreDetailPrimary(detail, metrics))
+		if detail.InstalledVersion != "" {
+			actions = append(actions, pluginStoreIconButton("store-remove", "Remove "+detail.Title, "delete", metrics))
+			if enabled {
+				actions = append(actions, pluginStoreButton("store-plugin-settings", "Settings", metrics))
+			} else {
+				actions = append(actions, pluginStoreFilledButton("store-enable", "Enable", "check", ui.FillSoft, metrics))
+			}
+		}
+		if primary := pluginStoreDetailPrimary(detail, metrics); primary != nil {
+			actions = append(actions, primary)
+		}
 	}
 	actions = append(actions, pluginStoreIconButton("store-close", "Close", "close", metrics))
 	lead := &ui.Node{Kind: ui.KindRow, Gap: theme.MarginS, Children: []*ui.Node{
@@ -314,7 +325,7 @@ func pluginStoreDetailPrimary(detail Detail, metrics theme.Metrics) *ui.Node {
 	case ActionUpdate:
 		return pluginStoreFilledButton("store-primary", "Update", "restart_alt", ui.FillAccent, metrics)
 	case ActionRemove:
-		return pluginStoreFilledButton("store-primary", "Remove", "delete", ui.FillErrorContainer, metrics)
+		return nil // installed and current: the header offers Settings and Remove
 	}
 	text := detail.Reason
 	if text == "" {
@@ -391,13 +402,49 @@ func (h *PanelHost) pluginStoreBeginPrimary(r *Registry) {
 			action: detail.Action, enabled: enabled,
 		}
 		h.pluginStoreRemoveConfirm = false
-	case ActionRemove:
-		h.pluginStoreConsent = nil
-		h.pluginStoreRemoveConfirm = true
 	default:
 		return
 	}
 	r.rebuildPanel(h)
+}
+
+func (h *PanelHost) pluginStoreBeginRemove(r *Registry) {
+	h.pluginStoreConsent, h.pluginStorePending = nil, nil
+	h.pluginStoreDetailErr = ""
+	h.pluginStoreRemoveConfirm = true
+	r.rebuildPanel(h)
+}
+
+// pluginStoreEnable turns on the installed plugin the detail shows.
+func (h *PanelHost) pluginStoreEnable(r *Registry) {
+	listing, ok := pluginStoreFind(r.pluginStoreSnapshot.Listings, h.pluginStoreDetail)
+	if !ok {
+		return
+	}
+	h.pluginStoreDetailErr = ""
+	h.pluginStorePending = nil
+	if r.plugins == nil {
+		h.pluginStoreDetailErr = "plugins are unavailable"
+	} else if err := r.plugins.enableLocked(listing.Entry.ID, true); err != nil {
+		h.pluginStoreDetailErr = err.Error()
+	}
+	r.rebuildPanel(h)
+}
+
+// pluginStoreOpenSettings opens Settings at the plugin the detail shows, or at
+// the list of sources.
+func (h *PanelHost) pluginStoreOpenSettings(r *Registry, sources bool) {
+	listing, found := pluginStoreFind(r.pluginStoreSnapshot.Listings, h.pluginStoreDetail)
+	r.openSettingsAtLocked(h.output, "Plugins")
+	settingsHost := r.panelHosts[PanelSettings]
+	switch {
+	case settingsHost == nil:
+	case sources:
+		settingsHost.pluginManagerTab = "sources"
+		r.rebuildPanel(settingsHost)
+	case found:
+		settingsHost.showInstalledPlugin(r, listing.Entry.ID)
+	}
 }
 
 func (h *PanelHost) pluginStoreConfirm(r *Registry) {

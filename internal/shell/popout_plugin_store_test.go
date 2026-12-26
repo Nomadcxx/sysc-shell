@@ -179,6 +179,7 @@ func TestPluginStoreKeyboardSelectionClampsAtGridEdges(t *testing.T) {
 			t.Fatalf("selection wrapped from first card on key %d: %q", key, host.pluginStoreSelected)
 		}
 	}
+	host.keyPress(reg, keyDown) // Up from the top row went to the search field
 	host.keyPress(reg, keyDown)
 	if host.pluginStoreSelected != pluginStoreKey(state.Listings[4]) {
 		t.Fatalf("down selection = %q, want fifth card", host.pluginStoreSelected)

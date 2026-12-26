@@ -210,7 +210,8 @@ func settingsBody(h *PanelHost, gap int, children ...*ui.Node) *ui.Node {
 	}
 	return &ui.Node{
 		Kind: ui.KindScroll, Key: key, Width: settingsBodyWidth(h) + 2*render.FocusOutset, Padding: render.FocusOutset, Gap: gap,
-		ScrollOffset: offset, Children: children,
+		// The bar sits in the pane's padding, clear of the cards' right edge.
+		ScrollOffset: offset, ScrollbarGap: 2, Children: children,
 	}
 }
 

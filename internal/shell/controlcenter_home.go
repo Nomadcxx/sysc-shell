@@ -99,7 +99,11 @@ func ccHomeIdentity(r *Registry, h *PanelHost, identity ccIdentity, width int) *
 		{Kind: ui.KindText, Text: cardT(tr, "cc.uptime", "Uptime") + " " + ccText(identity.Uptime), TextRole: theme.RoleCaption},
 	}
 	if h != nil && h.errLabel != "" {
-		rows = append([]*ui.Node{{Kind: ui.KindText, Text: h.errLabel, Tone: ui.ToneError}}, rows...)
+		// The card has a fixed height, so a failure takes the lines under the
+		// name and wraps there; on one line its cause was cut off.
+		note := h.wrappedText(h.errLabel, theme.RoleCaption, ui.ToneError, max(width-2*m.CardPadding-ccAvatarSize-theme.MarginL, 1), 3)
+		note.Role, note.Name = "status", h.errLabel
+		rows = []*ui.Node{rows[0], note}
 	}
 	card := monitorCard(m, []*ui.Node{{Kind: ui.KindRow, Gap: theme.MarginL, CenterY: true, Children: []*ui.Node{
 		ccAvatar(r, h, identity),

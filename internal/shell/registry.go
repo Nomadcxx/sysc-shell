@@ -408,7 +408,10 @@ type Registry struct {
 	// snapshot; Store.State is never called while Registry.mu is held.
 	pluginStore         *store.Store
 	pluginStoreSnapshot store.State
-	pluginStoreReadmes  map[string]string
+	// pluginOps names the store operation running on a plugin, by id, for
+	// the Plugins page to show on its row.
+	pluginOps          map[string]string
+	pluginStoreReadmes map[string]string
 
 	// notifyCh carries client messages; main pumps it. Nil in tests that drive
 	// applyNotify directly.

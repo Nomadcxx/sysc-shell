@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -79,7 +80,7 @@ func TestAChangedPluginRunsWithoutCapabilitiesUntilApproved(t *testing.T) {
 	reg.mu.Lock()
 	reg.rebuildPanel(host)
 	approve := pluginStoreFindAction(host.root, "plugins-approve:org.sysc.timer")
-	changed := pluginStoreHasText(host.root, "Changed since you approved it. It runs without its capabilities until you approve it again.")
+	changed := strings.Contains(flatText(host.root), "Changed since you approved it. It runs without its capabilities until you approve it again.")
 	reg.mu.Unlock()
 	if approve == nil || !changed {
 		t.Fatalf("manager row: approve=%v changed=%v for %+v", approve != nil, changed, st.Consent)
@@ -233,7 +234,7 @@ func TestACorruptLedgerWithholdsCapabilitiesUntilRepaired(t *testing.T) {
 	}
 	reg.mu.Lock()
 	reg.rebuildPanel(host)
-	repair := pluginStoreHasText(host.root, "Your plugin approvals file could not be read, so this plugin runs without its capabilities. Repair or remove consent.json in the plugins folder.")
+	repair := strings.Contains(flatText(host.root), "Your plugin approvals file could not be read, so this plugin runs without its capabilities. Repair or remove consent.json in the plugins folder.")
 	approve := pluginStoreFindAction(host.root, "plugins-approve:org.sysc.timer")
 	reg.mu.Unlock()
 	if !repair || approve != nil {

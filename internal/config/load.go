@@ -346,7 +346,7 @@ func validSourceURL(raw string) error {
 // before the Settings page writes it.
 func ValidatePluginSource(name, rawURL string) error {
 	if !sourceNamePattern.MatchString(name) {
-		return fmt.Errorf("%q is not a source name", name)
+		return fmt.Errorf("%q is not a source name: use up to 32 lower-case letters, digits and dashes", name)
 	}
 	if name == BuiltinPluginSource.Name {
 		return fmt.Errorf("%q is reserved for the built-in source", name)

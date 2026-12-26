@@ -404,6 +404,8 @@ type PanelHost struct {
 	pluginManagerSourceWarning  bool
 	pluginManagerRemoveConfirm  string
 	pluginManagerError          string
+	pluginSourceAddError        string
+	pluginSourceRemoveConfirm   string
 	pluginManagerExpanded       map[string]bool
 	pluginUpdateAllNeedsConsent []string
 
@@ -5307,9 +5309,14 @@ func (h *PanelHost) focusByAction(action string) bool {
 }
 
 // focusSettingsSibling moves the keyboard to another control of the row whose
-// focused one went away: Reset leaves once the value is the default, and a
-// stepper's arrow leaves at its limit.
+// focused one went away: Reset leaves once the value is the default, a
+// stepper's arrow leaves at its limit, and a plugin's button leaves while the
+// store works on it.
 func (h *PanelHost) focusSettingsSibling(key string) bool {
+	if strings.HasPrefix(key, "plugin") {
+		_, id, _ := strings.Cut(key, ":")
+		return h.focusByAction("plugins-settings:"+id) || h.focusByAction("plugins-tab:"+h.pluginManagerTab)
+	}
 	for _, prefix := range []string{"reset:", "step:up:", "step:down:"} {
 		path, ok := strings.CutPrefix(key, prefix)
 		if !ok {

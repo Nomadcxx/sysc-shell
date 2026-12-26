@@ -9,6 +9,7 @@ import (
 
 	"github.com/Nomadcxx/sysc-shell/internal/plugin"
 	"github.com/Nomadcxx/sysc-shell/internal/plugin/store"
+	"github.com/Nomadcxx/sysc-shell/internal/settings"
 	"github.com/Nomadcxx/sysc-shell/plugin/catalog"
 )
 
@@ -36,11 +37,21 @@ type BrowseQuery struct {
 	HideInstalled          bool
 	Sort                   SortKey
 	Desc                   bool
+	// Locale is the language the cards are shown in, so a search matches the
+	// words on screen as well as the catalog's own.
+	Locale string
+}
+
+// NextSort steps the sort. Dates run newest first, the only order anyone
+// opens a store to see.
+func (q *BrowseQuery) NextSort() {
+	q.Sort = q.Sort.Next()
+	q.Desc = q.Sort == SortUpdated || q.Sort == SortAdded
 }
 
 func browseListings(listings []store.Listing, query BrowseQuery) []store.Listing {
 	filtered := make([]store.Listing, 0, len(listings))
-	needle := strings.ToLower(strings.TrimSpace(query.Text))
+	words := strings.Fields(strings.ToLower(query.Text))
 	for _, listing := range listings {
 		if query.Source != "" && listing.Source != query.Source {
 			continue
@@ -51,8 +62,9 @@ func browseListings(listings []store.Listing, query BrowseQuery) []store.Listing
 		if query.HideInstalled && (listing.Installed != nil || listing.LocalDir != "") {
 			continue
 		}
-		if needle != "" && !containsFold(listing.Entry.Name, needle) &&
-			!containsFold(listing.Entry.Author, needle) && !containsFold(listing.Entry.Description, needle) {
+		e := listing.Entry
+		if !settings.MatchWords(words, e.Name, e.Author, e.Description, e.ID, e.Category,
+			e.LocalizedName(query.Locale), e.LocalizedDescription(query.Locale)) {
 			continue
 		}
 		filtered = append(filtered, listing)
@@ -91,10 +103,6 @@ func browseListings(listings []store.Listing, query BrowseQuery) []store.Listing
 		return listingTieLess(a, b)
 	})
 	return filtered
-}
-
-func containsFold(value, needle string) bool {
-	return strings.Contains(strings.ToLower(value), needle)
 }
 
 func compareText(a, b string) int {

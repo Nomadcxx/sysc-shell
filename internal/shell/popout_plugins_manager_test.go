@@ -119,6 +119,7 @@ func TestPluginManagerDoesNotToggleSourceOnlyInStoreSnapshot(t *testing.T) {
 func TestPluginManagerUpdateAllRendersMixedConsentReviewSet(t *testing.T) {
 	a := modelListing("org.sysc.timer", "Timer", "sysc", "productivity", "1.5.0")
 	b := modelListing("org.sysc.editor", "Editor", "sysc", "appearance", "2.0.0")
+	a.UpdateAvailable, b.UpdateAvailable = true, true
 	state := store.State{Listings: []store.Listing{a, b}}
 	reg, host, panel := openPluginManagerTestPanel(t, config.Default(), state)
 	reg.mu.Lock()
@@ -139,6 +140,7 @@ func TestPluginManagerUpdateAllRendersMixedConsentReviewSet(t *testing.T) {
 
 func TestPluginManagerReviewOpensTheStoreDetail(t *testing.T) {
 	listing := modelListing("org.sysc.timer", "Timer", "sysc", "productivity", "1.5.0")
+	listing.UpdateAvailable = true
 	reg, host, _ := openPluginManagerTestPanel(t, config.Default(), store.State{Listings: []store.Listing{listing}})
 	key := pluginStoreKey(listing)
 	reg.mu.Lock()
@@ -223,7 +225,7 @@ func TestPluginManagerAddSourceRejectsInvalidNameWithoutWriting(t *testing.T) {
 	reg.handlePluginManager(host, &ui.Node{Action: "plugins-source-add"})
 	reg.handlePluginManager(host, &ui.Node{Action: "plugins-source-confirm"})
 	reg.mu.Unlock()
-	if len(reg.cfg.Plugins.Sources) != 0 || host.pluginManagerError == "" {
+	if len(reg.cfg.Plugins.Sources) != 0 || host.pluginSourceAddError == "" {
 		t.Fatal("invalid source name was not rejected")
 	}
 	if _, err := os.Stat(configPath); !os.IsNotExist(err) {
@@ -250,7 +252,7 @@ func TestPluginManagerAddSourceRejectsInsecureAndReservedSources(t *testing.T) {
 			reg.handlePluginManager(host, &ui.Node{Action: "plugins-source-add"})
 			reg.handlePluginManager(host, &ui.Node{Action: "plugins-source-confirm"})
 			reg.mu.Unlock()
-			if len(reg.cfg.Plugins.Sources) != 0 || host.pluginManagerError == "" {
+			if len(reg.cfg.Plugins.Sources) != 0 || host.pluginSourceAddError == "" {
 				t.Fatal("invalid source was not rejected")
 			}
 			if _, err := os.Stat(reg.configPath); !os.IsNotExist(err) {
