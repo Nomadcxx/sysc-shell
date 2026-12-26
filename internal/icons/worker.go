@@ -12,7 +12,9 @@ import (
 	"io"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -33,6 +35,8 @@ const (
 	MaxQueue = 32
 	// MaxFileBytes caps one icon file read from disk.
 	MaxFileBytes = 8 << 20
+	// librsvgTimeout bounds one external render; the usual one takes 10 ms.
+	librsvgTimeout = 2 * time.Second
 	// MaxSourceDimension caps a decoded source edge before scaling.
 	MaxSourceDimension = 4096
 	// MaxTargetDimension caps an output raster edge in physical pixels.
@@ -315,17 +319,39 @@ func (w *Worker) fallBackToRaster(ctx context.Context, name, failed string, widt
 		ResolveRaster(name string, size int) (string, bool)
 	})
 	if !ok {
-		return nil
+		return librsvgDecode(ctx, failed, width, height)
 	}
 	path, found := skip.ResolveRaster(name, nominal)
 	if !found {
-		return nil
+		return librsvgDecode(ctx, failed, width, height)
 	}
 	data, err := readBounded(path, MaxFileBytes)
 	if err != nil || ctx.Err() != nil {
 		return nil
 	}
 	return decodeRaster(data, width, height)
+}
+
+// librsvgDecode asks librsvg's own tool for a document with masks, filters or
+// text, which many GNOME apps ship as their only icon. GTK depends on librsvg,
+// so most desktops have the tool; without it the icon stays missing.
+func librsvgDecode(ctx context.Context, path string, width, height int) *ui.Image {
+	bin, err := exec.LookPath("rsvg-convert")
+	if err != nil {
+		return nil
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, librsvgTimeout)
+	defer cancel()
+	png, err := exec.CommandContext(ctx, bin, "--format=png", "--keep-aspect-ratio",
+		"--width="+strconv.Itoa(width), "--height="+strconv.Itoa(height), abs).Output()
+	if err != nil {
+		return nil
+	}
+	return decodeRaster(png, width, height)
 }
 
 // decodeSVG rasterises an SVG document into the canvas's BGRA layout, meet-fit
@@ -339,13 +365,25 @@ func decodeSVG(data []byte, width, height int) *ui.Image {
 	if svgUseCyclic(data) {
 		return nil
 	}
+	data, target, ok := cleanSVG(data, width, height)
+	if !ok {
+		return nil
+	}
 	icon, err := oksvg.ReadIconStream(bytes.NewReader(data), oksvg.StrictErrorMode)
 	if err != nil || icon.ViewBox.W <= 0 || icon.ViewBox.H <= 0 {
 		return nil
 	}
-	scale := min(float64(width)/icon.ViewBox.W, float64(height)/icon.ViewBox.H)
-	w, h := icon.ViewBox.W*scale, icon.ViewBox.H*scale
-	icon.SetTarget((float64(width)-w)/2, (float64(height)-h)/2, w, h)
+	// Not SetTarget, which misplaces a view box that does not start at 0,0.
+	icon.Transform = rasterx.Matrix2D{A: target[0], B: target[1], C: target[2], D: target[3], E: target[4], F: target[5]}
+	for i := range icon.SVGPaths {
+		style := &icon.SVGPaths[i].PathStyle
+		style.DashOffset *= target[0]
+		dash := make([]float64, len(style.Dash))
+		for j, d := range style.Dash {
+			dash[j] = d * target[0]
+		}
+		style.Dash = dash
+	}
 	rgba := image.NewRGBA(image.Rect(0, 0, width, height))
 	scanner := rasterx.NewScannerGV(width, height, rgba, rgba.Bounds())
 	icon.Draw(rasterx.NewDasher(width, height, scanner), 1.0)

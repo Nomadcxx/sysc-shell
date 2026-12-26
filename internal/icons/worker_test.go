@@ -507,7 +507,7 @@ func TestWorkerFallsBackToARasterWhenTheSvgFails(t *testing.T) {
 	// A filter is real SVG that oksvg cannot draw: strict mode must reject it
 	// so the resolver's raster tier takes over.
 	body := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">` +
-		`<filter id="f"/><circle cx="12" cy="12" r="10" fill="#000000"/></svg>`
+		`<filter id="f"/><circle cx="12" cy="12" r="10" fill="#000000" filter="url(#f)"/></svg>`
 	if err := os.WriteFile(filepath.Join(dir, "chat.svg"), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
