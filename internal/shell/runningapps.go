@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -19,6 +21,7 @@ import (
 
 	"github.com/Nomadcxx/sysc-shell/internal/icons"
 	"github.com/Nomadcxx/sysc-shell/internal/platform/niri"
+	"github.com/Nomadcxx/sysc-shell/internal/services"
 	"github.com/Nomadcxx/sysc-shell/internal/theme"
 	"github.com/Nomadcxx/sysc-shell/internal/ui"
 )
@@ -625,6 +628,7 @@ func (r *Registry) forceQuitRunningAppScopes(appIDs []string, windowPIDs []int) 
 	pids = slices.Compact(pids)
 	processScopes := make(map[string]struct{}, len(pids))
 	var processCgroupErrors []error
+	bridged := false
 	if r.readProcessCgroup != nil {
 		for _, pid := range pids {
 			contents, err := r.readProcessCgroup(pid)
@@ -634,6 +638,9 @@ func (r *Registry) forceQuitRunningAppScopes(appIDs []string, windowPIDs []int) 
 			}
 			if unit, ok := appScopeUnitFromProcCgroup(os.Getuid(), contents); ok {
 				processScopes[unit] = struct{}{}
+			} else {
+				// Niri reports xwayland-satellite as the PID of every X11 window.
+				bridged = true
 			}
 		}
 	}
@@ -658,6 +665,18 @@ func (r *Registry) forceQuitRunningAppScopes(appIDs []string, windowPIDs []int) 
 			return errors.New("systemd returned an empty escaped Niri app ID")
 		}
 		escaped = append(escaped, value)
+	}
+
+	var trees [][]services.ProcessIdentity
+	if bridged {
+		scopes, found, err := r.x11AppProcessTargets(ids)
+		if err != nil {
+			processCgroupErrors = append(processCgroupErrors, err)
+		}
+		for _, unit := range scopes {
+			processScopes[unit] = struct{}{}
+		}
+		trees = found
 	}
 
 	unitsOutput, err := r.runArgvOutput([]string{
@@ -692,11 +711,11 @@ func (r *Registry) forceQuitRunningAppScopes(appIDs []string, windowPIDs []int) 
 			}
 		}
 	}
-	if len(units) == 0 {
+	if len(units) == 0 && len(trees) == 0 {
 		if len(processCgroupErrors) > 0 {
-			return fmt.Errorf("no active app scope found for current Niri windows: %w", errors.Join(processCgroupErrors...))
+			return fmt.Errorf("no active app scope or process found for current Niri windows: %w", errors.Join(processCgroupErrors...))
 		}
-		return errors.New("no active app scope found for current Niri windows")
+		return errors.New("no active app scope or process found for current Niri windows")
 	}
 	slices.Sort(units)
 
@@ -723,7 +742,150 @@ func (r *Registry) forceQuitRunningAppScopes(appIDs []string, windowPIDs []int) 
 			stopErrors = append(stopErrors, fmt.Errorf("force quit app scope %q: %w", unit, err))
 		}
 	}
+	for _, tree := range trees {
+		if err := r.killAppProcessTree(tree); err != nil {
+			stopErrors = append(stopErrors, err)
+		}
+	}
 	return errors.Join(stopErrors...)
+}
+
+// x11AppProcessTargets finds an X11 app by its executable name. Its window PID
+// is xwayland-satellite's, and its scope name can be a launch wrapper's: the
+// launcher's activation token makes every launch app-niri-env-<pid>.scope.
+func (r *Registry) x11AppProcessTargets(appIDs []string) ([]string, [][]services.ProcessIdentity, error) {
+	if r.readAppProcesses == nil || r.readProcessCgroup == nil {
+		return nil, nil, errors.New("process table reader is unavailable")
+	}
+	processes, err := r.readAppProcesses()
+	if err != nil {
+		return nil, nil, fmt.Errorf("read processes: %w", err)
+	}
+	uid := os.Getuid()
+	units := make(map[int]string)
+	scopeOf := func(pid int) string {
+		unit, ok := units[pid]
+		if !ok {
+			if contents, err := r.readProcessCgroup(pid); err == nil {
+				unit, _ = appScopeUnitFromProcCgroup(uid, contents)
+			}
+			units[pid] = unit
+		}
+		return unit
+	}
+	scopes, trees := appProcessTargets(uid, appIDs, processes, scopeOf)
+	return scopes, trees, nil
+}
+
+// appProcessTargets picks what to kill for the processes named after an app.
+// The topmost of them in a scope is the app's root. When the root is the
+// scope's launch process, or a direct child of the one command a Niri spawn
+// scope wraps (such as steam.sh), the scope is the app's and goes whole.
+// Otherwise the app was started inside another app's scope, as Steam starts a
+// game or a shell in a terminal tab runs a program, and only the root's own
+// tree in that scope goes, so the launcher or terminal survives.
+func appProcessTargets(uid int, appIDs []string, processes []services.Process, scopeOf func(pid int) string) ([]string, [][]services.ProcessIdentity) {
+	byPID := make(map[int]services.Process, len(processes))
+	children := make(map[int][]int)
+	for _, p := range processes {
+		if !p.UIDValid || p.UID != uint32(uid) || p.Identity.PID <= 0 {
+			continue
+		}
+		byPID[p.Identity.PID] = p
+		children[p.ParentPID] = append(children[p.ParentPID], p.Identity.PID)
+	}
+	named := func(p services.Process) bool {
+		exe := ""
+		if p.ExecutableValid {
+			exe = filepath.Base(strings.TrimSuffix(p.Executable, " (deleted)"))
+		}
+		for _, id := range appIDs {
+			if strings.EqualFold(p.Name, id) || strings.EqualFold(exe, id) {
+				return true
+			}
+		}
+		return false
+	}
+
+	roots := make(map[int]string)
+	for pid, p := range byPID {
+		if !named(p) {
+			continue
+		}
+		scope := scopeOf(pid)
+		if scope == "" {
+			continue
+		}
+		root := p
+		// The step bound stops a parent cycle that PID reuse can leave in a snapshot.
+		for cur, steps := p, 0; steps < len(byPID); steps++ {
+			parent, ok := byPID[cur.ParentPID]
+			if !ok || scopeOf(parent.Identity.PID) != scope {
+				break
+			}
+			if named(parent) {
+				root = parent
+			}
+			cur = parent
+		}
+		roots[root.Identity.PID] = scope
+	}
+	rootPIDs := slices.Sorted(maps.Keys(roots))
+
+	owned := make(map[string]bool)
+	for _, pid := range rootPIDs {
+		scope := roots[pid]
+		leader, ok := appScopeUnitPID(scope)
+		wrapped := strings.HasPrefix(scope, "app-niri-") && uint64(byPID[pid].ParentPID) == leader
+		if ok && (uint64(pid) == leader || wrapped) {
+			owned[scope] = true
+		}
+	}
+	var trees [][]services.ProcessIdentity
+	for _, pid := range rootPIDs {
+		scope := roots[pid]
+		if owned[scope] {
+			continue
+		}
+		var tree []services.ProcessIdentity
+		seen := map[int]bool{pid: true}
+		for queue := []int{pid}; len(queue) > 0; queue = queue[1:] {
+			tree = append(tree, byPID[queue[0]].Identity)
+			for _, child := range children[queue[0]] {
+				if !seen[child] && scopeOf(child) == scope {
+					seen[child] = true
+					queue = append(queue, child)
+				}
+			}
+		}
+		trees = append(trees, tree)
+	}
+	return slices.Sorted(maps.Keys(owned)), trees
+}
+
+// killAppProcessTree sends SIGKILL root first, so the root cannot restart a
+// child already signalled. A process that exited meanwhile has already stopped.
+func (r *Registry) killAppProcessTree(tree []services.ProcessIdentity) error {
+	if r.forceQuitAppProcess == nil {
+		return errors.New("app process force-quit command is unavailable")
+	}
+	var errs []error
+	for _, identity := range tree {
+		err := r.forceQuitAppProcess(identity)
+		if err == nil || errors.Is(err, fs.ErrNotExist) || errors.Is(err, os.ErrProcessDone) ||
+			errors.Is(err, services.ErrProcessIdentityChanged) {
+			continue
+		}
+		errs = append(errs, fmt.Errorf("force quit process %d: %w", identity.PID, err))
+	}
+	return errors.Join(errs...)
+}
+
+func forceQuitAppProcessDefault(identity services.ProcessIdentity) error {
+	if testing.Testing() {
+		return errors.New("refusing to force-quit a user process from a test binary")
+	}
+	return signalProcessDefault(identity, syscall.SIGKILL)
 }
 
 func forceQuitNiriAppScopeDefault(unit string) error {

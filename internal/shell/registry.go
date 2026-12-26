@@ -304,6 +304,12 @@ type Registry struct {
 	forceQuitRunningAppScope func(string) error
 	// readProcessCgroup reads the cgroup for a current Niri window PID.
 	readProcessCgroup func(int) (string, error)
+	// readAppProcesses snapshots the process table when a window PID belongs
+	// to the X11 bridge rather than the app. Tests replace it.
+	readAppProcesses func() ([]services.Process, error)
+	// forceQuitAppProcess kills one validated process of an app's tree
+	// outside Registry.mu.
+	forceQuitAppProcess func(services.ProcessIdentity) error
 	// startInhibit creates the process-backed caffeine hold. Tests replace it.
 	startInhibit    func() (io.Closer, error)
 	inhibit         io.Closer
@@ -596,6 +602,8 @@ func NewRegistry(cfg config.Config) *Registry {
 		runArgvOutput:            runArgvOutputDefault,
 		forceQuitRunningAppScope: forceQuitNiriAppScopeDefault,
 		readProcessCgroup:        readProcessCgroupDefault,
+		readAppProcesses:         services.ReadProcesses,
+		forceQuitAppProcess:      forceQuitAppProcessDefault,
 		newSoundPlayer:           newSystemSoundPlayer,
 		startInhibit:             startInhibitDefault,
 		autoPauseApplied:         make(map[string]wallpaper.Reasons),
