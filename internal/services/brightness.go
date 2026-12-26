@@ -82,10 +82,12 @@ type ddcIdent struct {
 }
 
 const (
-	ddcRescanGap       = 30 * time.Second
-	ddcCooldown        = 5 * time.Minute
-	ddcFailLimit       = 3
-	ddcReadCacheWindow = 2 * time.Second
+	ddcRescanGap = 30 * time.Second
+	ddcCooldown  = 5 * time.Minute
+	ddcFailLimit = 3
+	// A read holds the monitor's bus for tens of milliseconds, and only the
+	// monitor's own buttons change the level behind the shell's back.
+	ddcReadCacheWindow = 30 * time.Second
 	ddcWriteDebounce   = 200 * time.Millisecond
 )
 

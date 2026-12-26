@@ -1528,6 +1528,9 @@ func (r *Registry) spawnPanelLocked(id PanelID, output uint32, trig Trigger, gen
 		wallpaperCharge: -1,
 		layoutRequested: -1,
 	}
+	// Every panel translates through its draft; the ones that edit settings
+	// replace it with a whole copy below.
+	h.draft.Session.Language = r.cfg.Session.Language
 	if id == PanelFiles {
 		h.filesOwner = r.files
 	}
@@ -2846,6 +2849,18 @@ func (h *PanelHost) measureText() ui.MeasureText {
 		// shaper owns script-aware widths whenever it is available.
 		return utf8.RuneCountInString(s) * 8, 16
 	}
+}
+
+// twoLineRowHeight fits a list row's name over its caption at the panel's own
+// text size. A nil host measures with the fallback cell.
+func (h *PanelHost) twoLineRowHeight(role theme.TextRole, pad int) int {
+	if h == nil {
+		h = &PanelHost{}
+	}
+	measure := h.measureText()
+	_, name := measure("Ag", ui.TextAttrs{Role: role})
+	_, caption := measure("Ag", ui.TextAttrs{Role: theme.RoleCaption})
+	return name + theme.MarginXXS + caption + 2*pad
 }
 
 // headlineRowHeight is the height of a panel header row titled in

@@ -545,6 +545,8 @@
  "wx.daily": "일별",
  "wx.feels_like": "체감",
  "wx.forecast_view": "예보 보기",
+ "wx.high": "최고",
+ "wx.low": "최저",
  "wx.hourly": "시간별",
  "wx.humidity": "습도",
  "wx.no_hourly_forecast": "시간별 예보가 없습니다",

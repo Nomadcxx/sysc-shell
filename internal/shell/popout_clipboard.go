@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	clipboardRowHeight     = 64
+	clipboardRowMin        = 64
 	clipboardThumbnailSize = 48
 	clipboardDetailHeight  = 124
 	// Keep the text/long-text split aligned with DMS's 200-byte threshold.
@@ -95,8 +95,9 @@ func clipboardTree(r *Registry, h *PanelHost) *ui.Node {
 		for i, entry := range filtered {
 			rows[i] = clipboardRow(r, h, entry, entry.ID == selected.ID && selectedOK, m, panelW, tr)
 		}
+		rowH := max(clipboardRowMin, h.twoLineRowHeight(theme.RoleLabel, m.CardPadding))
 		list := &ui.Node{
-			Kind: ui.KindVirtualList, ItemCount: len(rows), ItemHeight: clipboardRowHeight,
+			Kind: ui.KindVirtualList, ItemCount: len(rows), ItemHeight: rowH,
 			HideScrollbar: true, Item: func(i int) *ui.Node {
 				if i < 0 || i >= len(rows) {
 					return nil
@@ -118,7 +119,7 @@ func clipboardTree(r *Registry, h *PanelHost) *ui.Node {
 			used += clipboardDetailHeight
 		}
 		used += m.CardGap
-		list.Height = max(panelH-used, clipboardRowHeight)
+		list.Height = max(panelH-used, rowH)
 		children = append(children, list)
 	}
 
@@ -343,12 +344,12 @@ func clipboardRow(r *Registry, h *PanelHost, entry clipboardprotocol.Entry, sele
 			labels = append(labels, &ui.Node{Kind: ui.KindText, Text: cardT(tr, "clip.image_preview", "Image preview"), TextRole: theme.RoleLabel})
 		}
 	}
-	labels = append(labels,
-		&ui.Node{Kind: ui.KindText, Text: entry.MIME + " · " + clipboardSize(entry.Size), TextRole: theme.RoleCaption},
-		&ui.Node{Kind: ui.KindText, Text: clipboardTime(entry, tr), TextRole: theme.RoleCaption},
-	)
+	details := &ui.Node{Kind: ui.KindRow, Gap: theme.MarginM, Children: []*ui.Node{
+		{Kind: ui.KindText, Text: entry.MIME + " · " + clipboardSize(entry.Size) + " · " + clipboardTime(entry, tr), TextRole: theme.RoleCaption},
+	}}
+	labels = append(labels, details)
 	if entry.Pinned {
-		labels = append(labels, &ui.Node{Kind: ui.KindText, Text: cardT(tr, "clip.pinned", "Pinned"), TextRole: theme.RoleCaption, Tone: ui.ToneAccent})
+		details.Children = append(details.Children, &ui.Node{Kind: ui.KindText, Text: cardT(tr, "clip.pinned", "Pinned"), TextRole: theme.RoleCaption, Tone: ui.ToneAccent})
 	}
 	action := "clipboard:restore:" + entry.ID
 	role := "button"
@@ -366,7 +367,7 @@ func clipboardRow(r *Registry, h *PanelHost, entry clipboardprotocol.Entry, sele
 	labelW := max(panelW-2*m.PanelPadding-2*m.CardPadding-clipboardThumbnailSize-m.CardGap, 120)
 	body := &ui.Node{Kind: ui.KindRow, Gap: m.CardGap, Children: []*ui.Node{
 		previewNode,
-		{Kind: ui.KindColumn, Width: labelW, Gap: theme.MarginXXS, Children: labels},
+		{Kind: ui.KindColumn, Width: labelW, Children: []*ui.Node{{Kind: ui.KindColumn, CenterY: true, Gap: theme.MarginXXS, Children: labels}}},
 	}}
 	fill := ui.FillNone
 	if selected {
@@ -378,7 +379,7 @@ func clipboardRow(r *Registry, h *PanelHost, entry clipboardprotocol.Entry, sele
 	}
 	return &ui.Node{
 		Kind: ui.KindButton, Key: "clipboard-row:" + entry.ID, Action: action,
-		Name: name, Role: role, Focusable: true, Height: clipboardRowHeight,
+		Name: name, Role: role, Focusable: true, Height: max(clipboardRowMin, h.twoLineRowHeight(theme.RoleLabel, m.CardPadding)),
 		Padding: m.CardPadding, Fill: fill, Shape: ui.ShapeMedium, State: state, Children: []*ui.Node{body},
 	}
 }
@@ -612,7 +613,7 @@ func (h *PanelHost) clipboardKeyPress(r *Registry, key uint32) bool {
 		if list == nil {
 			return false
 		}
-		delta := max(h.logicalH, clipboardRowHeight)
+		delta := max(h.logicalH, clipboardRowMin)
 		if key == keyPageUp {
 			delta = -delta
 		}
