@@ -739,8 +739,48 @@ func (t Theme) Style() render.Style {
 		Scrim:     p.Scrim,
 		Motion:    t.Motion,
 	}
+	s.Subtle = readableText(p, t.Muted)
+	s.AccentText = readableText(p, p.Primary)
+	s.ErrorText = readableText(p, p.Error)
+	s.Selected, s.OnSelected = selectedPair(p)
 	s.Roles = paletteRoles(p)
 	return s
+}
+
+// readableText is fg moved the shortest distance that reads at 4.5:1 on every
+// ground a panel puts text on. The surface and the highest container bracket
+// the ramp, so passing on those two passes on the cards between them.
+func readableText(p Palette, fg Color) Color {
+	out := theme.Color(fg)
+	for _, ground := range []Color{p.SurfaceContainerHighest, p.SurfaceContainerHigh, p.Surface} {
+		out = theme.EnsureContrast(out, theme.Color(ground), theme.TextContrast)
+	}
+	return Color(out)
+}
+
+// selectedContrast is the least a selected control's fill may differ from a
+// resting one's: WCAG's 3:1 for the state of a control.
+const selectedContrast = 3
+
+// selectedPair is the selected fill and its label. It starts at the secondary
+// container and moves toward the accent only as far as the ratio needs, so a
+// palette that already separates the two is unchanged and one that does not
+// still reads as a tint rather than a solid accent chip.
+func selectedPair(p Palette) (fill, ink Color) {
+	rest := theme.Color(p.SurfaceContainerHighest)
+	from, to := theme.Color(p.SecondaryContainer), theme.Color(p.Primary)
+	got := from
+	const steps = 20
+	for i := 1; i <= steps && theme.ContrastRatio(got, rest) < selectedContrast; i++ {
+		mix := func(a, b uint8) uint8 { return uint8((int(a)*(steps-i) + int(b)*i) / steps) }
+		got = theme.Color{R: mix(from.R, to.R), G: mix(from.G, to.G), B: mix(from.B, to.B), A: from.A}
+	}
+	got = theme.EnsureContrast(got, rest, selectedContrast)
+	label := theme.Color(p.OnSecondaryContainer)
+	if on := theme.Color(p.OnPrimary); theme.ContrastRatio(on, got) > theme.ContrastRatio(label, got) {
+		label = on
+	}
+	return Color(got), Color(theme.EnsureContrast(label, got, theme.TextContrast))
 }
 
 // paletteRoles lays the palette out by paint role for nodes that name a role.

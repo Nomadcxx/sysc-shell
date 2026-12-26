@@ -227,7 +227,7 @@ func barGroupChip(h *PanelHost, ref config.ItemRef, it config.Item, selected str
 		Height: barChipHeight(h), Padding: m.ButtonPadding, Gap: theme.MarginS,
 		Children: []*ui.Node{
 			{Kind: ui.KindIcon, Icon: "drag_indicator", IconSize: m.IconSmall, Tone: ui.ToneSubtle},
-			{Kind: ui.KindText, Text: "Group", TextRole: theme.RoleCaption, Tone: ui.ToneSubtle},
+			{Kind: ui.KindText, Text: h.say("Group"), TextRole: theme.RoleCaption, Tone: ui.ToneSubtle},
 		},
 	}
 	if barRefAction(ref) == selected {
@@ -240,7 +240,7 @@ func barGroupChip(h *PanelHost, ref config.ItemRef, it config.Item, selected str
 			{
 				Kind: ui.KindButton, Action: "bar-ungroup:" + addr,
 				Name: "Ungroup these widgets", Role: "button", Focusable: true,
-				Tooltip: "Ungroup these widgets",
+				Tooltip: h.say("Ungroup these widgets"),
 				Width:   m.StandardControl, Height: m.StandardControl,
 				Children: []*ui.Node{{Kind: ui.KindIcon, Icon: "link_off", IconSize: m.IconSmall}},
 			},
@@ -283,7 +283,7 @@ func barLane(h *PanelHost, bar config.Bar, name string, width int) *ui.Node {
 	}
 	if len(lane) == 0 {
 		zone.Children = append(zone.Children, &ui.Node{
-			Kind: ui.KindText, Text: "Nothing here yet.",
+			Kind: ui.KindText, Text: h.say("Nothing here yet."),
 			TextRole: theme.RoleCaption, Tone: ui.ToneSubtle,
 		})
 	}
@@ -297,7 +297,7 @@ func barLane(h *PanelHost, bar config.Bar, name string, width int) *ui.Node {
 		Gap: theme.MarginS,
 		Children: []*ui.Node{{Kind: ui.KindRow, Gap: theme.MarginS, Children: []*ui.Node{
 			{Kind: ui.KindIcon, Icon: "add", IconSize: m.IconSmall},
-			{Kind: ui.KindText, Text: "Add widget", TextRole: theme.RoleCaption},
+			{Kind: ui.KindText, Text: h.say("Add widget"), TextRole: theme.RoleCaption},
 		}}},
 	}
 	// The empty text node is an insertion-line placeholder. Its overlay shares
@@ -321,19 +321,19 @@ func barLaneHeader(h *PanelHost, name string, width int) *ui.Node {
 	m := h.metrics()
 	label := barLaneLabels[name]
 	header := &ui.Node{Kind: ui.KindRow, Gap: theme.MarginS, Width: width, PinEnd: true, Children: []*ui.Node{
-		settingsCardHeading(label, false),
+		settingsCardHeading(h.say(label), false),
 	}}
 	if h.barOutput == "" {
 		return header
 	}
-	trailing := &ui.Node{Kind: ui.KindText, Text: "Inherited",
+	trailing := &ui.Node{Kind: ui.KindText, Text: h.say("Inherited"),
 		TextRole: theme.RoleCaption, Tone: ui.ToneSubtle}
 	if h.barLaneOverridden(name) {
 		trailing = &ui.Node{
 			Kind: ui.KindButton, Action: "bar-reset-lane:" + name,
 			Name: "Reset the " + label + " lane to shared", Role: "button", Focusable: true,
 			Height: m.StandardControl, Padding: m.ButtonPadding, Shape: ui.ShapeMedium,
-			Children: []*ui.Node{{Kind: ui.KindText, Text: "Overridden -- reset to shared"}},
+			Children: []*ui.Node{{Kind: ui.KindText, Text: h.say("Overridden -- reset to shared")}},
 		}
 	}
 	header.Children = append(header.Children, trailing)
@@ -393,7 +393,7 @@ func (h *PanelHost) barLaneStripFor(r *Registry) *ui.Node {
 	// are draggable or what the three lanes correspond to, and a pane whose
 	// central gesture is undiscoverable is a pane most people will not use.
 	strip := &ui.Node{Kind: ui.KindColumn, Gap: theme.MarginM, Width: width, Children: []*ui.Node{
-		settingsCardHeading("Layout", false),
+		settingsCardHeading(h.say("Layout"), false),
 		{
 			Kind: ui.KindText, TextRole: theme.RoleCaption, Tone: ui.ToneSubtle,
 			Text: "Drag a widget to reorder it or to move it between lanes. " +
@@ -823,7 +823,7 @@ func barAddList(r *Registry, h *PanelHost, laneName string, width int) *ui.Node 
 	}
 	if len(pluginRows) > 0 {
 		col.Children = append(col.Children, &ui.Node{
-			Kind: ui.KindText, Text: "Plugins",
+			Kind: ui.KindText, Text: h.say("Plugins"),
 			TextRole: theme.RoleCaption, Tone: ui.ToneSubtle,
 		})
 		col.Children = append(col.Children, pluginRows...)
@@ -850,7 +850,7 @@ func barAddList(r *Registry, h *PanelHost, laneName string, width int) *ui.Node 
 	}
 	if len(catalogRows) > 0 {
 		col.Children = append(col.Children, &ui.Node{
-			Kind: ui.KindText, Text: "Available to install",
+			Kind: ui.KindText, Text: h.say("Available to install"),
 			TextRole: theme.RoleCaption, Tone: ui.ToneSubtle,
 		})
 		col.Children = append(col.Children, catalogRows...)
@@ -858,7 +858,7 @@ func barAddList(r *Registry, h *PanelHost, laneName string, width int) *ui.Node 
 	}
 	if shown == 0 {
 		col.Children = append(col.Children, &ui.Node{
-			Kind: ui.KindText, Text: "No widgets match.",
+			Kind: ui.KindText, Text: h.say("No widgets match."),
 			TextRole: theme.RoleCaption, Tone: ui.ToneSubtle,
 		})
 		// The store searches every source, category and description, so it
@@ -892,7 +892,7 @@ func barInspector(h *PanelHost, width int) *ui.Node {
 	if it == nil {
 		// The chip was removed underneath the selection. Saying so is better
 		// than drawing an empty panel that looks broken.
-		return &ui.Node{Kind: ui.KindText, Text: "That widget is no longer on the bar.",
+		return &ui.Node{Kind: ui.KindText, Text: h.say("That widget is no longer on the bar."),
 			TextRole: theme.RoleCaption, Tone: ui.ToneSubtle}
 	}
 
@@ -907,7 +907,7 @@ func barInspector(h *PanelHost, width int) *ui.Node {
 	entries := settings.WidgetEntriesFor(h.draft, ref, *it)
 	if len(entries) == 0 {
 		col.Children = append(col.Children, &ui.Node{
-			Kind: ui.KindText, Text: "This widget has no options.",
+			Kind: ui.KindText, Text: h.say("This widget has no options."),
 			TextRole: theme.RoleCaption, Tone: ui.ToneSubtle,
 		})
 		return col
@@ -929,7 +929,7 @@ func barInspectorControls(h *PanelHost, ref config.ItemRef, it config.Item) []*u
 			Kind: ui.KindButton, Action: "bar-group:" + barRefAction(ref),
 			Name: "Group with the next widget", Role: "button", Focusable: true,
 			Height: m.StandardControl, Padding: m.ButtonPadding, Shape: ui.ShapeMedium,
-			Children: []*ui.Node{{Kind: ui.KindText, Text: "Group"}},
+			Children: []*ui.Node{{Kind: ui.KindText, Text: h.say("Group")}},
 		})
 	}
 	out = append(out, &ui.Node{
@@ -946,7 +946,7 @@ func barInspectorControls(h *PanelHost, ref config.ItemRef, it config.Item) []*u
 func barOutputSelector(h *PanelHost, r *Registry, width int) *ui.Node {
 	m := h.metrics()
 	row := &ui.Node{Kind: ui.KindRow, Gap: theme.MarginS, Width: width, Children: []*ui.Node{
-		{Kind: ui.KindText, Text: "Editing", TextRole: theme.RoleCaption, Tone: ui.ToneSubtle},
+		{Kind: ui.KindText, Text: h.say("Editing"), TextRole: theme.RoleCaption, Tone: ui.ToneSubtle},
 	}}
 	option := func(value, label, tip string) *ui.Node {
 		n := &ui.Node{

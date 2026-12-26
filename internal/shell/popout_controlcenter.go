@@ -95,7 +95,7 @@ var ccSections = []ccSection{
 	{ID: "audio", Label: "Audio", Icon: "volume_up", Enabled: true},
 	{ID: "privacy", Label: "Privacy", Icon: "security", Enabled: true},
 	{ID: "monitor", Label: "Monitor", Icon: "desktop_windows", Enabled: true},
-	{ID: "power", Label: "Power", Icon: "power_settings_new", Enabled: true},
+	{ID: "power", Label: "Power", Icon: "bolt", Enabled: true},
 	{ID: "network", Label: "Network", Icon: "wifi", Enabled: true},
 	{ID: "bluetooth", Label: "Bluetooth", Icon: "bluetooth", Enabled: true},
 	{ID: "weather", Label: "Weather", Icon: "cloud", Enabled: true},
@@ -286,8 +286,9 @@ func ccHeader(h *PanelHost) *ui.Node {
 	return &ui.Node{Kind: ui.KindRow, Height: ccHeaderSize, PinEnd: true, Children: []*ui.Node{
 		{Kind: ui.KindText, Text: label, TextRole: theme.RoleHeadline, Name: label, Role: "heading"},
 		{Kind: ui.KindRow, Gap: theme.MarginM, Children: []*ui.Node{
-			button("settings", "cc:settings", "Settings"),
-			button("power_settings_new", "cc:power", "Power"),
+			// Settings has its own place on the rail. Power stays: this opens
+			// the power menu, where the rail's page is battery and profiles.
+			button("power_settings_new", "cc:power", cardT(h.tr, "power.menu", "Power menu")),
 			button("close", "cc:close", "Close"),
 		}},
 	}}

@@ -1635,6 +1635,9 @@ func rowFill(style Style, n *ui.Node) (fill, fg Color, layered bool) {
 func chromeFill(style Style, n *ui.Node, base Color) (fill, fg Color) {
 	// Selection outranks the declared fill and keeps its tonal foreground pair.
 	if n.State.Has(ui.StateSelected) {
+		if style.Selected.A > 0 {
+			return style.Selected, style.OnSelected
+		}
 		return resolvePaintRole(style, ui.PaintSecondaryContainer), resolvePaintRole(style, ui.PaintOnSecondaryContainer)
 	}
 	if n.Fill == ui.FillRole {
@@ -1925,6 +1928,10 @@ func paintChrome(c *Canvas, n *ui.Node, text *TextRenderer, style Style, size in
 
 	inner := style
 	inner.Foreground = fg
+	if n.State.Has(ui.StateSelected) && style.Selected.A > 0 {
+		// Toned text is matched to the resting grounds, not to this fill.
+		inner.Subtle, inner.AccentText, inner.ErrorText = fg, fg, fg
+	}
 	if len(n.Children) > 0 {
 		for i, child := range n.Children {
 			if child == nil {
@@ -2353,8 +2360,14 @@ func textColor(style Style, tone ui.Tone) Color {
 	case ui.ToneActivity:
 		return style.Tertiary
 	case ui.ToneError:
+		if style.ErrorText.A > 0 {
+			return style.ErrorText
+		}
 		return style.Error
 	case ui.ToneAccent:
+		if style.AccentText.A > 0 && !style.Toggled {
+			return style.AccentText
+		}
 		return style.accent()
 	case ui.ToneSubtle:
 		return style.Subtle

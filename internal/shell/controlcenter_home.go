@@ -133,7 +133,7 @@ func ccHomeMediaCard(r *Registry, h *PanelHost, media services.MediaState, width
 			{Kind: ui.KindIcon, Icon: "music_note", IconSize: m.IconLarge},
 			{Kind: ui.KindColumn, Gap: theme.MarginXXS, Children: []*ui.Node{
 				{Kind: ui.KindText, Text: cardT(tr, "cc.nothing_playing", "Nothing playing"), TextRole: theme.RoleLabel},
-				{Kind: ui.KindText, Text: "Start a player to control it here", TextRole: theme.RoleCaption},
+				{Kind: ui.KindText, Text: h.say("Start a player to control it here"), TextRole: theme.RoleCaption},
 			}},
 		}}}
 		return card
@@ -358,11 +358,14 @@ func ccHomePill(width int, icon, label, action string, selected bool) *ui.Node {
 
 func ccHomeWeather(r *Registry, m theme.Metrics, now time.Time, reading services.Reading, tr translateFunc) *ui.Node {
 	summary, tone := ccWeatherSummary(reading, tr)
-	card := monitorCard(m, []*ui.Node{
-		monitorCardTitle(ccClock(now), 0),
-		{Kind: ui.KindText, Text: ccDate(now, tr), TextRole: theme.RoleCaption},
-		{Kind: ui.KindText, Text: summary, Tone: tone},
-	})
+	// In a row, so the plate is as wide as its text and not the card.
+	card := monitorCard(m, []*ui.Node{{Kind: ui.KindRow, Children: []*ui.Node{
+		weatherPlate(&ui.Node{Kind: ui.KindColumn, Gap: theme.MarginXXS, Children: []*ui.Node{
+			monitorCardTitle(ccClock(now), 0),
+			{Kind: ui.KindText, Text: ccDate(now, tr), TextRole: theme.RoleCaption},
+			{Kind: ui.KindText, Text: summary, Tone: tone},
+		}}),
+	}}})
 	card.Height = ccHomeWeatherH
 	// The clock and date own the leading edge, so the scene sits against the
 	// trailing one and the scrim fades from the text side.
@@ -395,7 +398,14 @@ func ccHomeTiles(m theme.Metrics, h *PanelHost, snap services.Snapshot, audio se
 	if h != nil && h.profileActive != "" {
 		profile = cardT(tr, "session.profile."+h.profileActive, powerProfileLabel(h.profileActive))
 	}
-	mute := ccQuickTile(m, tileW, "volume_off", cardT(tr, "cc.mute", "Mute"), ccPercent(audio.Level, audioOK), "cc:mute", audio.Muted)
+	// The tile says what the sound is doing now; its name says what pressing
+	// it does.
+	soundIcon, soundLabel, soundAction := "volume_up", cardT(tr, "cc.sound", "Sound"), cardT(tr, "cc.mute", "Mute")
+	if audio.Muted {
+		soundIcon, soundLabel, soundAction = "volume_off", cardT(tr, "cc.muted", "Muted"), cardT(tr, "cc.unmute", "Unmute")
+	}
+	mute := ccQuickTile(m, tileW, soundIcon, soundLabel, ccPercent(audio.Level, audioOK), "cc:mute", audio.Muted)
+	mute.Name, mute.Tooltip = soundAction, soundAction
 	if !audioOK {
 		ccDisable(mute)
 	}

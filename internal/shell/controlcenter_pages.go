@@ -516,10 +516,10 @@ func ccPrivacy(r *Registry, h *PanelHost) *ui.Node {
 		}
 	}
 	rows := []*ui.Node{
-		monitorCardTitle("Capture activity", 0),
-		privacyStatusSection("Microphone", state.microphone, privacySignalDetail(state, privacyMicrophone)),
-		privacyStatusSection("Camera", state.camera, privacySignalDetail(state, privacyCamera)),
-		privacyStatusSection("Screen sharing", state.screenShare, privacySignalDetail(state, privacyScreenShare)),
+		monitorCardTitle(h.say("Capture activity"), 0),
+		h.sayTree(privacyStatusSection("Microphone", state.microphone, privacySignalDetail(state, privacyMicrophone, h.tr))),
+		h.sayTree(privacyStatusSection("Camera", state.camera, privacySignalDetail(state, privacyCamera, h.tr))),
+		h.sayTree(privacyStatusSection("Screen sharing", state.screenShare, privacySignalDetail(state, privacyScreenShare, h.tr))),
 	}
 	m := h.metrics()
 	errLabel := ""
@@ -529,7 +529,7 @@ func ccPrivacy(r *Registry, h *PanelHost) *ui.Node {
 	snapshot, snapshotErr := ccPrivacySnapshotFor(r)
 	return &ui.Node{Kind: ui.KindColumn, Gap: theme.MarginM, Children: []*ui.Node{
 		monitorCard(m, rows),
-		ccPrivacyAuditCard(m, snapshot, now, errLabel, snapshotErr != nil),
+		h.sayTree(ccPrivacyAuditCard(m, snapshot, now, errLabel, snapshotErr != nil)),
 	}}
 }
 
@@ -888,13 +888,23 @@ func privacyStatusSection(label string, activity privacyActivity, detail string)
 			Kind: ui.KindText, Text: detail, Name: label + " details", TextRole: theme.RoleCaption, Tone: ui.ToneSubtle,
 		})
 	}
+	if activity == privacyUnknown {
+		reason := "The sound and video service (PipeWire) is not reporting it."
+		if label == "Screen sharing" {
+			reason = "The compositor is not reporting it."
+		}
+		children = append(children, &ui.Node{
+			Kind: ui.KindText, Text: reason, Name: label + " details", TextRole: theme.RoleCaption, Tone: ui.ToneSubtle,
+		})
+	}
 	return &ui.Node{Kind: ui.KindColumn, Gap: theme.MarginXS, Children: children}
 }
 
 func privacyStatusRow(label string, activity privacyActivity) *ui.Node {
 	status := &ui.Node{Kind: ui.KindText, Text: privacyStatus(activity), Name: privacyStatus(activity)}
 	if activity == privacyUnknown {
-		status.Tone = ui.ToneError
+		// Not knowing is not a danger, which is what red would say.
+		status.Tone = ui.ToneWarning
 	}
 	return &ui.Node{Kind: ui.KindRow, Gap: theme.MarginS, Children: []*ui.Node{
 		{Kind: ui.KindText, Text: label, Name: label},
@@ -945,7 +955,7 @@ func ccPowerProfiles(m theme.Metrics, h *PanelHost) *ui.Node {
 	tr := ccT(h, nil)
 	rows := []*ui.Node{monitorCardTitle(cardT(tr, "session.power_profile", "Power profile"), 0)}
 	if h == nil || !h.profilesOK || len(h.profiles) == 0 {
-		rows = append(rows, &ui.Node{Kind: ui.KindText, Text: cardT(tr, "cc.profiles_unavailable", "powerprofilesctl unavailable"), TextRole: theme.RoleCaption})
+		rows = append(rows, &ui.Node{Kind: ui.KindText, Text: cardT(tr, "cc.profiles_unavailable", "Install power-profiles-daemon to choose a profile"), TextRole: theme.RoleCaption})
 	} else {
 		segments := &ui.Node{Kind: ui.KindSegmented, Key: "cc-power-profiles", Gap: sessionSegmentGap}
 		for _, name := range h.profiles {
@@ -1083,7 +1093,7 @@ func ccCalendar(r *Registry, h *PanelHost) *ui.Node {
 			day := &ui.Node{Kind: ui.KindText, Text: fmt.Sprintf("%d", cell.Day), CenterX: true, Tabular: true}
 			switch {
 			case cell.Today:
-				day.Tone = ui.ToneAccent
+				day = calendarToday(day, cellW)
 			case !cell.InMonth:
 				day.Tone = ui.ToneSubtle
 			}
@@ -1207,10 +1217,10 @@ func ccSettings(h *PanelHost) *ui.Node {
 	for _, name := range settingsSections {
 		rows = append(rows, &ui.Node{
 			Kind: ui.KindRow, Gap: theme.MarginM, Height: h.metrics().StandardControl,
-			Action: "settings-section:" + name, Name: cardT(tr, "section."+name, name), Role: "button", Focusable: true,
+			Action: "settings-section:" + name, Name: cardT(tr, "section."+name, phrase(tr, name)), Role: "button", Focusable: true,
 			Children: []*ui.Node{
 				{Kind: ui.KindIcon, Icon: settingsSectionIcons[name]},
-				{Kind: ui.KindText, Text: cardT(tr, "section."+name, name)},
+				{Kind: ui.KindText, Text: cardT(tr, "section."+name, phrase(tr, name))},
 			},
 		})
 	}

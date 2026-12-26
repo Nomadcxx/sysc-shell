@@ -399,9 +399,8 @@ func TestControlCentreHeaderAndBodyComposition(t *testing.T) {
 		t.Fatalf("header = %+v, want a 40px Audio header", header)
 	}
 	want := map[string]string{
-		"Settings": "cc:settings",
-		"Power":    "cc:power",
-		"Close":    "cc:close",
+		"Power menu": "cc:power",
+		"Close":      "cc:close",
 	}
 	var walk func(*ui.Node)
 	walk = func(n *ui.Node) {
@@ -1394,7 +1393,6 @@ func TestControlCentreHeaderRoutesPanelsAndClose(t *testing.T) {
 		want   PanelID
 		closed bool
 	}{
-		{name: "settings", action: "cc:settings", want: PanelSettings},
 		{name: "power", action: "cc:power", want: PanelPower},
 		{name: "close", action: "cc:close", closed: true},
 	} {
@@ -2617,6 +2615,10 @@ func TestCalendarPageGridColumnsAlign(t *testing.T) {
 							ri, ci, cell.Bounds.X, cell.Bounds.W, header[ci].Bounds.X, cellW)
 					}
 					label := cell.Children[0].Children[0]
+					// Today's number sits in a filled pill.
+					if label.Kind == ui.KindCapsule {
+						label = findNode(label, func(n *ui.Node) bool { return n.Kind == ui.KindText })
+					}
 					if label.Kind != ui.KindText {
 						t.Fatalf("row %d cell %d leads with %s, want its label", ri, ci, label.Kind)
 					}

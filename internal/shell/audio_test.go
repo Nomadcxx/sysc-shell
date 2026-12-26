@@ -72,8 +72,18 @@ func TestAudioPanelOpenUsesTheOutputResponsiveSize(t *testing.T) {
 	if h == nil {
 		t.Fatal("audio panel has no host")
 	}
-	if got, want := h.place.Panel, audioPanelSize(trig.OutW, trig.OutH); got != want {
-		t.Fatalf("opened panel size = %+v, want %+v", got, want)
+	limit := audioPanelSize(trig.OutW, trig.OutH)
+	if got := h.place.Panel; got.W != limit.W || got.H >= limit.H {
+		t.Fatalf("opened panel size = %+v, want the responsive width %d and only the height an empty mixer needs", got, limit.W)
+	}
+	// Both tabs fit without scrolling at the height it opened with.
+	for _, tab := range []string{"volumes", "devices"} {
+		h.audioTab = tab
+		scroll := audioTree(reg, h).Children[1]
+		need, err := ui.ContentHeight(scroll.Children[0], limit.W-2*h.theme.Metrics.PanelPadding, h.measureText())
+		if err != nil || need > scroll.Height {
+			t.Errorf("%s needs %d px, the viewport is %d (%v)", tab, need, scroll.Height, err)
+		}
 	}
 }
 

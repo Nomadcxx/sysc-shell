@@ -183,30 +183,30 @@ func (r *Registry) UpdateNightLight() {
 	}
 }
 
-func nightLightStatusText(state services.NightLightState) string {
+func nightLightStatusText(state services.NightLightState, say func(string) string) string {
 	if !state.Available {
 		if state.Reason != "" {
-			return state.Reason
+			return say(state.Reason)
 		}
-		return "Waiting for gamma control."
+		return say("Waiting for gamma control.")
 	}
 	if state.Kelvin == 0 && state.Reason != "" {
-		return state.Reason
+		return say(state.Reason)
 	}
 	parts := []string{}
 	if state.Kelvin == 0 {
-		parts = append(parts, "Off")
+		parts = append(parts, say("Off"))
 	} else {
-		parts = append(parts, "Current: "+strconv.Itoa(state.Kelvin)+" K")
+		parts = append(parts, fmt.Sprintf(say("Current: %d K"), state.Kelvin))
 	}
 	if !state.NextChange.IsZero() {
-		parts = append(parts, "next change "+state.NextChange.Format("15:04"))
+		parts = append(parts, fmt.Sprintf(say("next change %s"), state.NextChange.Format("15:04")))
 	}
 	if state.Source != "" {
-		parts = append(parts, "Location: "+state.Source)
+		parts = append(parts, fmt.Sprintf(say("Location: %s"), state.Source))
 	}
 	if state.Reason != "" {
-		parts = append(parts, state.Reason)
+		parts = append(parts, say(state.Reason))
 	}
 	return strings.Join(parts, " · ")
 }

@@ -267,7 +267,8 @@ func (r *Registry) centerTreeFor(h *PanelHost) *ui.Node {
 
 	sort.Slice(history, func(i, j int) bool { return history[i].Timestamp.After(history[j].Timestamp) })
 
-	var live, closed []*ui.Node
+	var live []*ui.Node
+	closed := map[string][]*ui.Node{}
 	active = slices.DeleteFunc(active, func(n protocol.Notification) bool {
 		return !historyFilter(filter, n.Timestamp, now)
 	})
@@ -281,7 +282,8 @@ func (r *Registry) centerTreeFor(h *PanelHost) *ui.Node {
 			continue
 		}
 		raster := r.notificationLeadImageLocked(e.AppIcon, e.DesktopEntry, e.Image)
-		closed = append(closed, historyCardWithMetrics(e, now, raster, r.linksAllowed(), tr, metrics))
+		day := historyDay(e.Timestamp, now)
+		closed[day] = append(closed[day], historyCardWithMetrics(e, now, raster, r.linksAllowed(), tr, metrics))
 	}
 
 	body := []*ui.Node{}
@@ -289,9 +291,13 @@ func (r *Registry) centerTreeFor(h *PanelHost) *ui.Node {
 		body = append(body, centreSectionLabel(tr("notify.section.live", "LIVE")))
 		body = append(body, live...)
 	}
-	if len(closed) > 0 {
-		body = append(body, centreSectionLabel(tr("notify.section.earlier", "EARLIER")))
-		body = append(body, closed...)
+	// Closed notifications sit under the day they came, in the words the
+	// filter above uses, so the heading and the filter cannot disagree.
+	for _, c := range historyChips {
+		if cards := closed[c.id]; len(cards) > 0 {
+			body = append(body, centreSectionLabel(strings.ToUpper(tr("notify.filter."+c.id, c.label))))
+			body = append(body, cards...)
+		}
 	}
 	if len(body) == 0 {
 		body = append(body, &ui.Node{Kind: ui.KindColumn, Gap: cardGap, Padding: theme.MarginL, Children: []*ui.Node{
@@ -482,7 +488,7 @@ func centreFilterRow(active []protocol.Notification, history []protocol.HistoryE
 		label := cardT(tr, "notify.filter."+c.id, c.label)
 		seg := &ui.Node{
 			Kind: ui.KindButton, Action: "notify:center:filter:" + c.id,
-			Name: label, Role: "tab", Focusable: true, Padding: theme.MarginXXS,
+			Name: label, Role: "tab", Focusable: true, Padding: theme.MarginXS,
 			Children: []*ui.Node{{Kind: ui.KindText, TextRole: theme.RoleCaption,
 				Text: fmt.Sprintf("%s %d", label, bucketCount(c.id, active, history, now))}},
 		}

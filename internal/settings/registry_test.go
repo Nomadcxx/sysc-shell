@@ -771,7 +771,7 @@ func TestEveryEntryCarriesADescriptionAndAGroup(t *testing.T) {
 // answered them.
 func TestSearchMatchesDescriptionsAsWellAsLabels(t *testing.T) {
 	t.Parallel()
-	hits := Default().Search("geocodes")
+	hits := Default().Search("replaces any coordinates")
 	if len(hits) == 0 {
 		t.Fatal("a term appearing only in a description found nothing")
 	}
