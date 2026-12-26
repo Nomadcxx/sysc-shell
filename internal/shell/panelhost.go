@@ -1354,6 +1354,9 @@ func (r *Registry) repositionPanelsLocked(output uint32) {
 			size = settingsPanelSize(trigger.OutW, trigger.OutH)
 		case PanelAudio:
 			size = audioPanelSize(trigger.OutW, trigger.OutH)
+			if h.ensureText() == nil {
+				size.H = audioPanelFit(r, h, size.H)
+			}
 		case PanelOnboarding:
 			size = onboardingPanelSize(trigger.OutW, trigger.OutH)
 		}
@@ -4765,6 +4768,9 @@ func (r *Registry) rebuildPanel(h *PanelHost) {
 	// A gesture belongs to a node of the outgoing tree. It ends here and is
 	// taken up again below by the same control, if the new tree has it.
 	gesture := h.takeGesture()
+	if h.id == PanelAudio {
+		r.syncAudioSize(h)
+	}
 	h.root = r.panelTree(h)
 	h.restoreScrolls(gesture)
 	if h.id == PanelFiles {
@@ -5065,7 +5071,25 @@ func (r *Registry) syncSessionSize(h *PanelHost) {
 	if h.ensureText() != nil {
 		return
 	}
-	height := r.sessionSurfaceHeight(h)
+	r.resizePanelLocked(h, r.sessionSurfaceHeight(h))
+}
+
+// syncAudioSize grows an open mixer to hold what arrived after it opened: the
+// device list, a stream, or a warning. It never shrinks, so rows do not jump
+// about as streams come and go. It runs before the tree is built, which takes
+// its viewport from the panel height.
+func (r *Registry) syncAudioSize(h *PanelHost) {
+	if h.ensureText() != nil || h.place.Output.W <= 0 {
+		return
+	}
+	limit := audioPanelSize(h.place.Output.W, h.place.Output.H).H
+	if need := audioPanelFit(r, h, limit); need > h.place.Panel.H {
+		r.resizePanelLocked(h, need)
+	}
+}
+
+// resizePanelLocked gives an open panel a new height and tells the compositor.
+func (r *Registry) resizePanelLocked(h *PanelHost, height int) {
 	if height == h.place.Panel.H {
 		return
 	}

@@ -76,7 +76,14 @@ func TestAudioPanelOpenUsesTheOutputResponsiveSize(t *testing.T) {
 	if got := h.place.Panel; got.W != limit.W || got.H >= limit.H {
 		t.Fatalf("opened panel size = %+v, want the responsive width %d and only the height an empty mixer needs", got, limit.W)
 	}
-	// Both tabs fit without scrolling at the height it opened with.
+	// The live mixer reports on its own time; without it the page is still.
+	reg.mu.Lock()
+	defer reg.mu.Unlock()
+	mixer := reg.audio
+	reg.audio = nil
+	defer func() { reg.audio = mixer }()
+	reg.rebuildPanel(h)
+	// Both tabs fit without scrolling.
 	for _, tab := range []string{"volumes", "devices"} {
 		h.audioTab = tab
 		scroll := audioTree(reg, h).Children[1]
@@ -84,6 +91,25 @@ func TestAudioPanelOpenUsesTheOutputResponsiveSize(t *testing.T) {
 		if err != nil || need > scroll.Height {
 			t.Errorf("%s needs %d px, the viewport is %d (%v)", tab, need, scroll.Height, err)
 		}
+	}
+	// A warning that lands after the panel opened grows it, and clearing the
+	// warning leaves the height alone.
+	before := h.place.Panel.H
+	h.errLabel = "The sound service stopped answering"
+	reg.rebuildPanel(h)
+	grown := h.place.Panel.H
+	if grown <= before || h.rect.H != grown {
+		t.Fatalf("panel height = %d (surface %d) after a warning, was %d", grown, h.rect.H, before)
+	}
+	h.errLabel = ""
+	reg.rebuildPanel(h)
+	if h.place.Panel.H != grown {
+		t.Fatalf("panel height = %d after the warning cleared, want it to stay %d", h.place.Panel.H, grown)
+	}
+	// Moving the panel, as a config change does, keeps it fitted.
+	reg.repositionPanelsLocked(h.output)
+	if h.place.Panel.H > grown {
+		t.Fatalf("panel height = %d after a move, want at most %d", h.place.Panel.H, grown)
 	}
 }
 
