@@ -67,7 +67,7 @@ func networkTree(r *Registry, h *PanelHost) *ui.Node {
 	children := []*ui.Node{
 		networkHeaderCard(h, st, snap, m),
 		networkTabs(h, m),
-		{Kind: ui.KindScroll, Height: viewportH, Children: []*ui.Node{body}},
+		{Kind: ui.KindScroll, Key: networkScrollKey, Height: viewportH, Children: []*ui.Node{body}},
 	}
 	if h.errLabel != "" {
 		children = append(children, &ui.Node{

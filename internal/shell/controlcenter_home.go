@@ -253,7 +253,7 @@ func ccPluginQuickAction(width int, action pluginQuickAction) *ui.Node {
 	}
 	displayLabel := label
 	if label == "On" || label == "Off" {
-		displayLabel = "Guard " + label
+		displayLabel = action.label + " " + label
 	}
 	actionID := "cc:plugin-service:" + action.pluginID + ":" + action.serviceID + ":" + action.action
 	n := ccHomePill(width, action.icon, displayLabel, actionID, selected)

@@ -1790,7 +1790,7 @@ func (h *pluginHost) panelTree(host *PanelHost) *ui.Node {
 		head = &ui.Node{Kind: ui.KindColumn, Padding: host.metrics().CardPadding,
 			Children: []*ui.Node{root}}
 	}
-	return &ui.Node{Kind: ui.KindScroll, Gap: monitorCardGap, Padding: host.metrics().PanelPadding, Children: append([]*ui.Node{head}, settings...)}
+	return &ui.Node{Kind: ui.KindScroll, Key: pluginSettingsScrollKey, Gap: monitorCardGap, Padding: host.metrics().PanelPadding, Children: append([]*ui.Node{head}, settings...)}
 }
 
 func (h *pluginHost) panelSize() ui.Rect {
@@ -2432,9 +2432,9 @@ func (h *pluginHost) status(id string) plugin.Status {
 
 func (h *pluginHost) enable(id string, on bool) error {
 	h.r.mu.Lock()
-	cfg := h.setEnabledConfigLocked(id, on)
+	err := h.r.writePluginsLocked(pluginsWithEnabled(h.r.cfg.Plugins, id, on))
 	h.r.mu.Unlock()
-	if err := h.r.writeConfig(cfg); err != nil {
+	if err != nil {
 		return err
 	}
 	return h.syncEnabled()
@@ -2442,18 +2442,16 @@ func (h *pluginHost) enable(id string, on bool) error {
 
 // enableLocked assumes Registry.mu is held (panel handle).
 func (h *pluginHost) enableLocked(id string, on bool) error {
-	cfg := h.setEnabledConfigLocked(id, on)
-	if err := h.r.writeConfig(cfg); err != nil {
+	if err := h.r.writePluginsLocked(pluginsWithEnabled(h.r.cfg.Plugins, id, on)); err != nil {
 		return err
 	}
 	return h.syncEnabledLocked()
 }
 
-func (h *pluginHost) setEnabledConfigLocked(id string, on bool) config.Config {
-	cfg := h.r.cfg
-	cfg.Plugins = cfg.Plugins.Clone()
-	next := make([]string, 0, len(cfg.Plugins.Enabled)+1)
-	for _, have := range cfg.Plugins.Enabled {
+func pluginsWithEnabled(p config.Plugins, id string, on bool) config.Plugins {
+	p = p.Clone()
+	next := make([]string, 0, len(p.Enabled)+1)
+	for _, have := range p.Enabled {
 		if have != id {
 			next = append(next, have)
 		}
@@ -2461,9 +2459,30 @@ func (h *pluginHost) setEnabledConfigLocked(id string, on bool) config.Config {
 	if on {
 		next = append(next, id)
 	}
-	cfg.Plugins.Enabled = next
-	h.r.cfg = cfg
-	return cfg
+	p.Enabled = next
+	return p
+}
+
+// writePluginsLocked saves a new plugins block and adopts it. An open Settings
+// panel writes its whole draft on every edit, so the block is written over
+// that draft and stored back into it: either write alone would undo the other
+// until the reload lands. Nothing changes in memory when the write fails.
+// Registry.mu is held.
+func (r *Registry) writePluginsLocked(next config.Plugins) error {
+	doc := r.cfg
+	h := r.panelHosts[PanelSettings]
+	if h != nil {
+		doc = h.draft
+	}
+	doc.Plugins = next
+	if err := r.writeConfig(doc); err != nil {
+		return err
+	}
+	r.cfg.Plugins = next
+	if h != nil {
+		h.draft.Plugins = next.Clone()
+	}
+	return nil
 }
 
 func (h *pluginHost) retry(id string) error {
@@ -2569,19 +2588,17 @@ func (h *pluginHost) applySettingLocked(pluginID, key string, value any) error {
 		}
 	}
 	h.mu.Unlock()
-	cfg := h.r.cfg
-	cfg.Plugins = cfg.Plugins.Clone()
-	if cfg.Plugins.Settings == nil {
-		cfg.Plugins.Settings = map[string]map[string]any{}
+	next := h.r.cfg.Plugins.Clone()
+	if next.Settings == nil {
+		next.Settings = map[string]map[string]any{}
 	}
-	cur := declaredValues(schema, cfg.Plugins.Settings[pluginID])
+	cur := declaredValues(schema, next.Settings[pluginID])
 	cur[key] = value
 	if err := plugin.CheckValues(schema, cur); err != nil {
 		return err
 	}
-	cfg.Plugins.Settings[pluginID] = cur
-	h.r.cfg = cfg
-	if err := h.r.writeConfig(cfg); err != nil {
+	next.Settings[pluginID] = cur
+	if err := h.r.writePluginsLocked(next); err != nil {
 		return err
 	}
 	if slot != nil {

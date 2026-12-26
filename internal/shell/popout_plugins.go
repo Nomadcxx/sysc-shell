@@ -1134,21 +1134,7 @@ func (r *Registry) handlePluginManager(h *PanelHost, n *ui.Node) bool {
 		if r.plugins != nil {
 			err = r.plugins.enableLocked(id, on)
 		} else {
-			next := r.cfg
-			next.Plugins = next.Plugins.Clone()
-			enabled := make([]string, 0, len(next.Plugins.Enabled)+1)
-			for _, have := range next.Plugins.Enabled {
-				if have != id {
-					enabled = append(enabled, have)
-				}
-			}
-			if on {
-				enabled = append(enabled, id)
-			}
-			next.Plugins.Enabled = enabled
-			if err = r.writeConfig(next); err == nil {
-				r.cfg = next
-			}
+			err = r.writePluginsLocked(pluginsWithEnabled(r.cfg.Plugins, id, on))
 		}
 		if err != nil {
 			h.pluginManagerError = err.Error()
@@ -1275,15 +1261,13 @@ func (r *Registry) confirmPluginSourceLocked(h *PanelHost) {
 			return
 		}
 	}
-	next := r.cfg
-	next.Plugins = next.Plugins.Clone()
-	next.Plugins.Sources = append(next.Plugins.Sources, config.PluginSource{Name: name, URL: sourceURL, Enabled: true})
-	if err := r.writeConfig(next); err != nil {
+	next := r.cfg.Plugins.Clone()
+	next.Sources = append(next.Sources, config.PluginSource{Name: name, URL: sourceURL, Enabled: true})
+	if err := r.writePluginsLocked(next); err != nil {
 		h.pluginManagerError = err.Error()
 		r.rebuildPanel(h)
 		return
 	}
-	r.cfg = next
 	h.pluginManagerError = ""
 	h.pluginManagerSourceWarning = false
 	for _, key := range []string{"plugins-source-name", "plugins-source-url"} {
@@ -1295,18 +1279,17 @@ func (r *Registry) confirmPluginSourceLocked(h *PanelHost) {
 }
 
 func (r *Registry) setPluginSourceEnabledLocked(h *PanelHost, name string, enabled bool) {
-	next := r.cfg
-	next.Plugins = next.Plugins.Clone()
+	next := r.cfg.Plugins.Clone()
 	found := false
-	for i := range next.Plugins.Sources {
-		if next.Plugins.Sources[i].Name == name {
-			next.Plugins.Sources[i].Enabled = enabled
+	for i := range next.Sources {
+		if next.Sources[i].Name == name {
+			next.Sources[i].Enabled = enabled
 			found = true
 			break
 		}
 	}
 	if !found && name == config.BuiltinPluginSource.Name {
-		next.Plugins.Sources = append(next.Plugins.Sources, config.PluginSource{Name: name, Enabled: enabled})
+		next.Sources = append(next.Sources, config.PluginSource{Name: name, Enabled: enabled})
 		found = true
 	}
 	if !found {
@@ -1314,12 +1297,11 @@ func (r *Registry) setPluginSourceEnabledLocked(h *PanelHost, name string, enabl
 		r.rebuildPanel(h)
 		return
 	}
-	if err := r.writeConfig(next); err != nil {
+	if err := r.writePluginsLocked(next); err != nil {
 		h.pluginManagerError = err.Error()
 		r.rebuildPanel(h)
 		return
 	}
-	r.cfg = next
 	h.pluginManagerError = ""
 	r.refreshPluginStoreLocked(h)
 }
@@ -1328,21 +1310,19 @@ func (r *Registry) removePluginSourceLocked(h *PanelHost, name string) {
 	if name == config.BuiltinPluginSource.Name {
 		return
 	}
-	next := r.cfg
-	next.Plugins = next.Plugins.Clone()
-	filtered := next.Plugins.Sources[:0]
-	for _, source := range next.Plugins.Sources {
+	next := r.cfg.Plugins.Clone()
+	filtered := next.Sources[:0]
+	for _, source := range next.Sources {
 		if source.Name != name {
 			filtered = append(filtered, source)
 		}
 	}
-	next.Plugins.Sources = filtered
-	if err := r.writeConfig(next); err != nil {
+	next.Sources = filtered
+	if err := r.writePluginsLocked(next); err != nil {
 		h.pluginManagerError = err.Error()
 		r.rebuildPanel(h)
 		return
 	}
-	r.cfg = next
 	h.pluginManagerError = ""
 	r.refreshPluginStoreLocked(h)
 }

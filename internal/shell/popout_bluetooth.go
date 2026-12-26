@@ -24,7 +24,7 @@ func bluetoothTree(r *Registry, h *PanelHost) *ui.Node {
 	viewportH := max(panelH-2*m.PanelPadding-rowH-theme.MarginL, 0)
 	return &ui.Node{Kind: ui.KindColumn, Gap: theme.MarginL, Padding: m.PanelPadding, Children: []*ui.Node{
 		header,
-		{Kind: ui.KindScroll, Height: viewportH, Children: []*ui.Node{bluetoothBody(r, h)}},
+		{Kind: ui.KindScroll, Key: bluetoothScrollKey, Height: viewportH, Children: []*ui.Node{bluetoothBody(r, h)}},
 	}}
 }
 

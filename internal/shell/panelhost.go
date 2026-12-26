@@ -288,7 +288,9 @@ type PanelHost struct {
 	pointerX, pointerY float64
 	pointerKnown       bool
 	sliderDragged      bool
-	pressed            string
+	// builtSection is the section the current tree was built for.
+	builtSection string
+	pressed      string
 	// pointer is the resolved hover/press state, kept as stable keys so it
 	// survives the tree rebuilds that replace every node.
 	pointer                  interaction
@@ -1624,6 +1626,7 @@ func (r *Registry) spawnPanelLocked(id PanelID, output uint32, trig Trigger, gen
 		h.fitPowerPlacement()
 	}
 	h.root = r.panelTree(h)
+	h.builtSection = h.section
 	r.queueFilesPanelImages(h)
 	if id == PanelSession {
 		_ = h.ensureText()
@@ -4686,14 +4689,11 @@ func (r *Registry) rebuildPanel(h *PanelHost) {
 			focusedKind = focused.Kind
 		}
 	}
-	// Tree replacement ends transient gestures; focus, editors and scroll
-	// positions are restored independently below.
-	h.sliderDrag, h.scrollDrag, h.fieldDrag = nil, nil, nil
-	h.sliderDragged = false
-	h.drag.Cancel()
-	h.pressed = ""
-	h.pointer.setPress("")
+	// A gesture belongs to a node of the outgoing tree. It ends here and is
+	// taken up again below by the same control, if the new tree has it.
+	gesture := h.takeGesture()
 	h.root = r.panelTree(h)
+	h.restoreScrolls(gesture)
 	if h.id == PanelFiles {
 		h.filesOwner = r.files
 	}
@@ -4762,6 +4762,7 @@ func (r *Registry) rebuildPanel(h *PanelHost) {
 	if h.logicalW > 0 {
 		_ = h.configure(h.logicalW, h.logicalH, h.scale120)
 	}
+	h.restoreGesture(gesture)
 	if h.stopAnim != nil {
 		r.startSurfaceFrames(h)
 	}

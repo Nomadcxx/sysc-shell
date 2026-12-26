@@ -1183,7 +1183,7 @@ func ccNotifications(r *Registry, h *PanelHost) *ui.Node {
 		empty.Height = 416
 		cards = append(cards, empty)
 	}
-	list := &ui.Node{Kind: ui.KindScroll, Height: ccNotifyListH, Gap: theme.MarginM, Children: cards}
+	list := &ui.Node{Kind: ui.KindScroll, Key: ccNotificationsScrollKey, Height: ccNotifyListH, Gap: theme.MarginM, Children: cards}
 	return &ui.Node{Kind: ui.KindColumn, Height: ccPageH, Gap: theme.MarginL, Children: []*ui.Node{controls, list}}
 }
 
