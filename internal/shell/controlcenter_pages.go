@@ -494,7 +494,8 @@ func ccLevelRow(m theme.Metrics, tr translateFunc, width int, l ccLevel) *ui.Nod
 	labelW := rest * 2 / 5
 	slider.Width = rest - labelW
 	return &ui.Node{
-		Kind: ui.KindCapsule, Height: ccSliderCapsuleH, Padding: m.CardPadding,
+		// The mute button outgrows the shared capsule at the roomier densities.
+		Kind: ui.KindCapsule, Height: max(ccSliderCapsuleH, m.CompactControl+2*m.CardPadding), Padding: m.CardPadding,
 		Fill: ui.FillContainerHighest, Shape: ui.ShapeCard,
 		Children: []*ui.Node{{Kind: ui.KindRow, Gap: theme.MarginM, Children: []*ui.Node{
 			mute,
