@@ -22,9 +22,7 @@ func audioTree(r *Registry, h *PanelHost) *ui.Node {
 	if h.audioTab == "devices" {
 		body = audioDevicesTree(r, h)
 	}
-	if errText := audioPanelError(h.errLabel, audioMixerSnapshot(r)); errText != "" {
-		body.Children = append([]*ui.Node{{Kind: ui.KindText, Text: errText, Tone: ui.ToneError}}, body.Children...)
-	}
+	audioPrependError(r, h, body)
 	panelH := h.place.Panel.H
 	if panelH <= 0 {
 		panelH = panelTargetSize(PanelAudio).H
@@ -34,6 +32,13 @@ func audioTree(r *Registry, h *PanelHost) *ui.Node {
 		header,
 		{Kind: ui.KindScroll, Key: audioScrollKey, Height: viewportH, Children: []*ui.Node{body}},
 	}}
+}
+
+// audioPrependError puts what went wrong above the tab's own rows.
+func audioPrependError(r *Registry, h *PanelHost, body *ui.Node) {
+	if text := audioPanelError(h.errLabel, audioMixerSnapshot(r)); text != "" {
+		body.Children = append([]*ui.Node{{Kind: ui.KindText, Text: text, Tone: ui.ToneError}}, body.Children...)
+	}
 }
 
 // audioServiceDown is what the page says when nothing answers for sound.
@@ -47,6 +52,7 @@ func audioPanelFit(r *Registry, h *PanelHost, limit int) int {
 	inner := max(h.place.Panel.W-2*m.PanelPadding, 1)
 	tallest := 0
 	for _, body := range []*ui.Node{audioVolumesTree(r, h), audioDevicesTree(r, h)} {
+		audioPrependError(r, h, body)
 		ht, err := ui.ContentHeight(body, inner, h.measureText())
 		if err != nil {
 			return limit
