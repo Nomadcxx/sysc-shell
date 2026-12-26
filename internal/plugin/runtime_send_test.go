@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -159,5 +160,39 @@ func TestFlushAfterPumpExitDoesNotWait(t *testing.T) {
 	}
 	if err := r.Send(&v1.ViewResync{ViewID: "x"}); err == nil || !strings.Contains(err.Error(), "not running") {
 		t.Fatalf("Send after pump exit = %v, want plugin: not running", err)
+	}
+}
+
+// Replies share the bounded queue. A plugin that keeps calling and never
+// reads would otherwise hold one blocked goroutine in the shell for each call.
+func TestRuntimeEndsAPluginThatDoesNotReadItsReplies(t *testing.T) {
+	for name, attach := range map[string]bool{"before the host is ready": false, "after": true} {
+		t.Run(name, func(t *testing.T) {
+			opts := helperOptions()
+			opts.Limits = v1.Limits{UpdatesPerSecond: 100000, UpdateBurst: 100000}
+			r := NewRuntime(Candidate{Manifest: installHelper(t, "calls-unread")}, opts)
+			if attach {
+				r.SetCalls(NewDispatcher(CallEnv{}))
+			}
+			before := runtime.NumGoroutine()
+			if err := r.Start(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			defer r.Stop()
+			deadline := time.Now().Add(15 * time.Second)
+			for r.Status().State == StateRunning && time.Now().Before(deadline) {
+				time.Sleep(time.Millisecond)
+			}
+			st := r.Status()
+			if st.State != StateDegraded || !strings.Contains(st.Failure, "replies") || st.Starts != 1 {
+				t.Fatalf("status = %+v, want degraded over unread replies after one start", st)
+			}
+			for runtime.NumGoroutine() > before+5 && time.Now().Before(deadline) {
+				time.Sleep(time.Millisecond)
+			}
+			if left := runtime.NumGoroutine() - before; left > 5 {
+				t.Errorf("%d goroutines are still waiting after the session ended", left)
+			}
+		})
 	}
 }

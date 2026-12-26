@@ -10,7 +10,7 @@ import (
 
 // recordSender captures the commands a shell would emit for pointer input.
 type recordSender struct {
-	sent    []tray.Command
+	sent []tray.Command
 }
 
 func (s *recordSender) Send(c tray.Command) (uint64, error) {

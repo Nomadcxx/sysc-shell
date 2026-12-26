@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"syscall"
 	"testing"
-
 )
 
 // runGateFakeRecorder backs the gpu-screen-recorder symlink that the recorder
