@@ -54,7 +54,7 @@ func startDisplays(socket string, saved config.Displays) *displays.Service {
 	if root == "" {
 		return nil
 	}
-	validate, err := displays.NativeValidator(kind)
+	validate, err := displays.NativeValidator(socket, kind)
 	if err != nil {
 		// A shell with no native validator still reads outputs; it refuses
 		// to publish a candidate it could not check first.

@@ -19,7 +19,7 @@ func TestNativeValidatorSelectsCompositor(t *testing.T) {
 	}
 	t.Setenv("PATH", dir)
 	for _, kind := range []compositor.Kind{compositor.Niri, compositor.SyscCompositor} {
-		validate, err := NativeValidator(kind)
+		validate, err := NativeValidator("", kind)
 		if err != nil {
 			t.Fatal(err)
 		}

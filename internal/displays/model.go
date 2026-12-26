@@ -20,6 +20,27 @@ type Policy struct {
 	// the actual post-mode/scale/transform dimensions, then clears it.
 	Relative *RelativePosition
 	VRR      *VRRPolicy
+	HDR      *HDRPolicy `json:",omitempty"`
+}
+
+// HDRPolicy is an output's hdr line. An empty Mode stands for a line that is
+// there but that this shell cannot read; it is left as it is.
+type HDRPolicy struct {
+	Mode     string
+	SDRWhite float64
+}
+
+// DefaultSDRWhite is sysc-compositor's own default, in cd/m².
+const DefaultSDRWhite = 203
+
+func validateHDR(h HDRPolicy) error {
+	if !slices.Contains([]string{"off", "on", "auto"}, h.Mode) {
+		return fmt.Errorf("%q is not an HDR mode", h.Mode)
+	}
+	if !(h.SDRWhite >= 80 && h.SDRWhite <= 1000) {
+		return fmt.Errorf("SDR brightness %v is not from 80 to 1000", h.SDRWhite)
+	}
+	return nil
 }
 
 type RelativePosition struct{ To, Side string }
@@ -207,8 +228,17 @@ func (p Policy) Equal(other Policy) bool {
 		return false
 	case !p.sameVRR(other):
 		return false
+	case !p.sameHDR(other):
+		return false
 	}
 	return true
+}
+
+func (p Policy) sameHDR(other Policy) bool {
+	if p.HDR == nil || other.HDR == nil {
+		return p.HDR == other.HDR
+	}
+	return *p.HDR == *other.HDR
 }
 
 func (p Policy) sameVRR(other Policy) bool {
@@ -254,6 +284,9 @@ func (p Policy) String() string {
 		parts = append(parts, "vrr on demand")
 	default:
 		parts = append(parts, "vrr always on")
+	}
+	if p.HDR != nil && p.HDR.Mode != "" {
+		parts = append(parts, fmt.Sprintf("hdr %s, SDR white %g", p.HDR.Mode, p.HDR.SDRWhite))
 	}
 	return strings.Join(parts, ", ")
 }

@@ -3,12 +3,14 @@ package shell
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Nomadcxx/sysc-shell/internal/config"
 	"github.com/Nomadcxx/sysc-shell/internal/platform/niri"
+	"github.com/Nomadcxx/sysc-shell/internal/services"
 )
 
 func TestRunningAppScopeAppIDsMapsFoldedSteamGames(t *testing.T) {
@@ -339,5 +341,139 @@ func TestForceQuitRunningAppScopesFindsContainingProcessCgroup(t *testing.T) {
 	}
 	if len(stopped) != 1 || stopped[0] != "app-niri-steam-3743000.scope" {
 		t.Fatalf("killed scopes = %v, want containing Steam scope only", stopped)
+	}
+}
+
+// x11SteamFixture is the live process tree of Steam started from the
+// launcher, with Enlisted running inside it. Niri reports xwayland-satellite
+// (5715) as the PID of every X11 window, and the launcher's activation-token
+// wrapper names the scope after env rather than steam.
+func x11SteamFixture(t *testing.T, reg *Registry) (stopped *[]string, signalled *[]services.ProcessIdentity) {
+	t.Helper()
+	uid := os.Getuid()
+	appSlice := fmt.Sprintf("/user.slice/user-%d.slice/user@%d.service/app.slice/", uid, uid)
+	steamScope := "app-niri-env-308887.scope"
+	browserScope := "app-org.chromium.Chromium-1761596.scope"
+	type proc struct {
+		pid, ppid  int
+		name, exe  string
+		cgroupPath string
+	}
+	procs := []proc{
+		{5715, 5262, "xwayland-satell", "/usr/bin/xwayland-satellite",
+			fmt.Sprintf("/user.slice/user-%d.slice/user@%d.service/session.slice/niri.service", uid, uid)},
+		{308887, 1121, "bash", "/usr/bin/bash", appSlice + steamScope},
+		{308906, 1121, "srt-logger", "/home/u/.local/share/Steam/srt-logger", appSlice + steamScope},
+		{308921, 308887, "steam", "/home/u/.local/share/Steam/steamrt64/steam", appSlice + steamScope},
+		{309064, 308921, "pv-adverb", "/usr/lib/pressure-vessel/pv-adverb", appSlice + steamScope},
+		{309090, 309064, "steam", "/home/u/.local/share/Steam/steamrt64/steam", appSlice + steamScope},
+		{309123, 309090, "steamwebhelper", "/home/u/.local/share/Steam/steamrt64/steamwebhelper", appSlice + steamScope},
+		{410000, 309090, "reaper", "/home/u/.local/share/Steam/ubuntu12_32/reaper", appSlice + steamScope},
+		{410010, 410000, "pv-adverb", "/usr/lib/pressure-vessel/pv-adverb", appSlice + steamScope},
+		{410020, 410010, "enlisted", "/mnt/SteamLibrary/steamapps/common/Enlisted/linux64/enlisted", appSlice + steamScope},
+		{410030, 410020, "crashpad_handle", "/mnt/SteamLibrary/steamapps/common/Enlisted/linux64/crashpad_handler", appSlice + steamScope},
+		{410040, 410020, "chromium", "/usr/lib/chromium/chromium", appSlice + browserScope},
+	}
+	cgroups := make(map[int]string, len(procs))
+	processes := make([]services.Process, 0, len(procs))
+	for _, p := range procs {
+		cgroups[p.pid] = "0::" + p.cgroupPath + "\n"
+		processes = append(processes, services.Process{
+			Identity: services.ProcessIdentity{PID: p.pid, StartTimeTicks: uint64(p.pid) * 10},
+			Name:     p.name, ParentPID: p.ppid, UID: uint32(uid), UIDValid: true,
+			Executable: p.exe, ExecutableValid: true,
+		})
+	}
+	reg.readProcessCgroup = func(pid int) (string, error) {
+		if contents, ok := cgroups[pid]; ok {
+			return contents, nil
+		}
+		return "", fmt.Errorf("process %d: %w", pid, os.ErrNotExist)
+	}
+	reg.readAppProcesses = func() ([]services.Process, error) { return processes, nil }
+	reg.runArgvOutput = func(argv []string) (string, error) {
+		switch {
+		case argv[0] == "systemd-escape":
+			return argv[len(argv)-1] + "\n", nil
+		case argv[0] == "systemctl" && argv[2] == "list-units":
+			return steamScope + " loaded active running " + steamScope + "\n" +
+				browserScope + " loaded active running " + browserScope + "\n", nil
+		case argv[0] == "systemctl" && argv[2] == "show":
+			unit := argv[len(argv)-1]
+			return fmt.Sprintf("Id=%s\nLoadState=loaded\nActiveState=active\nKillMode=control-group\nControlGroup=%s%s\n",
+				unit, appSlice, unit), nil
+		default:
+			return "", fmt.Errorf("unexpected command: %v", argv)
+		}
+	}
+	stopped, signalled = new([]string), new([]services.ProcessIdentity)
+	reg.forceQuitRunningAppScope = func(unit string) error {
+		*stopped = append(*stopped, unit)
+		return nil
+	}
+	reg.forceQuitAppProcess = func(identity services.ProcessIdentity) error {
+		*signalled = append(*signalled, identity)
+		return nil
+	}
+	return stopped, signalled
+}
+
+func TestForceQuitRunningAppScopesFindsX11AppScopeByExecutable(t *testing.T) {
+	t.Parallel()
+	reg := NewRegistry(config.Default())
+	t.Cleanup(reg.Close)
+	stopped, signalled := x11SteamFixture(t, reg)
+
+	if err := reg.forceQuitRunningAppScopes([]string{"steam"}, []int{5715}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(*stopped, []string{"app-niri-env-308887.scope"}) {
+		t.Fatalf("killed scopes = %v, want the scope Steam was launched in", *stopped)
+	}
+	if len(*signalled) != 0 {
+		t.Fatalf("signalled processes = %v, want the scope kill alone", *signalled)
+	}
+}
+
+func TestForceQuitRunningAppScopesKillsOnlyGameTreeInsideLauncherScope(t *testing.T) {
+	t.Parallel()
+	reg := NewRegistry(config.Default())
+	t.Cleanup(reg.Close)
+	stopped, signalled := x11SteamFixture(t, reg)
+
+	if err := reg.forceQuitRunningAppScopes([]string{"enlisted"}, []int{5715}); err != nil {
+		t.Fatal(err)
+	}
+	if len(*stopped) != 0 {
+		t.Fatalf("killed scopes = %v, want Steam's scope left running", *stopped)
+	}
+	want := []services.ProcessIdentity{{PID: 410020, StartTimeTicks: 4100200}, {PID: 410030, StartTimeTicks: 4100300}}
+	if !slices.Equal(*signalled, want) {
+		t.Fatalf("signalled processes = %v, want the game and its child in Steam's scope", *signalled)
+	}
+}
+
+func TestAppProcessTargetsSparesTheTerminalAnAppWasRunFrom(t *testing.T) {
+	t.Parallel()
+	uid := os.Getuid()
+	const terminal = "app-ghostty-surface-transient-1332462.scope"
+	process := func(pid, ppid int, name string) services.Process {
+		return services.Process{
+			Identity: services.ProcessIdentity{PID: pid, StartTimeTicks: uint64(pid) * 10},
+			Name:     name, ParentPID: ppid, UID: uint32(uid), UIDValid: true,
+		}
+	}
+	processes := []services.Process{
+		process(1332462, 1332434, "zsh"),
+		process(1500000, 1332462, "xeyes"),
+		process(1500001, 1500000, "xeyes-helper"),
+	}
+	scopes, trees := appProcessTargets(uid, []string{"xeyes"}, processes, func(int) string { return terminal })
+	if len(scopes) != 0 {
+		t.Fatalf("killed scopes = %v, want the terminal tab left running", scopes)
+	}
+	want := []services.ProcessIdentity{{PID: 1500000, StartTimeTicks: 15000000}, {PID: 1500001, StartTimeTicks: 15000010}}
+	if len(trees) != 1 || !slices.Equal(trees[0], want) {
+		t.Fatalf("process trees = %v, want only the app run from the shell", trees)
 	}
 }

@@ -76,6 +76,20 @@ type Output struct {
 	VRREnabled      bool
 	// Logical is nil when the output is not mapped to any logical output.
 	Logical *LogicalOutput
+	// HDR is nil when the compositor does not report it. Only sysc-compositor does.
+	HDR *OutputHDR
+}
+
+// OutputHDR is what an output can do, is set to and does. Mode is the setting
+// in force, whether configured or the default, and Note says why the output
+// does not do HDR.
+type OutputHDR struct {
+	Supported bool     `json:"supported"`
+	Enabled   bool     `json:"enabled"`
+	Mode      string   `json:"mode"`
+	Modes     []string `json:"modes"`
+	SDRWhite  float64  `json:"sdr_white"`
+	Note      string   `json:"note"`
 }
 
 // ModeIndex returns where m sits in the advertised modes. A mode is identified
@@ -235,6 +249,12 @@ type wireVrr struct {
 	OnDemand bool `json:"on_demand"`
 }
 
+// HDRValue sets HDR and the brightness of SDR white in cd/m². Only
+// sysc-compositor knows it. It answers once the output has switched or refused.
+func HDRValue(mode string, sdrWhite float64) OutputChange {
+	return outputChange{map[string]any{"Hdr": map[string]any{"mode": mode, "sdr_white": sdrWhite}}}
+}
+
 // SetOutput applies one change to one output and returns the compositor's
 // acknowledgement. The acknowledgement is a queued result, so a caller that
 // needs the hardware state must query Outputs again.
@@ -303,6 +323,7 @@ type wireOutput struct {
 	VRRSupported bool         `json:"vrr_supported"`
 	VRREnabled   bool         `json:"vrr_enabled"`
 	Logical      *wireLogical `json:"logical"`
+	HDR          *OutputHDR   `json:"hdr"`
 }
 
 type wireMode struct {
@@ -346,6 +367,7 @@ func (w wireOutput) project() (Output, error) {
 		IsCustomMode: w.IsCustomMode,
 		VRRSupported: w.VRRSupported,
 		VRREnabled:   w.VRREnabled,
+		HDR:          w.HDR,
 	}
 	if w.Serial != nil {
 		out.Serial = *w.Serial

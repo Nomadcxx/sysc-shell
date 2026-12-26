@@ -124,6 +124,11 @@ func validatePolicy(name Name, want Policy) error {
 			return fmt.Errorf("displays: %s: %w", name.Connector, err)
 		}
 	}
+	if want.HDR != nil && want.HDR.Mode != "" {
+		if err := validateHDR(*want.HDR); err != nil {
+			return fmt.Errorf("displays: %s: %w", name.Connector, err)
+		}
+	}
 	return nil
 }
 
@@ -168,6 +173,12 @@ func applyPolicy(node *document.Node, want Policy) {
 		replaceChild(node, vrr)
 	} else {
 		removeChild(node, "variable-refresh-rate")
+	}
+	// Unlike the rest, HDR is never removed: a line stays until it is replaced.
+	if want.HDR != nil && want.HDR.Mode != "" {
+		hdr := childNode("hdr", want.HDR.Mode)
+		hdr.AddProperty("sdr-white", want.HDR.SDRWhite, "")
+		replaceChild(node, hdr)
 	}
 }
 

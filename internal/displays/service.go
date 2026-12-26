@@ -46,7 +46,9 @@ type Output struct {
 	// VRRSupported reports whether the hardware can vary refresh at all.
 	VRRSupported bool
 	VRREnabled   bool
-	Unavailable  string
+	// HDRState is what the compositor reports, nil when it does not know HDR.
+	HDRState    *niri.OutputHDR
+	Unavailable string
 }
 
 // Snapshot is the whole state the page renders from. It is published by value:
@@ -210,7 +212,7 @@ func (s *Service) outputs(live []niri.Output, target map[string]Policy) []Output
 		if preview, ok := target[o.Name]; ok {
 			want = preview
 		}
-		out = append(out, Output{Name: outputName(o), Policy: clonePolicy(want), Logical: logicalRect(o), Modes: advertised(o), VRRSupported: o.VRRSupported, VRREnabled: o.VRREnabled, Unavailable: unavailable})
+		out = append(out, Output{Name: outputName(o), Policy: clonePolicy(want), Logical: logicalRect(o), Modes: advertised(o), VRRSupported: o.VRRSupported, VRREnabled: o.VRREnabled, HDRState: o.HDR, Unavailable: unavailable})
 	}
 	slices.SortFunc(out, func(a, b Output) int { return strings.Compare(a.Name.Connector, b.Name.Connector) })
 	return out
@@ -686,6 +688,11 @@ func (s *Service) plan(ctx context.Context, draft map[string]Policy) (map[string
 		}
 		saved := beforeState(out)
 		saved.Policy = clonePolicy(baseline)
+		if baseline.HDR == nil && out.HDR != nil {
+			// Without a line the compositor's default is in force. That is what
+			// a revert has to ask for.
+			saved.HDR = &HDRPolicy{Mode: out.HDR.Mode, SDRWhite: out.HDR.SDRWhite}
+		}
 		before = append(before, saved)
 		want, edited := draft[out.Name]
 		if !edited || want.Equal(baseline) {
@@ -702,6 +709,9 @@ func (s *Service) plan(ctx context.Context, draft map[string]Policy) (map[string
 		}
 		if !out.VRRSupported && !want.sameVRR(baseline) {
 			return nil, nil, fmt.Errorf("displays: %s does not support variable refresh rate", out.Name)
+		}
+		if !want.sameHDR(baseline) && (out.HDR == nil || !out.HDR.Supported) {
+			return nil, nil, fmt.Errorf("displays: %s does not support HDR", out.Name)
 		}
 		if err := validatePolicy(outputName(out), want); err != nil {
 			return nil, nil, err
@@ -811,6 +821,10 @@ func clonePolicy(p Policy) Policy {
 	if p.VRR != nil {
 		v := *p.VRR
 		p.VRR = &v
+	}
+	if p.HDR != nil {
+		v := *p.HDR
+		p.HDR = &v
 	}
 	return p
 }

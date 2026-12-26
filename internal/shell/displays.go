@@ -255,7 +255,7 @@ func (r *Registry) adoptDisplays(ctx context.Context, socket string) error {
 	if _, err := displays.Setup(found.Root); err != nil {
 		return err
 	}
-	validate, err := displays.NativeValidator(found.Kind)
+	validate, err := displays.NativeValidator(socket, found.Kind)
 	if err != nil {
 		// The root is adopted either way: the page will say that publishing is
 		// unavailable until a native niri can validate a candidate.
@@ -372,6 +372,22 @@ func seedDisplaysDraft(fields map[string]string, p displays.Policy) {
 	if _, ok := fields[displaysFieldVRR]; !ok {
 		fields[displaysFieldVRR] = displaysVRRValue(p.VRR)
 	}
+	// Empty while the config has no hdr line, so that it does not gain one
+	// until the user picks something.
+	hdr := displays.HDRPolicy{}
+	white := ""
+	if p.HDR != nil {
+		hdr, white = *p.HDR, displaysScaleValue(&p.HDR.SDRWhite)
+		if hdr.Mode == "" {
+			hdr.Mode = displaysHDRUnreadable
+		}
+	}
+	if _, ok := fields[displaysFieldHDR]; !ok {
+		fields[displaysFieldHDR] = hdr.Mode
+	}
+	if _, ok := fields[displaysFieldSDRWhite]; !ok {
+		fields[displaysFieldSDRWhite] = white
+	}
 }
 
 // setDisplaysDraftLocked records one edited field. Nothing is sent anywhere: a
@@ -390,7 +406,7 @@ func (r *Registry) setDisplaysDraftLocked(h *PanelHost, key, value string) {
 		return
 	}
 	connector, field := "", ""
-	for _, name := range []string{displaysFieldMode, displaysFieldRefresh, displaysFieldScale, displaysFieldScaleCustom, displaysFieldTransform, displaysFieldPositionX, displaysFieldPositionY, displaysFieldPlacement, displaysFieldVRR} {
+	for _, name := range []string{displaysFieldMode, displaysFieldRefresh, displaysFieldScale, displaysFieldScaleCustom, displaysFieldTransform, displaysFieldPositionX, displaysFieldPositionY, displaysFieldPlacement, displaysFieldVRR, displaysFieldHDR, displaysFieldSDRWhite} {
 		if c, ok := strings.CutSuffix(key, "."+name); ok && c != "" {
 			connector, field = c, name
 			break
@@ -437,12 +453,31 @@ func (r *Registry) setDisplaysDraftLocked(h *PanelHost, key, value string) {
 		default:
 			fields[field] = value
 		}
+	case displaysFieldHDR, displaysFieldSDRWhite:
+		// The two are saved together, so choosing one settles the other.
+		for _, out := range r.displaysSnapshot.Outputs {
+			if out.Name.Connector == connector && out.HDRState != nil {
+				mode, white := displaysHDRInForce(r, out)
+				fields[displaysFieldHDR], fields[displaysFieldSDRWhite] = mode, white
+				fields[field] = value
+			}
+		}
 	default:
 		fields[field] = value
 	}
 	if h != nil {
 		r.rebuildPanel(h)
 	}
+}
+
+// displaysHDRInForce is the drafted HDR mode and SDR brightness, or what the
+// compositor uses by itself where neither is configured.
+func displaysHDRInForce(r *Registry, out displays.Output) (mode, white string) {
+	mode = displaysDraftValue(r, out.Name.Connector, displaysFieldHDR)
+	if mode == "" {
+		return out.HDRState.Mode, displaysScaleValue(&out.HDRState.SDRWhite)
+	}
+	return mode, displaysDraftValue(r, out.Name.Connector, displaysFieldSDRWhite)
 }
 
 const (
@@ -455,6 +490,9 @@ const (
 	displaysFieldPositionX   = "position.x"
 	displaysFieldPositionY   = "position.y"
 	displaysFieldVRR         = "vrr"
+	displaysFieldHDR         = "hdr"
+	displaysFieldSDRWhite    = "sdr-white"
+	displaysHDRUnreadable    = "unreadable"
 	displaysAuto             = "auto"
 	displaysVRROnDemand      = "on-demand"
 	displaysSection          = "Display Settings"
@@ -512,6 +550,17 @@ func displaysTarget(draft map[string]map[string]string) (map[string]displays.Pol
 				return nil, fmt.Errorf("%s refresh rate: %v", connector, err)
 			}
 			p.VRR = vrr
+		}
+		switch mode := fields[displaysFieldHDR]; mode {
+		case "":
+		case displaysHDRUnreadable:
+			p.HDR = &displays.HDRPolicy{}
+		default:
+			white, err := strconv.ParseFloat(fields[displaysFieldSDRWhite], 64)
+			if err != nil {
+				return nil, fmt.Errorf("%s SDR brightness: %q is not a number", connector, fields[displaysFieldSDRWhite])
+			}
+			p.HDR = &displays.HDRPolicy{Mode: mode, SDRWhite: white}
 		}
 		target[connector] = p
 	}
