@@ -424,7 +424,7 @@ func (h *PanelHost) applyAudioControl(r *Registry, n *ui.Node) bool {
 		}
 		h.pendingVol[id] = level
 		h.pendingAt = time.Now()
-		r.scheduleControl(h, func() error {
+		r.scheduleLatest(h, action, func() error {
 			if r.audio == nil {
 				return fmt.Errorf("audio unavailable")
 			}
@@ -441,7 +441,7 @@ func (h *PanelHost) applyAudioControl(r *Registry, n *ui.Node) bool {
 		}
 		h.pendingMute[id] = on
 		h.pendingAt = time.Now()
-		r.scheduleControl(h, func() error {
+		r.scheduleLatest(h, action, func() error {
 			if r.audio == nil {
 				return fmt.Errorf("audio unavailable")
 			}
@@ -451,7 +451,7 @@ func (h *PanelHost) applyAudioControl(r *Registry, n *ui.Node) bool {
 		return true
 	}
 	if id, ok := audioActionID(action, "audio-dev:"); ok {
-		r.scheduleControl(h, func() error {
+		r.scheduleLatest(h, action, func() error {
 			if r.audio == nil {
 				return fmt.Errorf("audio unavailable")
 			}
@@ -640,7 +640,7 @@ func (h *PanelHost) applyAudioRouteMenu(r *Registry, path string) {
 	h.menu = nil
 	h.menuPath = ""
 	h.audioRouteSinks = nil
-	r.scheduleControl(h, func() error {
+	r.scheduleLatest(h, path, func() error {
 		if r.audio == nil {
 			return fmt.Errorf("audio unavailable")
 		}

@@ -275,6 +275,15 @@ func HelperServe(args []string) int {
 		}
 	}
 
+	if mode == "calls-unread" {
+		// Host calls whose replies are never read, from a plugin that stays up.
+		params, _ := json.Marshal(v1.NotifyParams{Summary: "flood"})
+		for i := 0; i < 4000; i++ {
+			_ = out.Encode(&v1.HostCall{ID: fmt.Sprintf("u%d", i), Call: v1.CallNotify, Params: params})
+		}
+		time.Sleep(time.Minute)
+	}
+
 	if mode == "call-flood" {
 		// More calls than the host holds before SetCalls; each reply is
 		// echoed back as "<id>:<error>" so a test can see which went unanswered.

@@ -174,7 +174,7 @@ func blendWeatherRow(c *Canvas, box ui.Rect, mask *image.Alpha, y, x0, x1 int, c
 		return
 	}
 	// Clamp the span so every mask lookup is in bounds without a per-pixel test.
-	lo = max(lo, box.X+(b.Min.X-b.Min.X))
+	lo = max(lo, box.X)
 	hi = min(hi, box.X+(b.Max.X-b.Min.X))
 	if lo >= hi {
 		return

@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 	"time"
@@ -63,11 +64,15 @@ func ccHome(r *Registry, h *PanelHost) *ui.Node {
 			_, dnd = r.notify.dndState(now)
 		}
 		if r.audio != nil {
-			audio, audioOK = r.audio.CachedState()
+			audio, audioOK = r.shownAudio()
 		}
 		if r.brightness != nil {
 			brightness, brightnessOK = r.brightness.CachedState()
+			brightness.Level = r.shownValue("cc:brightness", brightness.Level)
 			displays = r.brightness.CachedDisplays()
+			for i := range displays {
+				displays[i].Level = r.shownValue("cc:brightness:"+displays[i].ID, displays[i].Level)
+			}
 		}
 		media = r.mediaState
 	}
@@ -211,57 +216,46 @@ func ccHomeToggles(r *Registry, h *PanelHost, body int, caffeine bool, wallsStat
 }
 
 func ccPluginQuickAction(h *PanelHost, width int, action pluginQuickAction) *ui.Node {
-	label, tooltip, tone := "Checking", "Waiting for the plugin to report service status.", ui.ToneSubtle
-	selected, disabled := false, false
+	tr := hostT(h)
+	checking := cardT(tr, "cc.service.checking", "Checking")
+	unavailable := cardT(tr, "cc.service.unavailable", "Unavailable")
+	label, tooltip, tone := checking, cardT(tr, "cc.service.waiting", "Waiting for the plugin to report service status."), ui.ToneSubtle
+	selected, disabled, named := false, false, false
 	switch {
 	case !action.running:
-		label, tooltip, tone, disabled = "Unavailable", action.status.Message, ui.ToneError, true
-		if tooltip == "" {
-			tooltip = "The plugin is not running."
-		}
+		label, tone, disabled = unavailable, ui.ToneError, true
+		tooltip = cmp.Or(action.status.Message, cardT(tr, "cc.service.not_running", "The plugin is not running."))
 	case action.status.Busy:
-		label, tooltip, tone, disabled = "Working", "The service is changing state.", ui.ToneAccent, true
+		label, tone, disabled = cardT(tr, "cc.service.working", "Working"), ui.ToneAccent, true
+		tooltip = cardT(tr, "cc.service.changing", "The service is changing state.")
 	case !action.hasStatus || action.status.State == v1.ServiceStateUnknown:
-		label, disabled = "Checking", true
+		disabled = true
 	case action.status.State == v1.ServiceStateActive:
-		label, selected, tone = "On", true, ui.ToneNormal
+		label, selected, named, tone = cardT(tr, "cc.on", "On"), true, true, ui.ToneNormal
+		tooltip = cardT(tr, "cc.service.toggle_off", "Activate to turn it off.")
 	case action.status.State == v1.ServiceStateInactive:
-		label = "Off"
+		label, named = cardT(tr, "cc.off", "Off"), true
+		tooltip = cardT(tr, "cc.service.toggle_on", "Activate to turn it on.")
 	case action.status.State == v1.ServiceStateUnavailable:
-		label, tooltip, tone, disabled = "Unavailable", action.status.Message, ui.ToneError, true
-		if tooltip == "" {
-			tooltip = "The service is unavailable."
-		}
+		label, tone, disabled = unavailable, ui.ToneError, true
+		tooltip = cmp.Or(action.status.Message, cardT(tr, "cc.service.service_unavailable", "The service is unavailable."))
 	case action.status.State == v1.ServiceStateError:
-		label, tone, disabled = "Error", ui.ToneError, true
-		tooltip = action.status.Message
-		if tooltip == "" {
-			tooltip = "Open details and refresh status before changing state."
-		} else {
-			tooltip += " Open details and refresh status before changing state."
-		}
+		label, tone, disabled = cardT(tr, "cc.service.error", "Error"), ui.ToneError, true
+		tooltip = strings.TrimSpace(action.status.Message + " " + cardT(tr, "cc.service.error_hint", "Open details and refresh status before changing state."))
 	default:
-		label, disabled = "Checking", true
+		disabled = true
 	}
-	if action.status.State != v1.ServiceStateError {
-		if action.status.Message != "" && tooltip != "" && action.status.Message != tooltip {
-			tooltip += " " + action.status.Message
-		} else if action.status.Message != "" {
-			tooltip = action.status.Message
-		}
+	if message := action.status.Message; message != "" && !strings.Contains(tooltip, message) {
+		tooltip += " " + message
 	}
-	if tooltip != "" {
-		tooltip = action.label + ": " + tooltip
-	} else {
-		tooltip = action.label + ": " + label + ". Activate to toggle."
-	}
+	tooltip = action.label + ": " + tooltip
 	displayLabel := label
-	if label == "On" || label == "Off" {
+	if named {
 		displayLabel = action.label + " " + label
 	}
 	actionID := "cc:plugin-service:" + action.pluginID + ":" + action.serviceID + ":" + action.action
 	n := ccHomePill(width, action.icon, displayLabel, actionID, selected)
-	if displayLabel != label {
+	if named {
 		// In a crowded row the state would be the part cut off, so the pill
 		// keeps the name alone, as Night does: its fill and tooltip say which.
 		natural := *n

@@ -401,14 +401,6 @@ func rasterRuns(runs []shapedFaceRun, size int) (Mask, error) {
 	return Mask{Alpha: mask, Color: colorImg, Baseline: baseline, Advance: w}, nil
 }
 
-// runBox reports the run's advance width, line height, and baseline offset,
-// all rounded outward to whole pixels.
-func runBox(out shaping.Output) (width, height, baseline int) {
-	ascent := out.LineBounds.Ascent.Ceil()
-	descent := (-out.LineBounds.Descent).Ceil()
-	return out.Advance.Ceil(), ascent + descent, ascent
-}
-
 // glyphOutline returns the vector outline for a glyph.
 func glyphOutline(face *font.Face, gid font.GID) (font.GlyphOutline, error) {
 	outline, ok := face.GlyphDataOutline(gid)

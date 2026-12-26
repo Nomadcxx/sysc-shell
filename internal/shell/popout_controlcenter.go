@@ -343,7 +343,8 @@ func (h *PanelHost) activateControlCentre(r *Registry, n *ui.Node) bool {
 			return false
 		}
 		level := int(n.Value)
-		r.scheduleControl(h, func() error { return brightness.SetDisplay(id, level) })
+		r.scheduleValue(h, n.Action, level, func() error { return brightness.SetDisplay(id, level) })
+		r.rebuildPanel(h)
 		return true
 	}
 	var target PanelID
@@ -412,11 +413,16 @@ func (h *PanelHost) activateControlCentre(r *Registry, n *ui.Node) bool {
 		if audio == nil {
 			return false
 		}
-		state, ok := audio.CachedState()
+		state, ok := r.shownAudio()
 		if !ok {
 			return false
 		}
-		r.scheduleControl(h, func() error { return audio.SetMute(!state.Muted) })
+		want, value := !state.Muted, 0
+		if want {
+			value = 1
+		}
+		r.scheduleValue(h, n.Action, value, func() error { return audio.SetMute(want) })
+		r.rebuildPanel(h)
 		return true
 	case "cc:volume":
 		audio := r.audio
@@ -424,7 +430,8 @@ func (h *PanelHost) activateControlCentre(r *Registry, n *ui.Node) bool {
 			return false
 		}
 		level := int(n.Value)
-		r.scheduleControl(h, func() error { return audio.Set(level) })
+		r.scheduleValue(h, n.Action, level, func() error { return audio.Set(level) })
+		r.rebuildPanel(h)
 		return true
 	case "cc:brightness":
 		brightness := r.brightness
@@ -432,7 +439,8 @@ func (h *PanelHost) activateControlCentre(r *Registry, n *ui.Node) bool {
 			return false
 		}
 		level := int(n.Value)
-		r.scheduleControl(h, func() error { return brightness.Set(level) })
+		r.scheduleValue(h, n.Action, level, func() error { return brightness.Set(level) })
+		r.rebuildPanel(h)
 		return true
 	case "session-lock", "session-logout", "session-suspend", "session-display-off", "session-reboot", "session-poweroff":
 		r.scheduleControl(h, r.sessionActionRunnerLocked(n.Action))
@@ -443,7 +451,7 @@ func (h *PanelHost) activateControlCentre(r *Registry, n *ui.Node) bool {
 			return false
 		}
 		run := r.runArgv
-		r.scheduleControl(h, func() error {
+		r.scheduleLatest(h, "cc:profile", func() error {
 			if err := run(powerProfileSetArgv(name)); err != nil {
 				return err
 			}

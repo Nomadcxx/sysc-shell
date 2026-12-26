@@ -228,9 +228,6 @@ func (m *trayMenu) focusedID() int32 {
 	return nodes[f].ID
 }
 
-// closeFocused reports whether the focused row is the shell's own Close row.
-func (m *trayMenu) closeFocused() bool { return m.focusedID() == trayCloseMenuID }
-
 // activateFocused returns the focused row's ID. The reserved Close row is
 // accepted alongside the application's own ids; the caller separates them,
 // because the reserved one must never be sent as a menu.select.

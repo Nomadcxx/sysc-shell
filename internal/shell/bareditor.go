@@ -494,18 +494,6 @@ func (h *PanelHost) barApply(r *Registry, laneName string, items []config.Item) 
 	return true
 }
 
-func barSetLane(bar config.Bar, name string, items []config.Item) config.Bar {
-	switch name {
-	case "left":
-		bar.Left = items
-	case "center":
-		bar.Center = items
-	case "right":
-		bar.Right = items
-	}
-	return bar
-}
-
 // barMoveWithinLane shifts a top-level chip one place along its lane. A member
 // inside a group moves within that group instead, which is the only movement
 // that means anything for one.
