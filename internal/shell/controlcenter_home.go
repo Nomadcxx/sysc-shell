@@ -63,11 +63,15 @@ func ccHome(r *Registry, h *PanelHost) *ui.Node {
 			_, dnd = r.notify.dndState(now)
 		}
 		if r.audio != nil {
-			audio, audioOK = r.audio.CachedState()
+			audio, audioOK = r.shownAudio()
 		}
 		if r.brightness != nil {
 			brightness, brightnessOK = r.brightness.CachedState()
+			brightness.Level = r.shownValue("cc:brightness", brightness.Level)
 			displays = r.brightness.CachedDisplays()
+			for i := range displays {
+				displays[i].Level = r.shownValue("cc:brightness:"+displays[i].ID, displays[i].Level)
+			}
 		}
 		media = r.mediaState
 	}

@@ -377,7 +377,7 @@ func ccAudio(r *Registry, h *PanelHost) *ui.Node {
 	state, ok := services.AudioState{}, false
 	snap, ready := services.AudioSnapshot{}, false
 	if r != nil && r.audio != nil {
-		state, ok = r.audio.CachedState()
+		state, ok = r.shownAudio()
 		snap, ready = r.audio.Mixer(), r.audio.MixerReady()
 	}
 	return ccAudioPage(h, ccT(h, r), state, ok, snap, ready)

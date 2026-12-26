@@ -294,6 +294,8 @@ type Registry struct {
 	weatherClock func() time.Time
 	// sound plays the shell's cues; nil until the first cue with sounds on.
 	sound cuePlayer
+	// controlWrites holds the write queue of each panel control, by key.
+	controlWrites map[string]*controlWrite
 	// newSoundPlayer makes it. Tests replace it with a counting player.
 	newSoundPlayer func() cuePlayer
 	// runArgvOutput captures stdout of powerprofilesctl list. Tests replace it.
@@ -1379,6 +1381,9 @@ func (r *Registry) stepAudio(action string) error {
 	if err != nil {
 		return err
 	}
+	r.mu.Lock()
+	r.forgetValues("cc:volume", "cc:mute")
+	r.mu.Unlock()
 	st := r.audio.State()
 	r.OSD().Show(OSDView{Kind: osdAudio, Level: st.Level, Muted: st.Muted})
 	return nil
@@ -1404,6 +1409,9 @@ func (r *Registry) stepBrightness(action string) error {
 	if err != nil {
 		return err
 	}
+	r.mu.Lock()
+	r.forgetValues("cc:brightness")
+	r.mu.Unlock()
 	r.OSD().Show(OSDView{Kind: osdBrightness, Level: r.brightness.Level()})
 	return nil
 }
@@ -1790,7 +1798,12 @@ func (r *Registry) relayAudioOSD(audio *services.Audio) {
 			if !ok {
 				return
 			}
-			r.OSD().Show(OSDView{Kind: osdAudio, Level: st.Level, Muted: st.Muted})
+			r.mu.Lock()
+			here := r.changedHere("cc:volume", "cc:mute")
+			r.mu.Unlock()
+			if !here {
+				r.OSD().Show(OSDView{Kind: osdAudio, Level: st.Level, Muted: st.Muted})
+			}
 			r.mu.Lock()
 			out, open := r.rebuildControlCentreLocked()
 			r.mu.Unlock()
@@ -1816,7 +1829,12 @@ func (r *Registry) relayBrightnessOSD(brightness *services.Brightness) {
 			if !ok {
 				return
 			}
-			r.OSD().Show(OSDView{Kind: osdBrightness, Level: st.Level})
+			r.mu.Lock()
+			here := r.changedHere("cc:brightness")
+			r.mu.Unlock()
+			if !here {
+				r.OSD().Show(OSDView{Kind: osdBrightness, Level: st.Level})
+			}
 			r.mu.Lock()
 			out, open := r.rebuildControlCentreLocked()
 			changed := r.repaintBarsLocked()

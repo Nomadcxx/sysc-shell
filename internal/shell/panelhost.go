@@ -3127,8 +3127,12 @@ func (h *PanelHost) handle(r *Registry) func(wayland.Event) bool {
 				}
 				return !wasActive
 			}
-			if h.sliderDrag != nil {
-				ui.SliderAt(h.sliderDrag, h.hoverX)
+			if n := h.sliderDrag; n != nil {
+				before := int(n.Value)
+				ui.SliderAt(n, h.hoverX)
+				if liveSlider(n.Action) && int(n.Value) != before {
+					h.commitSlider(r, n)
+				}
 				return true
 			}
 			if h.scrollDrag != nil {
