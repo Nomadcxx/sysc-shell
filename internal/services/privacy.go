@@ -197,12 +197,15 @@ func (g privacyGraph) snapshot() (PrivacySnapshot, error) {
 		}
 		switch {
 		case audioCaptureClass(consumer.class):
+			if sourceOK && audioOutputNode(source) {
+				continue // It records what is playing, not a microphone.
+			}
 			if !sourceOK || source.state != "running" || !audioSourceNode(source, true) {
 				snapshot.MicrophoneUnknown = true
 				continue
 			}
-			formFactor, _ := privacyDeviceMetadata(source, devices)
-			switch audioSourceKind(formFactor) {
+			formFactor, api := privacyDeviceMetadata(source, devices)
+			switch audioSourceKind(formFactor, api) {
 			case privacyMicrophone:
 				snapshot.MicrophoneActive = true
 				if consumer.applicationName == "" {
@@ -264,8 +267,8 @@ func markUnknownPrivacyLink(snapshot *PrivacySnapshot, videoPaths map[PrivacyVid
 	switch {
 	case audioSourceNode(source, sourceOK):
 		if source.state == "running" {
-			formFactor, _ := privacyDeviceMetadata(source, devices)
-			if audioSourceKind(formFactor) != privacyNotMicrophone {
+			formFactor, api := privacyDeviceMetadata(source, devices)
+			if audioSourceKind(formFactor, api) != privacyNotMicrophone {
 				snapshot.MicrophoneUnknown = true
 			}
 		}
@@ -314,6 +317,10 @@ func privacyRelevantNodeClass(class string) bool {
 
 func audioSourceNode(node privacyNode, exists bool) bool {
 	return exists && (node.class == "Audio/Source" || strings.HasPrefix(node.class, "Audio/Source/"))
+}
+
+func audioOutputNode(node privacyNode) bool {
+	return node.class == "Audio/Sink" || strings.HasPrefix(node.class, "Stream/Output/")
 }
 
 func videoSourceNode(node privacyNode, exists bool) bool {
@@ -374,15 +381,21 @@ const (
 	privacyNotMicrophone
 )
 
-func audioSourceKind(formFactor string) audioSourceClassification {
+// audioSourceKind treats a hardware input as a microphone unless its form factor
+// says otherwise: built-in audio reports "internal", a webcam "webcam", and many
+// USB microphones report nothing. A virtual source stays unclassified; the
+// capture that feeds it is a link of its own.
+func audioSourceKind(formFactor, api string) audioSourceClassification {
 	switch formFactor {
-	case "microphone", "headset", "hands-free", "handsfree", "handset":
+	case "microphone", "headset", "hands-free", "handsfree", "handset", "internal", "webcam":
 		return privacyMicrophone
 	case "headphone", "headphones", "speaker", "line", "monitor", "tv", "radio", "streaming":
 		return privacyNotMicrophone
-	default:
-		return privacyUnclassifiedSource
 	}
+	if api == "alsa" || api == "bluez5" {
+		return privacyMicrophone
+	}
+	return privacyUnclassifiedSource
 }
 
 // Privacy follows the PipeWire graph through one long-lived pw-dump monitor for
