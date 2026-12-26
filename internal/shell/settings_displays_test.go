@@ -12,6 +12,7 @@ import (
 	"github.com/Nomadcxx/sysc-shell/internal/displays"
 	"github.com/Nomadcxx/sysc-shell/internal/platform/niri"
 	"github.com/Nomadcxx/sysc-shell/internal/settings"
+	"github.com/Nomadcxx/sysc-shell/internal/theme"
 	"github.com/Nomadcxx/sysc-shell/internal/ui"
 )
 
@@ -379,6 +380,32 @@ func TestDisplaysLayoutKeepsEveryControlVisible(t *testing.T) {
 				t.Errorf("%v at scale %d: %q runs past the panel edge: %v", tc.out, tc.scale, nameOf(b), b.Bounds)
 			}
 		}
+	}
+}
+
+// Two monitors add the row that picks one. Its dropdown was a little taller
+// than the row, which stopped the layout there: the page showed nothing below
+// "Display".
+func TestDisplaysPageLaysOutWithTwoMonitors(t *testing.T) {
+	t.Parallel()
+	for _, density := range []theme.Density{theme.DensityMini, theme.DensityCompact, theme.DensityDefault, theme.DensityComfortable, theme.DensitySpacious} {
+		reg, host, fake := displaysPage(t, 120, ui.Rect{W: 2560, H: 1440})
+		reg.mu.Lock()
+		host.theme.Metrics, _ = theme.MetricsFor(density)
+		reg.mu.Unlock()
+		snapshot := displaysTestSnapshot()
+		snapshot.Outputs = append(snapshot.Outputs, displaysTestOutput("DP-3"))
+		reg.applyDisplaysSnapshot(fake, snapshot)
+		reg.mu.Lock()
+		if err := host.configure(host.logicalW, host.logicalH, host.scale120); err != nil {
+			t.Errorf("%s: %v", density, err)
+		}
+		for _, n := range walk(host.root) {
+			if strings.HasPrefix(n.Action, "displays:") && n.Bounds.H <= 0 {
+				t.Errorf("%s: %q has no size", density, nameOf(n))
+			}
+		}
+		reg.mu.Unlock()
 	}
 }
 
