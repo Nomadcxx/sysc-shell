@@ -1093,7 +1093,7 @@ func ccCalendar(r *Registry, h *PanelHost) *ui.Node {
 			day := &ui.Node{Kind: ui.KindText, Text: fmt.Sprintf("%d", cell.Day), CenterX: true, Tabular: true}
 			switch {
 			case cell.Today:
-				day.Tone = ui.ToneAccent
+				day = calendarToday(day, cellW)
 			case !cell.InMonth:
 				day.Tone = ui.ToneSubtle
 			}

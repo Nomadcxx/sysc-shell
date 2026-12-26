@@ -254,7 +254,7 @@ func TestConsentCardReadsAnOldGrantWithItsMeaning(t *testing.T) {
 func TestTheConsentCardStatesTheBoundaryInForce(t *testing.T) {
 	declared := &catalog.Filesystem{Read: []string{"~/.local/share/opencode"}, ReadWrite: []string{"~/.cache/Proton"}}
 	sockets := &catalog.Filesystem{Sockets: []string{"session-bus", "/run/docker.sock"}}
-	const files = "It can read ~/.local/share/opencode and change ~/.cache/Proton, and no other files of yours."
+	const files = "It can read ~/.local/share/opencode. It can change ~/.cache/Proton. It can reach no other files of yours."
 	const session = " This kernel cannot hold it to its declared sockets, so it can still reach your session and start programs through it."
 	const signals = " It can also signal your other programs."
 	const network = " Network access is not restricted."

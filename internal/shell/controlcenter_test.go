@@ -2615,6 +2615,10 @@ func TestCalendarPageGridColumnsAlign(t *testing.T) {
 							ri, ci, cell.Bounds.X, cell.Bounds.W, header[ci].Bounds.X, cellW)
 					}
 					label := cell.Children[0].Children[0]
+					// Today's number sits in a filled pill.
+					if label.Kind == ui.KindCapsule {
+						label = findNode(label, func(n *ui.Node) bool { return n.Kind == ui.KindText })
+					}
 					if label.Kind != ui.KindText {
 						t.Fatalf("row %d cell %d leads with %s, want its label", ri, ci, label.Kind)
 					}

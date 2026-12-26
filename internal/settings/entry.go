@@ -81,7 +81,10 @@ type Entry struct {
 	// start from. A text field could always be cleared, so this is what a menu
 	// has to carry in its place.
 	EmptyLabel string
-	Min, Max   int
+	// Example is what an empty text field shows, dimmed: a value this setting
+	// would accept. Without one the field repeats its own label.
+	Example  string
+	Min, Max int
 	// Step is the slider or stepper increment for numeric settings. Zero keeps
 	// the default increment of one.
 	Step int

@@ -1680,7 +1680,7 @@ func TestSettingsDropdownsAndSegmentsMatchAppearance(t *testing.T) {
 	if err := ui.LayoutColumn(h.root, h.place.Panel, settingsMeasure(h)); err != nil {
 		t.Fatalf("layout Wallpaper: %v", err)
 	}
-	for _, name := range []string{"Scaling", "Frame cap", "When occluded"} {
+	for _, name := range []string{"Scaling", "Frame rate limit", "Video when covered"} {
 		var seg *ui.Node
 		for _, n := range walk(h.root) {
 			if n.Kind == ui.KindSegmented && n.Name == name {

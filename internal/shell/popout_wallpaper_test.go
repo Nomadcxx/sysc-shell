@@ -1058,7 +1058,7 @@ func TestWallpaperEmptyStatesOfferAnAction(t *testing.T) {
 	}
 
 	h.search = ui.NewField("zzzz")
-	if text, action := state(); !strings.Contains(text, `match "zzzz"`) || action != "wallpaper-clear-search" {
+	if text, action := state(); !strings.Contains(text, "match “zzzz”") || action != "wallpaper-clear-search" {
 		t.Errorf("search: %q / %q", text, action)
 	}
 	if !h.wallpaperAction(reg, &ui.Node{Action: "wallpaper-clear-search"}) || wallpaperSearch(h) != "" {

@@ -33,7 +33,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 	r := &Registry{entries: []Entry{
 		{
 			Path: "bar.enabled", Label: "Enabled", Section: "Bar", Page: "Appearance", Group: "Surface",
-			Describe: "Draw the bar on every output.",
+			Describe: "Show the bar on every screen.",
 			Kind:     KindBool,
 			Get:      getBool(func(c config.Config) bool { return c.Bar.Enabled }),
 			Set:      setBool("bar.enabled", func(c *config.Config, b bool) { c.Bar.Enabled = b }),
@@ -120,7 +120,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		},
 		{
 			Path: "appearance.source", Label: "Theme source", Section: "Appearance", Group: "Colours & mode",
-			Describe: "Where the palette is seeded from.",
+			Describe: "Where the shell's colours come from.",
 			Kind:     KindEnum, Options: sources,
 			Get: func(c config.Config) string { return c.ThemeGen.Source },
 			Set: setEnum("appearance.source", sources, func(c *config.Config, v string) {
@@ -134,7 +134,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		// to pick one than typing it.
 		{
 			Path: "appearance.palette", Label: "Colour palette", Section: "Appearance", Group: "Colours & mode",
-			Describe: "A bundled palette. Choosing one also sets the source to palette.",
+			Describe: "Pick a built-in palette. This also switches the source to Palette.",
 			Kind:     KindEnum,
 			Options:  theme.PaletteNames(),
 			Get: func(c config.Config) string {
@@ -152,7 +152,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		},
 		{
 			Path: "appearance.scheme", Label: "Colour scheme", Section: "Appearance", Group: "Colours & mode",
-			Describe: "The Material scheme the palette is generated through.",
+			Describe: "How bold or muted the generated colours are.",
 			Kind:     KindEnum,
 			Options:  schemeOptions, OptionLabels: schemeLabels,
 			Legacy: []string{cfg.ThemeGen.Scheme},
@@ -161,7 +161,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		},
 		{
 			Path: "appearance.mode", Label: "Colour mode", Section: "Appearance", Group: "Colours & mode",
-			Describe: "Light or dark resolution of the same palette.",
+			Describe: "Use the dark or the light version of your colours.",
 			Kind:     KindEnum,
 			Options:  themeModes,
 			Get:      func(c config.Config) string { return c.ThemeGen.Mode },
@@ -171,7 +171,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		// integer control, so there is no float setting kind.
 		{
 			Path: "appearance.preset", Label: "Visual preset", Section: "Appearance", Group: "Style & layout",
-			Describe: "The bundled composition the theme starts from. Every axis stays overridable.",
+			Describe: "A starting point for the overall look. You can still change each setting below.",
 			Kind:     KindEnum,
 			Options:  presetNames,
 			Get:      func(c config.Config) string { return string(c.Theme.Preset) },
@@ -191,7 +191,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		},
 		{
 			Path: "appearance.density", Label: "Control density", Section: "Appearance", Group: "Style & layout",
-			Describe: "How much room controls take. Every surface derives from it.",
+			Describe: "How roomy buttons and lists are, everywhere in the shell.",
 			Kind:     KindEnum,
 			Options:  densityNames,
 			Legacy:   []string{string(theme.DensityStandard)},
@@ -215,7 +215,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		},
 		{
 			Path: "appearance.font-scale", Label: "Text scale", Section: "Appearance", Group: "Typography & fonts",
-			Describe: "Text size as a percentage of the preset's.",
+			Describe: "Make all text larger or smaller.",
 			Kind:     KindInt,
 			Min:      theme.FontScaleMin, Max: theme.FontScaleMax,
 			Get: getInt(func(c config.Config) int { return c.Theme.FontScale }),
@@ -224,7 +224,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		},
 		{
 			Path: "appearance.font-weight", Label: "Text weight", Section: "Appearance", Group: "Typography & fonts",
-			Describe: "Stroke weight for interface text.",
+			Describe: "How thick interface text is.",
 			Kind:     KindInt,
 			Min:      theme.FontWeightMin, Max: theme.FontWeightMax,
 			Get: getInt(func(c config.Config) int { return c.Theme.FontWeight }),
@@ -233,7 +233,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		},
 		{
 			Path: "appearance.radius", Label: "Surface corner radius", Section: "Appearance", Group: "Corners & shape",
-			Describe: "Corner radius for panels and cards.",
+			Describe: "How rounded panels and cards are.",
 			Kind:     KindInt,
 			Min:      theme.RadiusFloor, Max: theme.RadiusMax,
 			Get: getInt(func(c config.Config) int { return c.Theme.Radius }),
@@ -244,7 +244,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		},
 		{
 			Path: "appearance.input-radius", Label: "Control corner radius", Section: "Appearance", Group: "Corners & shape",
-			Describe: "Corner radius for interactive elements: fields, switches and buttons.",
+			Describe: "How rounded buttons, fields and switches are.",
 			Kind:     KindInt,
 			Min:      theme.RadiusFloor, Max: theme.RadiusMax,
 			Get: getInt(func(c config.Config) int { return c.Theme.InputRadius }),
@@ -265,7 +265,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		},
 		{
 			Path: "appearance.motion-speed", Label: "Animation speed", Section: "Appearance", Group: "Animation",
-			Describe: "How quickly motion runs compared with the preset.",
+			Describe: "How fast animations run.",
 			Kind:     KindInt,
 			Min:      theme.SpeedMin, Max: theme.SpeedMax,
 			Get: getInt(func(c config.Config) int { return c.Theme.MotionSpeed }),
@@ -355,14 +355,14 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		},
 		{
 			Path: "panels.gap", Label: "Panel gap", Section: "Panels", Group: "Placement",
-			Describe: "Offset from the bar edge.",
+			Describe: "Space between the bar and an open panel.",
 			Kind:     KindInt, Min: 0, Max: 64,
 			Get: getInt(func(c config.Config) int { return c.Panels.Gap }),
 			Set: setInt("panels.gap", 0, 64, func(c *config.Config, n int) { c.Panels.Gap = n }),
 		},
 		{
 			Path: "panels.padding", Label: "Panel padding", Section: "Panels", Group: "Placement",
-			Describe: "Inset from the output edge, used when a panel is clamped.",
+			Describe: "Space kept between a panel and the edge of the screen.",
 			Kind:     KindInt, Min: 0, Max: 64,
 			Get: getInt(func(c config.Config) int { return c.Panels.Padding }),
 			Set: setInt("panels.padding", 0, 64, func(c *config.Config, n int) { c.Panels.Padding = n }),
@@ -421,13 +421,14 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		{
 			Path: "session.locker", Label: "Locker", Section: "Session", Group: "Lock",
 			Describe: "Command that locks the session. Empty hides the lock action.",
+			Example:  "sysc-lock",
 			Kind:     KindString,
 			Get:      func(c config.Config) string { return c.Session.Locker },
 			Set:      setString(func(c *config.Config, v string) { c.Session.Locker = v }),
 		},
 		{
 			Path: "session.polkit_agent", Label: "Authentication agent", Section: "Session", Group: "Authentication",
-			Describe: "Whether sysc-shell registers as the session's polkit authentication agent.",
+			Describe: "Let the shell show the password prompt when an app needs admin rights.",
 			Kind:     KindEnum, Options: []string{"auto", "on", "off"},
 			Get: func(c config.Config) string { return c.Session.PolkitAgent },
 			Set: setEnum("session.polkit_agent", []string{"auto", "on", "off"},
@@ -443,6 +444,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		{
 			Path: "idle.delay", Label: "Delay", Section: "Session", Group: "When idle",
 			Describe: "How long to wait after idle. Used by screensaver or lock, not by Display Power.",
+			Example:  "10m",
 			Kind:     KindString,
 			Get: func(c config.Config) string {
 				if c.Idle.Lock > 0 {
@@ -455,6 +457,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		{
 			Path: "idle.blank_ac", Label: "Blank on AC", Section: "Session", Group: "Display Power",
 			Describe: "How long after idle to blank the display on AC power. Empty or 0 disables.",
+			Example:  "10m",
 			Kind:     KindString,
 			Get: func(c config.Config) string {
 				if c.Idle.BlankAc > 0 {
@@ -467,6 +470,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		{
 			Path: "idle.blank_battery", Label: "Blank on battery", Section: "Session", Group: "Display Power",
 			Describe: "How long after idle to blank the display on battery. Empty or 0 disables.",
+			Example:  "5m",
 			Kind:     KindString,
 			Get: func(c config.Config) string {
 				if c.Idle.BlankBattery > 0 {
@@ -479,6 +483,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		{
 			Path: "idle.suspend_ac", Label: "Suspend on AC", Section: "Session", Group: "Display Power",
 			Describe: "How long after idle to suspend on AC power. Empty or 0 disables.",
+			Example:  "1h",
 			Kind:     KindString,
 			Get: func(c config.Config) string {
 				if c.Idle.SuspendAc > 0 {
@@ -491,6 +496,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		{
 			Path: "idle.suspend_battery", Label: "Suspend on battery", Section: "Session", Group: "Display Power",
 			Describe: "How long after idle to suspend on battery. Empty or 0 disables.",
+			Example:  "15m",
 			Kind:     KindString,
 			Get: func(c config.Config) string {
 				if c.Idle.SuspendBattery > 0 {
@@ -579,6 +585,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		{
 			Path: "night-light.start", Label: "Start", Section: "Night Light", Group: "Custom times",
 			Describe: "Local time when the night schedule begins (HH:MM).",
+			Example:  "20:00",
 			Kind:     KindString,
 			Get:      func(c config.Config) string { return c.NightLight.Start },
 			Set:      setNightLight("night-light.start", func(n *config.NightLight, v string) error { n.Start = v; return nil }),
@@ -586,13 +593,15 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		{
 			Path: "night-light.end", Label: "End", Section: "Night Light", Group: "Custom times",
 			Describe: "Local time when the night schedule ends (HH:MM).",
+			Example:  "06:30",
 			Kind:     KindString,
 			Get:      func(c config.Config) string { return c.NightLight.End },
 			Set:      setNightLight("night-light.end", func(n *config.NightLight, v string) error { n.End = v; return nil }),
 		},
 		{
 			Path: "weather.city", Label: "City", Section: "Weather", Group: "Place", Kind: KindString,
-			Describe: "Place name the forecast service geocodes. Setting it clears the coordinates.",
+			Describe: "Your town or city. This replaces any coordinates below.",
+			Example:  "Paris",
 			Get:      func(c config.Config) string { return c.Weather.City },
 			Set: setPlaceLabel("weather.city", func(c *config.Config, v string) {
 				hadCity := c.Weather.City != ""
@@ -612,7 +621,8 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		},
 		{
 			Path: "weather.latitude", Label: "Latitude", Section: "Weather", Group: "Place", Kind: KindString,
-			Describe: "Degrees north, -90 through 90. Setting it clears the city.",
+			Describe: "Use instead of a city: -90 to 90, north is positive.",
+			Example:  "48.85",
 			Get:      getCoordinate(func(c config.Config) float64 { return c.Weather.Latitude }),
 			Set: setFloat("weather.latitude", -90, 90, func(c *config.Config, f float64) {
 				c.Weather.Latitude = f
@@ -622,7 +632,8 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		},
 		{
 			Path: "weather.longitude", Label: "Longitude", Section: "Weather", Group: "Place", Kind: KindString,
-			Describe: "Degrees east, -180 through 180. Setting it clears the city.",
+			Describe: "Use instead of a city: -180 to 180, east is positive.",
+			Example:  "2.35",
 			Get:      getCoordinate(func(c config.Config) float64 { return c.Weather.Longitude }),
 			Set: setFloat("weather.longitude", -180, 180, func(c *config.Config, f float64) {
 				c.Weather.Longitude = f
@@ -632,7 +643,8 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		},
 		{
 			Path: "weather.location", Label: "Label", Section: "Weather", Group: "Place", Kind: KindString,
-			Describe: "Display name for the place. It never feeds the request; the coordinates do that.",
+			Describe: "The name to show for this place. It does not change the forecast.",
+			Example:  "Paris",
 			Get:      func(c config.Config) string { return c.Weather.Location },
 			Set:      setPlaceLabel("weather.location", func(c *config.Config, v string) { c.Weather.Location = v }),
 		},
@@ -666,7 +678,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		},
 		{
 			Path: "wallpaper.image-directory", Label: "Image library", Section: "Wallpaper", Group: "Library",
-			Describe: "Directory the picker scans for stills. A leading tilde is expanded when it is opened.",
+			Describe: "Folder your picture wallpapers are in.",
 			Kind:     KindPath,
 			Get:      func(c config.Config) string { return c.Wallpaper.ImageDirectory },
 			Set: setFilledString("wallpaper.image-directory",
@@ -674,7 +686,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		},
 		{
 			Path: "wallpaper.video-directory", Label: "Video library", Section: "Wallpaper", Group: "Library",
-			Describe: "Directory the picker scans for video wallpapers.",
+			Describe: "Folder your video wallpapers are in.",
 			Kind:     KindPath,
 			Get:      func(c config.Config) string { return c.Wallpaper.VideoDirectory },
 			Set: setFilledString("wallpaper.video-directory",
@@ -682,7 +694,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		},
 		{
 			Path: "wallpaper.scale", Label: "Scaling", Section: "Wallpaper", Group: "Playback", Kind: KindEnum,
-			Describe: "How a wallpaper fills an output.",
+			Describe: "How a wallpaper fits the screen.",
 			Options:  wallpaperScales,
 			Get:      func(c config.Config) string { return c.Wallpaper.Scale },
 			Set:      setEnum("wallpaper.scale", wallpaperScales, func(c *config.Config, v string) { c.Wallpaper.Scale = v }),
@@ -694,8 +706,8 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 			Set:      setBool("wallpaper.loop", func(c *config.Config, b bool) { c.Wallpaper.Loop = b }),
 		},
 		{
-			Path: "wallpaper.fps", Label: "Frame cap", Section: "Wallpaper", Group: "Playback", Kind: KindEnum,
-			Describe: "Frames per second the playback engine is held to.",
+			Path: "wallpaper.fps", Label: "Frame rate limit", Section: "Wallpaper", Group: "Playback", Kind: KindEnum,
+			Describe: "Most frames per second a video wallpaper may use. Lower saves power.",
 			Options:  wallpaperFPS,
 			Get:      getInt(func(c config.Config) int { return c.Wallpaper.FPS }),
 			Set: setEnum("wallpaper.fps", wallpaperFPS, func(c *config.Config, v string) {
@@ -705,7 +717,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		},
 		{
 			Path: "wallpaper.fade", Label: "Cross-fade", Section: "Wallpaper", Group: "Transition", Kind: KindBool,
-			Describe: "Fade between wallpapers instead of cutting.",
+			Describe: "Fade from one wallpaper to the next.",
 			Get:      getBool(func(c config.Config) bool { return c.Wallpaper.Fade }),
 			Set:      setBool("wallpaper.fade", func(c *config.Config, b bool) { c.Wallpaper.Fade = b }),
 		},
@@ -718,15 +730,15 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 				func(c *config.Config, f float64) { c.Wallpaper.FadeDuration = f }),
 		},
 		{
-			Path: "wallpaper.hidden", Label: "When occluded", Section: "Wallpaper", Group: "Playback", Kind: KindEnum,
-			Describe: "What the playback engine does while the wallpaper cannot be seen.",
+			Path: "wallpaper.hidden", Label: "Video when covered", Section: "Wallpaper", Group: "Playback", Kind: KindEnum,
+			Describe: "What to do with a video wallpaper when windows cover it.",
 			Options:  wallpaperHidden,
 			Get:      func(c config.Config) string { return c.Wallpaper.Hidden },
 			Set:      setEnum("wallpaper.hidden", wallpaperHidden, func(c *config.Config, v string) { c.Wallpaper.Hidden = v }),
 		},
 		{
 			Path: "wallpaper.cycle-enabled", Label: "Automatic cycling", Section: "Wallpaper", Group: "Automatic cycling", Kind: KindBool,
-			Describe: "Advance assigned wallpapers on a global schedule.",
+			Describe: "Change the wallpaper on a schedule.",
 			Get:      getBool(func(c config.Config) bool { return c.Wallpaper.CycleEnabled }),
 			Set:      setBool("wallpaper.cycle-enabled", func(c *config.Config, b bool) { c.Wallpaper.CycleEnabled = b }),
 		},
@@ -739,7 +751,8 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		},
 		{
 			Path: "wallpaper.cycle-interval", Label: "Interval", Section: "Wallpaper", Group: "Automatic cycling", Kind: KindString,
-			Describe: "How often assigned wallpapers change, as a duration such as 30m (minimum 1m).",
+			Describe: "How often the wallpaper changes, such as 30m or 2h. At least 1m.",
+			Example:  "30m",
 			Get:      func(c config.Config) string { return c.Wallpaper.CycleInterval.String() },
 			Set: write(func(c *config.Config, v string) error {
 				d, err := time.ParseDuration(strings.TrimSpace(v))
@@ -752,7 +765,8 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		},
 		{
 			Path: "wallpaper.cycle-time", Label: "Daily time", Section: "Wallpaper", Group: "Automatic cycling", Kind: KindString,
-			Describe: "Local time to change wallpapers each day, in HH:MM form.",
+			Describe: "Time of day to change the wallpaper, such as 08:30.",
+			Example:  "08:30",
 			Get:      func(c config.Config) string { return c.Wallpaper.CycleTime },
 			Set: write(func(c *config.Config, v string) error {
 				value := strings.TrimSpace(v)
@@ -766,7 +780,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		},
 		{
 			Path: "wallpaper.pause-covered", Label: "When covered", Section: "Wallpaper", Group: "When covered or idle", Kind: KindBool,
-			Describe: "Pause the wallpaper while a window covers this output.",
+			Describe: "Pause the wallpaper while a window covers this screen.",
 			Get:      getBool(func(c config.Config) bool { return c.Wallpaper.PauseCovered }),
 			Set:      setBool("wallpaper.pause-covered", func(c *config.Config, b bool) { c.Wallpaper.PauseCovered = b }),
 		},
@@ -806,6 +820,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		{
 			Path: "terminal-art.palette", Label: "Default palette", Section: "Terminal Art", Group: "Effects",
 			Describe: "The sysc-Go palette Terminal Art starts on.",
+			Example:  "nord",
 			Kind:     KindString,
 			Get:      func(c config.Config) string { return c.TerminalArt.Palette },
 			Set: write(func(c *config.Config, v string) error {
@@ -1111,8 +1126,8 @@ func seedFor(source, seed string, custom []string) string {
 // bundled themes, so it is a picker rather than a free-text field.
 func seedEntry(cfg config.Config, custom, names []string) Entry {
 	e := Entry{
-		Path: "appearance.seed", Label: "Theme input", Section: "Appearance", Group: "Colours & mode",
-		Describe: "What the source reads: an image path, a colour, a stock theme, or a palette name.",
+		Path: "appearance.seed", Label: "Source value", Section: "Appearance", Group: "Colours & mode",
+		Describe: "The picture, colour, stock theme or palette name to use, depending on the source above.",
 		Kind:     KindString,
 		Get:      func(c config.Config) string { return c.ThemeGen.Seed },
 		Set:      setString(func(c *config.Config, v string) { c.ThemeGen.Seed = v }),

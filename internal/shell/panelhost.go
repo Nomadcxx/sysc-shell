@@ -4829,6 +4829,9 @@ func (r *Registry) rebuildPanel(h *PanelHost) {
 	if h.id == PanelNotifications {
 		r.syncNotificationsSize(h)
 	}
+	if h.id == PanelSession {
+		r.syncSessionSize(h)
+	}
 	if h.id == PanelKeyboardLayout {
 		h.focusKeyboardLayout(r.niriSnapshot.Layouts)
 	}
@@ -5054,6 +5057,28 @@ func (r *Registry) sessionSurfaceHeight(h *PanelHost) int {
 		return target
 	}
 	return ht
+}
+
+// syncSessionSize refits an open session panel. The battery reading can land
+// after the panel opens, and a panel sized without it cut its card off.
+func (r *Registry) syncSessionSize(h *PanelHost) {
+	if h.ensureText() != nil {
+		return
+	}
+	height := r.sessionSurfaceHeight(h)
+	if height == h.place.Panel.H {
+		return
+	}
+	h.place.Panel.H = height
+	old := h.rect
+	h.rect = h.place.Rect()
+	if old == h.rect || r.panelHosts[h.id] != h {
+		return
+	}
+	if h.logicalW > 0 {
+		h.logicalW, h.logicalH = h.rect.W, h.rect.H
+	}
+	r.sendPanelPlacementLocked(h)
 }
 
 func notificationsSurfaceHeight(h *PanelHost) int {

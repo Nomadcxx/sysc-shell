@@ -47,8 +47,11 @@ func mediaBody(r *Registry, h *PanelHost) *ui.Node {
 	}
 	children := []*ui.Node{
 		mediaNowPlaying(r, h, state, m),
-		h.sayTree(mediaTransport(state, m)),
-		h.sayTree(mediaPositionPlayers(state, position, players, m)),
+		h.sayTree(mediaPlayback(state, position, m)),
+	}
+	// One player is the one already playing: a list of it is no choice.
+	if len(players) > 1 {
+		children = append(children, h.sayTree(mediaPlayers(state, players, m)))
 	}
 	return &ui.Node{Kind: ui.KindColumn, Gap: theme.MarginL, Children: children}
 }
@@ -99,13 +102,6 @@ func mediaNowPlaying(r *Registry, h *PanelHost, state services.MediaState, m the
 	}
 }
 
-func mediaTransport(state services.MediaState, m theme.Metrics) *ui.Node {
-	return monitorCard(m, []*ui.Node{
-		monitorCardTitle("Transport", 0),
-		{Kind: ui.KindRow, Gap: theme.MarginM, Children: mediaTransportButtons(state, true)},
-	})
-}
-
 func mediaButton(icon, action, name string, enabled bool) *ui.Node {
 	n := centreIconButton(icon, action, name)
 	if !enabled {
@@ -114,7 +110,9 @@ func mediaButton(icon, action, name string, enabled bool) *ui.Node {
 	return n
 }
 
-func mediaPositionPlayers(state services.MediaState, position int64, players []services.Player, m theme.Metrics) *ui.Node {
+// mediaPlayback is the page's one set of controls: the position between its
+// elapsed and total times, and the buttons under it.
+func mediaPlayback(state services.MediaState, position int64, m theme.Metrics) *ui.Node {
 	var control *ui.Node
 	if state.CanSeek && state.LengthUS > 0 {
 		control = &ui.Node{
@@ -129,17 +127,17 @@ func mediaPositionPlayers(state services.MediaState, position int64, players []s
 		}
 		control = &ui.Node{Kind: ui.KindMeter, Width: ccSliderW, Value: value, Absent: state.LengthUS <= 0}
 	}
-	rows := []*ui.Node{
-		monitorCardTitle("Position", 0),
-		{Kind: ui.KindRow, Gap: theme.MarginM, Children: []*ui.Node{
-			control,
-			{Kind: ui.KindText, Text: mediaTime(position) + " / " + mediaTime(state.LengthUS),
-				MinWidthText: "00:00 / 00:00", Tabular: true},
-		}},
-		monitorCardTitle("Players", 0),
+	at := func(us int64) *ui.Node {
+		return &ui.Node{Kind: ui.KindText, Text: mediaTime(us), MinWidthText: "00:00", Tabular: true, TextRole: theme.RoleCaption}
 	}
-	rows = append(rows, mediaPlayerRows(state, players, m)...)
-	return monitorCard(m, rows)
+	return monitorCard(m, []*ui.Node{
+		{Kind: ui.KindRow, Gap: theme.MarginM, CenterY: true, Children: []*ui.Node{at(position), control, at(state.LengthUS)}},
+		{Kind: ui.KindRow, Gap: theme.MarginM, Children: mediaTransportButtons(state, true)},
+	})
+}
+
+func mediaPlayers(state services.MediaState, players []services.Player, m theme.Metrics) *ui.Node {
+	return monitorCard(m, append([]*ui.Node{monitorCardTitle("Players", 0)}, mediaPlayerRows(state, players, m)...))
 }
 
 func mediaPlayerRows(state services.MediaState, players []services.Player, m theme.Metrics) []*ui.Node {

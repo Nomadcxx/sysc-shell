@@ -73,8 +73,8 @@ func TestControlCentreMediaPageIsNoLongerDisabled(t *testing.T) {
 	if page == nil || !mediaTreeHasText(page, "Track") || findAction(page, "media:playpause") == nil {
 		t.Fatalf("media page does not contain the now-playing and transport controls: %#v", page)
 	}
-	if len(page.Children) != 3 {
-		t.Fatalf("media page has %d cards, want now-playing, transport, and position/players", len(page.Children))
+	if len(page.Children) != 2 {
+		t.Fatalf("media page has %d cards, want now-playing and playback for a single player", len(page.Children))
 	}
 	art := findNode(page, func(n *ui.Node) bool {
 		return n.Width == mediaArtBox && n.Height == mediaArtBox && n.Shape == ui.ShapeMedium
@@ -351,7 +351,10 @@ func TestMediaControlReleaseSurvivesSnapshotTreeRebuild(t *testing.T) {
 func TestMediaBodyPlayerClickPrefers(t *testing.T) {
 	const bus = "org.mpris.MediaPlayer2.player"
 	state := services.MediaState{Available: true, Player: bus, Identity: "Player"}
-	r, h := mediaTestRegistry(t, state, []services.Player{{Bus: bus, Identity: "Player", Active: true}})
+	r, h := mediaTestRegistry(t, state, []services.Player{
+		{Bus: bus, Identity: "Player", Active: true},
+		{Bus: "org.mpris.MediaPlayer2.other", Identity: "Other"},
+	})
 	r.mu.Lock()
 	h.section = "media"
 	page := ccPage(r, h)

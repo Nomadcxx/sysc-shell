@@ -106,10 +106,11 @@ func TestEverySettingIsTranslated(t *testing.T) {
 	if len(entries) == 0 || len(entries) != len(localized) {
 		t.Fatalf("got %d settings and %d in Japanese", len(entries), len(localized))
 	}
+	// A template's label is the name of the program it writes for.
 	for i, e := range entries {
 		for what, pair := range map[string][2]string{"label": {e.Label, localized[i].Label}, "description": {e.Describe, localized[i].Describe}} {
 			english, shown := pair[0], pair[1]
-			if english != "" && shown == english && catalog["phrase."+english] == "" {
+			if english != "" && !strings.HasPrefix(e.Path, "theme.templates.") && shown == english && catalog["phrase."+english] == "" {
 				t.Errorf("%s has an untranslated %s: %q", e.Path, what, english)
 			}
 		}

@@ -56,13 +56,17 @@ func calendarGrid(month, today time.Time) Calendar {
 func clockTree(now time.Time, monthDelta int, th Theme, tr translateFunc) *ui.Node {
 	view := calendarMonth(now, monthDelta)
 	g := calendarGrid(view, now)
+	// The month sits between its arrows at one width, so they never move.
+	monthW := max(panelTargetSize(PanelClock).W-2*th.Metrics.PanelPadding-2*th.Metrics.CompactControl-2*theme.MarginM, 0)
 	header := dateText(tr, view, "month", "January 2006")
 	col := &ui.Node{Kind: ui.KindColumn, Gap: theme.MarginM, Padding: th.Metrics.PanelPadding, Children: []*ui.Node{
-		{Kind: ui.KindText, Text: now.Format("15:04"), Name: "time"},
+		{Kind: ui.KindText, Text: now.Format("15:04"), Name: "time", TextRole: theme.RolePage},
 		{Kind: ui.KindText, Text: dateText(tr, now, "full", "Monday, 2 January")},
 		{Kind: ui.KindRow, Gap: theme.MarginM, Children: []*ui.Node{
 			calendarArrow("chevron_left", "cal-prev", "Previous month", th),
-			{Kind: ui.KindText, Text: header},
+			{Kind: ui.KindColumn, Width: monthW, Height: th.Metrics.CompactControl, Children: []*ui.Node{
+				{Kind: ui.KindText, Text: header, TextRole: theme.RoleTitle, CenterX: true, CenterY: true},
+			}},
 			calendarArrow("chevron_right", "cal-next", "Next month", th),
 		}},
 	}}
@@ -80,8 +84,8 @@ func clockTree(now time.Time, monthDelta int, th Theme, tr translateFunc) *ui.No
 			n := &ui.Node{Kind: ui.KindText, Text: fmt.Sprintf("%d", cell.Day), CenterX: true, Tabular: true}
 			switch {
 			case cell.Today:
-				n.Tone = ui.ToneAccent
 				n.Action = "today"
+				n = calendarToday(n, cellW)
 			case !cell.InMonth:
 				n.Tone = ui.ToneSubtle
 			}
@@ -101,6 +105,15 @@ func clockSurfaceHeight(h *PanelHost) int {
 		return panelTargetSize(PanelClock).H
 	}
 	return ht
+}
+
+// calendarToday sets the day on a filled pill. Coloured digits alone were
+// easy to miss among thirty others.
+func calendarToday(day *ui.Node, cellW int) *ui.Node {
+	day.TextRole = theme.RoleLabel
+	return &ui.Node{Kind: ui.KindCapsule, Width: cellW, Fill: ui.FillAccent, Shape: ui.ShapeStadium, Children: []*ui.Node{
+		{Kind: ui.KindColumn, Width: cellW, Children: []*ui.Node{day}},
+	}}
 }
 
 // calendarCell is one grid column: a fixed-width box holding its content

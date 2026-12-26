@@ -801,3 +801,19 @@ func TestRunSessionActionLaunchesOffTheRegistryLock(t *testing.T) {
 	}
 	close(release)
 }
+
+// The battery reading can arrive after the panel opens. The surface has to
+// grow with it, or the panel is cut off below the heading.
+func TestSessionPanelGrowsWhenTheBatteryArrives(t *testing.T) {
+	reg, h := newSessionHost(t, "swaylock")
+	before := h.place.Panel.H
+	reg.UpdateMetrics(services.Snapshot{Battery: &metrics.BatterySnapshot{
+		Present: true, Charge: 0.84, ChargeValid: true, State: metrics.BatteryDischarging,
+	}})
+	reg.mu.Lock()
+	defer reg.mu.Unlock()
+	reg.rebuildPanel(h)
+	if h.place.Panel.H <= before || h.rect.H != h.place.Panel.H {
+		t.Fatalf("panel height = %d (surface %d) after the battery arrived, was %d", h.place.Panel.H, h.rect.H, before)
+	}
+}

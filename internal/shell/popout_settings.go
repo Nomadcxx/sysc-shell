@@ -1852,6 +1852,9 @@ func settingsField(h *PanelHost, e settings.Entry, raw string, width int) *ui.No
 		h.fields[e.Path] = f
 	}
 	n := f.Node(e.Label)
+	if e.Example != "" {
+		n.Placeholder = "e.g. " + e.Example
+	}
 	n.Action = "set:" + e.Path
 	n.Width = width
 	n.Padding = h.metrics().ButtonPadding
