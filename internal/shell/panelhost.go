@@ -288,7 +288,9 @@ type PanelHost struct {
 	pointerX, pointerY float64
 	pointerKnown       bool
 	sliderDragged      bool
-	pressed            string
+	// builtSection is the section the current tree was built for.
+	builtSection string
+	pressed      string
 	// pointer is the resolved hover/press state, kept as stable keys so it
 	// survives the tree rebuilds that replace every node.
 	pointer                  interaction
@@ -402,6 +404,8 @@ type PanelHost struct {
 	pluginManagerSourceWarning  bool
 	pluginManagerRemoveConfirm  string
 	pluginManagerError          string
+	pluginSourceAddError        string
+	pluginSourceRemoveConfirm   string
 	pluginManagerExpanded       map[string]bool
 	pluginUpdateAllNeedsConsent []string
 
@@ -1624,6 +1628,7 @@ func (r *Registry) spawnPanelLocked(id PanelID, output uint32, trig Trigger, gen
 		h.fitPowerPlacement()
 	}
 	h.root = r.panelTree(h)
+	h.builtSection = h.section
 	r.queueFilesPanelImages(h)
 	if id == PanelSession {
 		_ = h.ensureText()
@@ -3536,9 +3541,9 @@ func (h *PanelHost) keyInput(r *Registry, k ui.KeyInput) (changed bool) {
 		h.afterPluginStoreScroll(r)
 		return true
 	case keyPageUp:
-		return h.scrollBodyBy(-max(h.logicalH, 1))
+		return h.scrollBodyBy(-h.scrollPage())
 	case keyPageDown:
-		return h.scrollBodyBy(max(h.logicalH, 1))
+		return h.scrollBodyBy(h.scrollPage())
 	case keySpace, keyEnter:
 		if n := h.focused(); n != nil && h.anim != nil && ui.Animated(n) {
 			if key := n.StableKey(); key != "" {
@@ -3657,6 +3662,15 @@ func (h *PanelHost) scrollBy(delta int) bool {
 // aim with, and a panel can hold chrome scrollables beside its content: the
 // Settings pane's rail is one, and tree order would hand every page key to
 // it. The wheel still goes to whatever is under the pointer.
+// scrollPage is how far Page Up and Page Down move: the viewport less a strip
+// that stays on screen, so no row is skipped.
+func (h *PanelHost) scrollPage() int {
+	if s := scrollBody(h.root); s != nil && s.Bounds.H > 0 {
+		return max(s.Bounds.H*9/10, 1)
+	}
+	return max(h.logicalH, 1)
+}
+
 func (h *PanelHost) scrollBodyBy(delta int) bool {
 	return h.scrollByOn(scrollBody(h.root), delta)
 }
@@ -3681,8 +3695,10 @@ func (h *PanelHost) scrollByOn(s *ui.Node, delta int) bool {
 // tree order hands the offset to whichever was built first. The keyed body
 // wins when the tree has one; otherwise the first scrollable does.
 func scrollBody(root *ui.Node) *ui.Node {
-	if s := keyedScroll(root, settingsBodyKey); s != nil {
-		return s
+	for _, key := range []string{settingsBodyKey, settingsSearchBodyKey} {
+		if s := keyedScroll(root, key); s != nil {
+			return s
+		}
 	}
 	return findScroll(root)
 }
@@ -4337,6 +4353,15 @@ func (h *PanelHost) activate(r *Registry) bool {
 		r.rebuildPanel(h)
 		return true
 	}
+	if section, ok := strings.CutPrefix(n.Action, "search-section:"); ok {
+		h.showSettingsSection(r, section)
+		h.focusByAction("section:" + section)
+		return true
+	}
+	if id, ok := strings.CutPrefix(n.Action, "search-plugin:"); ok {
+		h.showInstalledPlugin(r, id)
+		return true
+	}
 	if page, ok := strings.CutPrefix(n.Action, "page:"); ok {
 		h.invalidateSettingsBrowse()
 		h.settingsPage, h.settingsScrollTop = page, true
@@ -4686,14 +4711,11 @@ func (r *Registry) rebuildPanel(h *PanelHost) {
 			focusedKind = focused.Kind
 		}
 	}
-	// Tree replacement ends transient gestures; focus, editors and scroll
-	// positions are restored independently below.
-	h.sliderDrag, h.scrollDrag, h.fieldDrag = nil, nil, nil
-	h.sliderDragged = false
-	h.drag.Cancel()
-	h.pressed = ""
-	h.pointer.setPress("")
+	// A gesture belongs to a node of the outgoing tree. It ends here and is
+	// taken up again below by the same control, if the new tree has it.
+	gesture := h.takeGesture()
 	h.root = r.panelTree(h)
+	h.restoreScrolls(gesture)
 	if h.id == PanelFiles {
 		h.filesOwner = r.files
 	}
@@ -4742,7 +4764,7 @@ func (r *Registry) rebuildPanel(h *PanelHost) {
 			}
 		}
 	}
-	if h.id == PanelSettings && !restoredFocus {
+	if h.id == PanelSettings && !restoredFocus && !h.focusSettingsSibling(focusedKey) {
 		h.roving.Set(0)
 	}
 	// After the restore: the Preview button that was pressed is gone from an
@@ -4762,6 +4784,7 @@ func (r *Registry) rebuildPanel(h *PanelHost) {
 	if h.logicalW > 0 {
 		_ = h.configure(h.logicalW, h.logicalH, h.scale120)
 	}
+	h.restoreGesture(gesture)
 	if h.stopAnim != nil {
 		r.startSurfaceFrames(h)
 	}
@@ -5273,6 +5296,45 @@ func (h *PanelHost) focusByName(name string) {
 			return
 		}
 	}
+}
+
+func (h *PanelHost) focusByAction(action string) bool {
+	for i, n := range h.focus {
+		if n != nil && n.Action == action {
+			h.roving.Set(i)
+			return true
+		}
+	}
+	return false
+}
+
+// focusSettingsSibling moves the keyboard to another control of the row whose
+// focused one went away: Reset leaves once the value is the default, a
+// stepper's arrow leaves at its limit, and a plugin's button leaves while the
+// store works on it.
+func (h *PanelHost) focusSettingsSibling(key string) bool {
+	if strings.HasPrefix(key, "plugin") {
+		_, id, _ := strings.Cut(key, ":")
+		return h.focusByAction("plugins-settings:"+id) || h.focusByAction("plugins-tab:"+h.pluginManagerTab)
+	}
+	for _, prefix := range []string{"reset:", "step:up:", "step:down:"} {
+		path, ok := strings.CutPrefix(key, prefix)
+		if !ok {
+			continue
+		}
+		for _, sibling := range []string{"step:down:", "step:up:", "set:", "reset:"} {
+			if h.focusByAction(sibling + path) {
+				return true
+			}
+		}
+		for i, n := range h.focus {
+			if n != nil && strings.HasPrefix(n.Action, "pick:"+path+"=") {
+				h.roving.Set(i)
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (h *PanelHost) setFocus(n *ui.Node) {
@@ -5856,8 +5918,14 @@ func focusInput(k ui.KeyInput) bool {
 // revealFocusRing uses the existing scroll clamp, with the renderer's outer
 // envelope. Virtual focus entries can be fresh nodes without arranged bounds.
 func (h *PanelHost) revealFocusRing() bool {
+	return h.focusVisible && h.revealFocusedNode()
+}
+
+// revealFocusedNode scrolls the focused control into view whether or not its
+// ring shows, for a jump that lands on it.
+func (h *PanelHost) revealFocusedNode() bool {
 	target := h.focused()
-	if !h.focusVisible || target == nil {
+	if target == nil {
 		return false
 	}
 	var box ui.Rect

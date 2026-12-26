@@ -144,7 +144,7 @@ func TestPluginStoreRemoveNeedsInlineConfirmation(t *testing.T) {
 	reg.mu.Lock()
 	host.pluginStoreDetail = pluginStoreKey(listing)
 	reg.rebuildPanel(host)
-	pluginStoreActivateAction(t, reg, host, "store-primary")
+	pluginStoreActivateAction(t, reg, host, "store-remove")
 	reg.mu.Unlock()
 	if !pluginStoreHasText(host.root, "Remove Timer?") || pluginStoreFindAction(host.root, "store-confirm") == nil {
 		t.Fatal("Remove did not expand an inline confirmation")

@@ -99,7 +99,11 @@ func ccHomeIdentity(r *Registry, h *PanelHost, identity ccIdentity, width int) *
 		{Kind: ui.KindText, Text: cardT(tr, "cc.uptime", "Uptime") + " " + ccText(identity.Uptime), TextRole: theme.RoleCaption},
 	}
 	if h != nil && h.errLabel != "" {
-		rows = append([]*ui.Node{{Kind: ui.KindText, Text: h.errLabel, Tone: ui.ToneError}}, rows...)
+		// The card has a fixed height, so a failure takes the lines under the
+		// name and wraps there; on one line its cause was cut off.
+		note := h.wrappedText(h.errLabel, theme.RoleCaption, ui.ToneError, max(width-2*m.CardPadding-ccAvatarSize-theme.MarginL, 1), 3)
+		note.Role, note.Name = "status", h.errLabel
+		rows = []*ui.Node{rows[0], note}
 	}
 	card := monitorCard(m, []*ui.Node{{Kind: ui.KindRow, Gap: theme.MarginL, CenterY: true, Children: []*ui.Node{
 		ccAvatar(r, h, identity),
@@ -201,12 +205,12 @@ func ccHomeToggles(r *Registry, h *PanelHost, body int, caffeine bool, wallsStat
 		children = append(children, night)
 	}
 	for _, action := range pluginActions {
-		children = append(children, ccPluginQuickAction(w, action))
+		children = append(children, ccPluginQuickAction(h, w, action))
 	}
 	return &ui.Node{Kind: ui.KindRow, Height: ccHomeToggleH, Gap: ccHomeGap, Children: children}
 }
 
-func ccPluginQuickAction(width int, action pluginQuickAction) *ui.Node {
+func ccPluginQuickAction(h *PanelHost, width int, action pluginQuickAction) *ui.Node {
 	label, tooltip, tone := "Checking", "Waiting for the plugin to report service status.", ui.ToneSubtle
 	selected, disabled := false, false
 	switch {
@@ -253,10 +257,19 @@ func ccPluginQuickAction(width int, action pluginQuickAction) *ui.Node {
 	}
 	displayLabel := label
 	if label == "On" || label == "Off" {
-		displayLabel = "Guard " + label
+		displayLabel = action.label + " " + label
 	}
 	actionID := "cc:plugin-service:" + action.pluginID + ":" + action.serviceID + ":" + action.action
 	n := ccHomePill(width, action.icon, displayLabel, actionID, selected)
+	if displayLabel != label {
+		// In a crowded row the state would be the part cut off, so the pill
+		// keeps the name alone, as Night does: its fill and tooltip say which.
+		natural := *n
+		natural.Width = 0
+		if w, _, err := ui.Measure(&natural, h.measureText()); err == nil && w > width {
+			n = ccHomePill(width, action.icon, action.label, actionID, selected)
+		}
+	}
 	n.Name = action.label + ": " + label
 	n.Tooltip = tooltip
 	if tone == ui.ToneError {

@@ -1469,9 +1469,20 @@ func (r *Registry) ByPath(path string) *Entry {
 	return nil
 }
 
+// MatchWords reports whether every lower-case word appears in some text.
+func MatchWords(words []string, texts ...string) bool {
+	all := strings.ToLower(strings.Join(texts, "\n"))
+	for _, word := range words {
+		if !strings.Contains(all, word) {
+			return false
+		}
+	}
+	return true
+}
+
 func (r *Registry) Search(q string) []Entry {
-	q = strings.ToLower(q)
-	if q == "" {
+	words := strings.Fields(strings.ToLower(q))
+	if len(words) == 0 {
 		return nil
 	}
 	var out []Entry
@@ -1480,10 +1491,9 @@ func (r *Registry) Search(q string) []Entry {
 		// the explanation rather than in the label, so matching labels alone
 		// hides the setting that would have answered them. The path is
 		// searched as well: in a localized registry it is the one English
-		// string every row still carries.
-		if strings.Contains(strings.ToLower(e.Label), q) ||
-			strings.Contains(strings.ToLower(e.Describe), q) ||
-			strings.Contains(strings.ToLower(e.Path), q) {
+		// string every row still carries. Every word has to be somewhere in
+		// the entry, so "dark mode" finds "Colour mode: light or dark".
+		if MatchWords(words, e.Label, e.Describe, e.Path) {
 			out = append(out, e)
 		}
 	}

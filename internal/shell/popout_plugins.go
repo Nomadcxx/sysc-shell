@@ -456,13 +456,15 @@ func pluginManagerInstalledTree(r *Registry, h *PanelHost, metrics theme.Metrics
 	if h.pluginManagerError != "" {
 		lead = append(lead, &ui.Node{Kind: ui.KindText, Text: h.pluginManagerError, Tone: ui.ToneError, MaxWidth: inner, Multiline: true})
 	}
+	// An update applied since, from here or from the store, needs no review.
+	h.pluginUpdateAllNeedsConsent = slices.DeleteFunc(h.pluginUpdateAllNeedsConsent, func(key string) bool {
+		listing, ok := pluginStoreFind(r.pluginStoreSnapshot.Listings, key)
+		return !ok || !listing.UpdateAvailable
+	})
 	if len(h.pluginUpdateAllNeedsConsent) > 0 {
 		lead = append(lead, &ui.Node{Kind: ui.KindText, Text: "These updates need review", TextRole: theme.RoleLabel})
 		for _, key := range h.pluginUpdateAllNeedsConsent {
-			listing, ok := pluginStoreFind(r.pluginStoreSnapshot.Listings, key)
-			if !ok {
-				continue
-			}
+			listing, _ := pluginStoreFind(r.pluginStoreSnapshot.Listings, key)
 			name := listing.Entry.LocalizedName(r.pluginsManagerLocale(h))
 			if name == "" {
 				name = listing.Entry.ID
@@ -479,7 +481,7 @@ func pluginManagerInstalledTree(r *Registry, h *PanelHost, metrics theme.Metrics
 	rows := pluginManagerRows(r)
 	var installed []*ui.Node
 	if len(rows) == 0 {
-		installed = append(installed, &ui.Node{Kind: ui.KindText, Text: "No installed plugins", TextRole: theme.RoleCaption, Tone: ui.ToneSubtle})
+		installed = append(installed, &ui.Node{Kind: ui.KindText, Text: cardT(hostT(h), "plugins.empty", "No plugins installed yet. Browse plugins to add one."), TextRole: theme.RoleCaption, Tone: ui.ToneSubtle})
 	}
 	for i, row := range rows {
 		if i > 0 {
@@ -582,8 +584,6 @@ func pluginManagerInstalledRow(r *Registry, h *PanelHost, row pluginManagerRow, 
 			provenance = "local override"
 		case listing.Status == store.StatusUnlisted:
 			provenance = "managed, unlisted"
-		case listing.Installed != nil:
-			provenance = "managed install"
 		}
 	}
 	// A plugin in the user root already reads "Local" on its badge.
@@ -596,18 +596,25 @@ func pluginManagerInstalledRow(r *Registry, h *PanelHost, row pluginManagerRow, 
 		versionText = "v" + versionText
 	}
 
-	// Trailing actions: update and roll back as labelled buttons, because the
-	// version is the information; the rest as symbols beside the switch.
+	expanded := h.pluginManagerExpanded[id]
+	progress := r.pluginOps[id]
+
+	// The row keeps what needs an answer: an update, a failure, an approval,
+	// and the switch. The rest folds away under one button, because a line of
+	// near-identical symbols made every plugin look like it needed attention.
 	var actions []*ui.Node
-	if listing != nil && listing.UpdateAvailable {
+	switch {
+	case progress != "":
+		// Nothing else can be asked of a plugin while the store works on it.
+		actions = append(actions, &ui.Node{Kind: ui.KindText, Text: progress, TextRole: theme.RoleCaption, Tone: ui.ToneAccent, Role: "status"})
+	case listing != nil && listing.UpdateAvailable:
 		release := listing.Entry.Version
 		if listing.Resolution.Release != nil {
 			release = listing.Resolution.Release.Version
 		}
-		actions = append(actions, pluginManagerButton("plugins-update:"+id, fmt.Sprintf(cardT(hostT(h), "plugins.update_to", "Update to v%s"), release), metrics))
-	}
-	if listing != nil && listing.Installed != nil && listing.Installed.Previous != nil {
-		actions = append(actions, pluginManagerButton("plugins-rollback:"+id, fmt.Sprintf(cardT(hostT(h), "plugins.rollback_to", "Roll back to v%s"), listing.Installed.Previous.Version), metrics))
+		update := pluginManagerButton("plugins-update:"+id, fmt.Sprintf(cardT(hostT(h), "plugins.update_to", "Update to v%s"), release), metrics)
+		update.Fill = ui.FillAccent
+		actions = append(actions, update)
 	}
 	var status plugin.Status
 	if row.candidate != nil && r.plugins != nil {
@@ -615,23 +622,14 @@ func pluginManagerInstalledRow(r *Registry, h *PanelHost, row pluginManagerRow, 
 	}
 	failing := row.candidate != nil && (row.candidate.Err != nil || status.Failure != "" ||
 		status.State == plugin.StateFailed || status.State == plugin.StateDegraded || status.State == plugin.StateIncompatible)
-	if failing {
+	if failing && progress == "" {
 		actions = append(actions, pluginManagerIconButton("plugin-retry:"+id, "Retry "+name, "refresh", metrics))
 	}
 	consent := pluginConsentLine(h, status.Consent)
-	if consent.ask {
+	if consent.ask && progress == "" {
 		actions = append(actions, pluginManagerButton("plugins-approve:"+id, cardT(hostT(h), "plugins.approve", "Approve"), metrics))
 	}
-	if row.candidate != nil && len(row.candidate.Manifest.Settings) > 0 {
-		label := cardT(hostT(h), "plugins.plugin_settings", "Plugin settings")
-		if h.pluginManagerExpanded[id] {
-			label = cardT(hostT(h), "plugins.hide_settings", "Hide settings")
-		}
-		actions = append(actions, pluginManagerIconButton("plugins-settings:"+id, label, "settings", metrics))
-	}
-	if listing != nil && listing.Installed != nil {
-		actions = append(actions, pluginManagerIconButton("plugins-remove:"+id, fmt.Sprintf(cardT(hostT(h), "plugins.remove_name", "Remove %s"), name), "delete", metrics))
-	}
+	actions = append(actions, pluginManagerExpander(h, row, name, expanded, metrics))
 	canToggle := listing != nil && listing.Installed != nil
 	if row.candidate != nil && row.candidate.Err == nil {
 		canToggle = true
@@ -671,22 +669,36 @@ func pluginManagerInstalledRow(r *Registry, h *PanelHost, row pluginManagerRow, 
 	}, labelW, theme.MarginS)
 	label := &ui.Node{Kind: ui.KindColumn, Gap: theme.MarginXXS, Width: labelW, Children: []*ui.Node{heading}}
 	if description != "" {
-		label.Children = append(label.Children, &ui.Node{Kind: ui.KindText, Text: description, TextRole: theme.RoleCaption, Tone: ui.ToneSubtle, MaxWidth: labelW, Multiline: true})
+		label.Children = append(label.Children, h.wrappedText(description, theme.RoleCaption, ui.ToneSubtle, labelW, 2))
 	}
-	if len(required) > 0 {
-		label.Children = append(label.Children, &ui.Node{Kind: ui.KindText, Text: "Requires: " + strings.Join(required, ", "), TextRole: theme.RoleCaption, MaxWidth: labelW})
+	// Said on the folded row: a missing command, an unusual origin, and any
+	// approval or boundary that is not the ordinary confined one.
+	if missing := (plugin.Manifest{Requires: required}).MissingCommands(); len(missing) > 0 {
+		label.Children = append(label.Children, h.wrappedText(
+			fmt.Sprintf(cardT(hostT(h), "plugins.missing", "Needs %s, which is not installed."), strings.Join(missing, ", ")),
+			theme.RoleCaption, ui.ToneError, labelW, 0))
 	}
 	if provenance != "" {
 		label.Children = append(label.Children, &ui.Node{Kind: ui.KindText, Text: provenance, TextRole: theme.RoleCaption, Tone: ui.ToneSubtle})
 	}
+	var details []string
+	if len(required) > 0 {
+		details = append(details, fmt.Sprintf(cardT(hostT(h), "plugins.requires", "Requires: %s"), strings.Join(required, ", ")))
+	}
 	if consent.text != "" {
-		label.Children = append(label.Children, &ui.Node{Kind: ui.KindText, Text: consent.text, TextRole: theme.RoleCaption, Tone: consent.tone, MaxWidth: labelW, Multiline: true})
+		if status.Consent.State == plugin.ConsentApproved {
+			details = append(details, consent.text)
+		} else {
+			label.Children = append(label.Children, h.wrappedText(consent.text, theme.RoleCaption, consent.tone, labelW, 0))
+		}
 	}
 	signalAny := row.candidate != nil && row.candidate.Manifest.Filesystem != nil && row.candidate.Manifest.Filesystem.SignalAny
 	if boundary := pluginBoundaryLine(h, status.Boundary, signalAny); boundary != "" {
-		// A text node's Multiline only keeps breaks already in the string, so
-		// the sentence is wrapped at the label's width rather than cut.
-		label.Children = append(label.Children, h.wrappedText(boundary, theme.RoleCaption, ui.ToneSubtle, labelW, 0))
+		if status.Boundary == plugin.BoundaryConfined && !signalAny {
+			details = append(details, boundary)
+		} else {
+			label.Children = append(label.Children, h.wrappedText(boundary, theme.RoleCaption, ui.ToneSubtle, labelW, 0))
+		}
 	}
 	if failing {
 		detail := status.Failure
@@ -711,24 +723,71 @@ func pluginManagerInstalledRow(r *Registry, h *PanelHost, row pluginManagerRow, 
 	if actionsBelow {
 		children = []*ui.Node{lead, h.flowRows(actions, width, theme.MarginXS)}
 	}
-	if listing != nil && listing.Installed != nil && h.pluginManagerRemoveConfirm == id {
-		children = append(children, &ui.Node{Kind: ui.KindRow, PinEnd: true, Width: width, Height: metrics.CompactControl, Children: []*ui.Node{
-			{Kind: ui.KindText, Text: fmt.Sprintf(cardT(hostT(h), "plugins.remove_confirm", "Remove %s? Its settings and enabled state are kept."), name), TextRole: theme.RoleCaption},
-			{Kind: ui.KindRow, Gap: theme.MarginXS, Children: []*ui.Node{
-				pluginManagerButton("plugins-remove-cancel", cardT(hostT(h), "common.cancel", "Cancel"), metrics),
-				pluginManagerDestructive("plugins-remove-confirm:"+id, cardT(hostT(h), "plugins.remove", "Remove"), metrics),
-			}},
-		}})
-	}
-	if row.candidate != nil && h.pluginManagerExpanded[id] {
-		values := pluginSettingValues(r, id, row.candidate.Manifest.Settings)
-		for _, setting := range row.candidate.Manifest.Settings {
-			if plugin.SettingVisible(setting, values) {
-				children = append(children, pluginSettingRow(r, h, id, setting))
+	if expanded {
+		if row.candidate != nil {
+			values := pluginSettingValues(r, id, row.candidate.Manifest.Settings)
+			for _, setting := range row.candidate.Manifest.Settings {
+				if plugin.SettingVisible(setting, values) {
+					children = append(children, pluginSettingRow(r, h, id, setting))
+				}
 			}
 		}
+		for _, line := range details {
+			children = append(children, h.wrappedText(line, theme.RoleCaption, ui.ToneSubtle, width, 0))
+		}
+		if listing != nil && listing.Installed != nil && progress == "" && h.pluginManagerRemoveConfirm != id {
+			var manage []*ui.Node
+			if previous := listing.Installed.Previous; previous != nil {
+				manage = append(manage, pluginManagerButton("plugins-rollback:"+id, fmt.Sprintf(cardT(hostT(h), "plugins.rollback_to", "Roll back to v%s"), previous.Version), metrics))
+			}
+			remove := pluginManagerButton("plugins-remove:"+id, cardT(hostT(h), "plugins.remove", "Remove"), metrics)
+			remove.Name = fmt.Sprintf(cardT(hostT(h), "plugins.remove_name", "Remove %s"), name)
+			manage = append(manage, remove)
+			children = append(children, h.flowRows(manage, width, theme.MarginXS))
+		}
+	}
+	if listing != nil && listing.Installed != nil && h.pluginManagerRemoveConfirm == id {
+		children = append(children, pluginManagerConfirmRow(h,
+			fmt.Sprintf(cardT(hostT(h), "plugins.remove_confirm", "Remove %s? Its settings and enabled state are kept."), name),
+			"plugins-remove-cancel", "plugins-remove-confirm:"+id, width, metrics))
 	}
 	return &ui.Node{Kind: ui.KindColumn, Gap: theme.MarginS, Children: children}
+}
+
+// pluginManagerExpander folds a plugin's settings and particulars in and out.
+// It names what is inside, so a plugin with settings can be told from one
+// without before it is opened.
+func pluginManagerExpander(h *PanelHost, row pluginManagerRow, name string, expanded bool, metrics theme.Metrics) *ui.Node {
+	label, icon := cardT(hostT(h), "plugins.details", "Details"), "chevron_right"
+	if row.candidate != nil && len(row.candidate.Manifest.Settings) > 0 {
+		label = cardT(hostT(h), "section.Settings", "Settings")
+	}
+	if expanded {
+		icon = "expand_more"
+	}
+	n := pluginManagerButton("plugins-settings:"+row.id, "", metrics)
+	n.Name = name + ": " + label
+	n.Children = []*ui.Node{{Kind: ui.KindRow, Gap: theme.MarginXS, Children: []*ui.Node{
+		{Kind: ui.KindText, Text: label},
+		{Kind: ui.KindIcon, Icon: icon, IconSize: metrics.IconSmall},
+	}}}
+	return n
+}
+
+// pluginManagerConfirmRow asks about a removal in place, Cancel first.
+func pluginManagerConfirmRow(h *PanelHost, question, cancel, confirm string, width int, metrics theme.Metrics) *ui.Node {
+	buttons := &ui.Node{Kind: ui.KindRow, Gap: theme.MarginXS, Children: []*ui.Node{
+		pluginManagerButton(cancel, cardT(hostT(h), "common.cancel", "Cancel"), metrics),
+		pluginManagerDestructive(confirm, cardT(hostT(h), "plugins.remove", "Remove"), metrics),
+	}}
+	buttonsW, _, err := ui.Measure(buttons, h.measureText())
+	if err != nil {
+		buttonsW = width / 2
+	}
+	return &ui.Node{Kind: ui.KindRow, PinEnd: true, Width: width, Children: []*ui.Node{
+		h.wrappedText(question, theme.RoleCaption, ui.ToneNormal, max(width-buttonsW-theme.MarginL, 1), 0),
+		buttons,
+	}}
 }
 
 // pluginConsentRow is what a manager row says about a copy's approval.
@@ -816,29 +875,56 @@ func (r *Registry) approvePluginLocked(h *PanelHost, id string) {
 		r.rebuildPanel(h)
 		return
 	}
-	done, err := r.pluginStore.Approve(c.Source, id)
+	plugins := r.plugins
+	r.startPluginOpLocked(h, id, cardT(hostT(h), "plugins.approving", "Approving…"), func() (<-chan error, error) {
+		return r.pluginStore.Approve(c.Source, id)
+	}, func() error { return plugins.retry(id) })
+}
+
+// startPluginOpLocked queues one store operation on a plugin and shows text on
+// its row until the worker is done, so a slow download is not met with a
+// second press. Each step in then runs after a success, off Registry.mu. The
+// progress is the registry's: the operation outlives the panel that asked.
+func (r *Registry) startPluginOpLocked(h *PanelHost, id, text string, start func() (<-chan error, error), then ...func() error) {
+	if r.pluginOps[id] != "" {
+		return
+	}
+	done, err := start()
 	if err != nil {
 		h.pluginManagerError = err.Error()
 		r.rebuildPanel(h)
 		return
 	}
-	h.pluginManagerError = ""
-	plugins := r.plugins
+	if r.pluginOps == nil {
+		r.pluginOps = map[string]string{}
+	}
+	r.pluginOps[id] = text
+	r.rebuildPanel(h)
 	go func() {
-		err := <-done
-		if err == nil {
-			err = plugins.retry(id)
+		var err error
+		select {
+		case err = <-done:
+		case <-r.closed:
+			return
+		}
+		for _, step := range then {
+			if err == nil {
+				err = step()
+			}
 		}
 		r.mu.Lock()
-		if r.panelHosts[h.id] != h {
+		delete(r.pluginOps, id)
+		current := r.panelHosts[PanelSettings]
+		if current == nil {
 			r.mu.Unlock()
 			return
 		}
-		if err != nil {
-			h.pluginManagerError = err.Error()
+		// The worker publishes a store failure on the plugin's own row.
+		if listing, ok := pluginStoreListingForID(r.pluginStoreSnapshot.Listings, id); err != nil && (!ok || listing.Err == nil) {
+			current.pluginManagerError = err.Error()
 		}
-		r.rebuildPanel(h)
-		output, surface := h.output, panelSurfaceID(h.id)
+		r.rebuildPanel(current)
+		output, surface := current.output, panelSurfaceID(current.id)
 		r.mu.Unlock()
 		r.publishSurface(output, surface)
 	}()
@@ -888,6 +974,11 @@ func pluginManagerSourcesTree(r *Registry, h *PanelHost, metrics theme.Metrics) 
 	rows := []*ui.Node{{Kind: ui.KindText, Text: cardT(hostT(h), "plugins.sources_hint1", "Lower sources override higher ones when they offer the same plugin."), TextRole: theme.RoleCaption, Tone: ui.ToneSubtle, MaxWidth: inner, Multiline: true}}
 	for _, source := range sources {
 		rows = append(rows, pluginManagerSourceRow(h, source, stateByName[source.Name], inner, metrics))
+		if h.pluginSourceRemoveConfirm == source.Name {
+			rows = append(rows, pluginManagerConfirmRow(h,
+				fmt.Sprintf(cardT(hostT(h), "plugins.source_remove_confirm", "Remove %s? Plugins installed from it stay, without further updates."), pluginSourceLabel(source.Name)),
+				"plugins-source-remove-cancel", "plugins-source-remove-confirm:"+source.Name, inner, metrics))
+		}
 	}
 	if h.pluginManagerError != "" {
 		rows = append(rows, &ui.Node{Kind: ui.KindText, Text: h.pluginManagerError, Tone: ui.ToneError, MaxWidth: inner, Multiline: true})
@@ -905,6 +996,9 @@ func pluginManagerSourcesTree(r *Registry, h *PanelHost, metrics theme.Metrics) 
 			{Kind: ui.KindRow, Gap: theme.MarginS, Children: []*ui.Node{name, url}},
 			pluginManagerButton("plugins-source-add", cardT(hostT(h), "plugins.add_source", "Add source"), metrics),
 		}},
+	}
+	if h.pluginSourceAddError != "" {
+		add = append(add, h.wrappedText(h.pluginSourceAddError, theme.RoleCaption, ui.ToneError, inner, 0))
 	}
 	if h.pluginManagerSourceWarning {
 		add = append(add, &ui.Node{Kind: ui.KindCapsule, Fill: ui.FillContainerHighest, Shape: ui.ShapeMedium, Padding: metrics.CardPadding, Width: inner, Children: []*ui.Node{
@@ -1007,6 +1101,10 @@ func (r *Registry) handlePluginManager(h *PanelHost, n *ui.Node) bool {
 		return false
 	}
 	action := n.Action
+	if strings.HasPrefix(action, "plugin") {
+		// An error is about the last thing asked for, not everything after.
+		h.pluginManagerError = ""
+	}
 	switch action {
 	case "plugins-tab:installed":
 		h.pluginManagerTab = "installed"
@@ -1015,31 +1113,44 @@ func (r *Registry) handlePluginManager(h *PanelHost, n *ui.Node) bool {
 		return true
 	case "plugins-tab:sources":
 		h.pluginManagerTab = "sources"
-		h.pluginManagerError = ""
+		h.pluginManagerError, h.pluginSourceAddError = "", ""
 		r.rebuildPanel(h)
 		return true
 	case "plugins-browse":
 		r.openPluginStoreLocked(h, "", "")
 		return true
 	case "plugins-source-add":
-		h.pluginManagerSourceWarning = true
-		h.pluginManagerError = ""
-		r.rebuildPanel(h)
+		// Checked first: a warning about a source that cannot be added is a
+		// question with no right answer.
+		if _, _, ok := r.checkPluginSourceLocked(h); ok {
+			h.pluginManagerSourceWarning = true
+			r.rebuildPanel(h)
+			h.focusByAction("plugins-source-cancel")
+			h.revealFocusedNode()
+		}
 		return true
 	case "plugins-source-confirm":
 		r.confirmPluginSourceLocked(h)
 		return true
 	case "plugins-source-cancel":
 		h.pluginManagerSourceWarning = false
-		h.pluginManagerError = ""
 		r.rebuildPanel(h)
+		h.focusByAction("plugins-source-add")
 		return true
 	case "plugins-update-all":
 		r.updateAllPluginsLocked(h)
 		return true
 	case "plugins-remove-cancel":
+		id := h.pluginManagerRemoveConfirm
 		h.pluginManagerRemoveConfirm = ""
 		r.rebuildPanel(h)
+		h.focusByAction("plugins-remove:" + id)
+		return true
+	case "plugins-source-remove-cancel":
+		name := h.pluginSourceRemoveConfirm
+		h.pluginSourceRemoveConfirm = ""
+		r.rebuildPanel(h)
+		h.focusByAction("plugins-source-remove:" + name)
 		return true
 	case "plugin-rescan":
 		if r.plugins != nil {
@@ -1065,8 +1176,16 @@ func (r *Registry) handlePluginManager(h *PanelHost, n *ui.Node) bool {
 		r.refreshPluginStoreLocked(h)
 		return true
 	}
-	if id, ok := strings.CutPrefix(action, "plugins-source-remove:"); ok {
-		r.removePluginSourceLocked(h, id)
+	if name, ok := strings.CutPrefix(action, "plugins-source-remove:"); ok {
+		h.pluginSourceRemoveConfirm = name
+		r.rebuildPanel(h)
+		h.focusByAction("plugins-source-remove-cancel")
+		h.revealFocusedNode()
+		return true
+	}
+	if name, ok := strings.CutPrefix(action, "plugins-source-remove-confirm:"); ok {
+		h.pluginSourceRemoveConfirm = ""
+		r.removePluginSourceLocked(h, name)
 		return true
 	}
 	if key, ok := strings.CutPrefix(action, "plugins-review:"); ok {
@@ -1087,27 +1206,19 @@ func (r *Registry) handlePluginManager(h *PanelHost, n *ui.Node) bool {
 		return true
 	}
 	if id, ok := strings.CutPrefix(action, "plugins-rollback:"); ok {
-		if r.pluginStore == nil {
-			h.pluginManagerError = "plugin store unavailable"
-		} else if _, err := r.pluginStore.Rollback(id); err != nil {
-			h.pluginManagerError = err.Error()
-		}
-		r.rebuildPanel(h)
+		r.managePluginLocked(h, id, cardT(hostT(h), "plugins.rolling_back", "Rolling back…"), (*store.Store).Rollback)
 		return true
 	}
 	if id, ok := strings.CutPrefix(action, "plugins-remove:"); ok {
 		h.pluginManagerRemoveConfirm = id
 		r.rebuildPanel(h)
+		h.focusByAction("plugins-remove-cancel")
+		h.revealFocusedNode()
 		return true
 	}
 	if id, ok := strings.CutPrefix(action, "plugins-remove-confirm:"); ok {
-		if r.pluginStore == nil {
-			h.pluginManagerError = "plugin store unavailable"
-		} else if _, err := r.pluginStore.Remove(id); err != nil {
-			h.pluginManagerError = err.Error()
-		}
 		h.pluginManagerRemoveConfirm = ""
-		r.rebuildPanel(h)
+		r.managePluginLocked(h, id, cardT(hostT(h), "plugins.removing", "Removing…"), (*store.Store).Remove)
 		return true
 	}
 	if id, ok := strings.CutPrefix(action, "plugins-settings:"); ok {
@@ -1134,21 +1245,7 @@ func (r *Registry) handlePluginManager(h *PanelHost, n *ui.Node) bool {
 		if r.plugins != nil {
 			err = r.plugins.enableLocked(id, on)
 		} else {
-			next := r.cfg
-			next.Plugins = next.Plugins.Clone()
-			enabled := make([]string, 0, len(next.Plugins.Enabled)+1)
-			for _, have := range next.Plugins.Enabled {
-				if have != id {
-					enabled = append(enabled, have)
-				}
-			}
-			if on {
-				enabled = append(enabled, id)
-			}
-			next.Plugins.Enabled = enabled
-			if err = r.writeConfig(next); err == nil {
-				r.cfg = next
-			}
+			err = r.writePluginsLocked(pluginsWithEnabled(r.cfg.Plugins, id, on))
 		}
 		if err != nil {
 			h.pluginManagerError = err.Error()
@@ -1192,44 +1289,58 @@ func (r *Registry) handlePluginManager(h *PanelHost, n *ui.Node) bool {
 	return false
 }
 
-func (r *Registry) updatePluginLocked(h *PanelHost, id string) {
+// managePluginLocked runs one of the store's by-id operations on a plugin.
+func (r *Registry) managePluginLocked(h *PanelHost, id, text string, run func(*store.Store, string) (<-chan error, error)) {
 	if r.pluginStore == nil {
 		h.pluginManagerError = "plugin store unavailable"
 		r.rebuildPanel(h)
 		return
 	}
-	_, err := r.pluginStore.Update(id, store.ReleaseRef{}, false)
-	if store.KindOf(err) == store.KindConsent {
-		if listing, ok := pluginStoreListingForID(r.pluginStoreSnapshot.Listings, id); ok {
-			h.pluginUpdateAllNeedsConsent = []string{pluginStoreKey(listing)}
-		}
-	} else if err != nil {
-		h.pluginManagerError = err.Error()
+	r.startPluginOpLocked(h, id, text, func() (<-chan error, error) { return run(r.pluginStore, id) })
+}
+
+// updatePluginLocked updates one plugin, or, when the update asks for more
+// than the installed version has, opens the store at that question.
+func (r *Registry) updatePluginLocked(h *PanelHost, id string) {
+	if !r.queuePluginUpdateLocked(h, id) {
+		return
 	}
-	r.rebuildPanel(h)
+	listing, ok := pluginStoreListingForID(r.pluginStoreSnapshot.Listings, id)
+	if !ok {
+		return
+	}
+	r.openPluginStoreLocked(h, pluginStoreKey(listing), "")
+	if storeHost := r.panelHosts[PanelPluginStore]; storeHost != nil {
+		storeHost.pluginStoreBeginPrimary(r)
+	}
+}
+
+// queuePluginUpdateLocked queues an update and reports whether it needs the
+// owner's review first.
+func (r *Registry) queuePluginUpdateLocked(h *PanelHost, id string) (review bool) {
+	r.managePluginLocked(h, id, cardT(hostT(h), "plugins.updating", "Updating…"), func(s *store.Store, id string) (<-chan error, error) {
+		done, err := s.Update(id, store.ReleaseRef{}, false)
+		review = store.KindOf(err) == store.KindConsent
+		return done, err
+	})
+	if review {
+		h.pluginManagerError = ""
+	}
+	return review
 }
 
 func (r *Registry) updateAllPluginsLocked(h *PanelHost) {
-	if r.pluginStore == nil {
-		h.pluginManagerError = "plugin store unavailable"
-		r.rebuildPanel(h)
-		return
-	}
-	h.pluginManagerError = ""
 	h.pluginUpdateAllNeedsConsent = nil
-	seen := map[string]bool{}
-	for _, listing := range r.pluginStoreSnapshot.Listings {
-		id := listing.Entry.ID
-		if !listing.UpdateAvailable || listing.Installed == nil || id == "" || seen[id] {
-			continue
-		}
-		seen[id] = true
-		if _, err := r.pluginStore.Update(id, store.ReleaseRef{}, false); store.KindOf(err) == store.KindConsent {
+	var failed []string
+	for _, listing := range pluginManagerUpdates(r.pluginStoreSnapshot.Listings) {
+		if r.queuePluginUpdateLocked(h, listing.Entry.ID) {
 			h.pluginUpdateAllNeedsConsent = append(h.pluginUpdateAllNeedsConsent, pluginStoreKey(listing))
-		} else if err != nil {
-			h.pluginManagerError = err.Error()
+		} else if h.pluginManagerError != "" {
+			failed = append(failed, h.pluginManagerError)
+			h.pluginManagerError = ""
 		}
 	}
+	h.pluginManagerError = strings.Join(slices.Compact(failed), "\n")
 	r.rebuildPanel(h)
 }
 
@@ -1253,37 +1364,50 @@ func (r *Registry) refreshPluginStoreLocked(h *PanelHost) {
 	r.rebuildPanel(h)
 }
 
+// checkPluginSourceLocked reads the Add source fields. A value that cannot be
+// used is reported under the fields, with the keyboard on the one to correct.
+func (r *Registry) checkPluginSourceLocked(h *PanelHost) (name, sourceURL string, ok bool) {
+	if field := h.fields["plugins-source-name"]; field != nil {
+		name = strings.TrimSpace(field.Text)
+	}
+	if field := h.fields["plugins-source-url"]; field != nil {
+		sourceURL = strings.TrimSpace(field.Text)
+	}
+	h.pluginSourceAddError = ""
+	bad := "plugins-source-name"
+	err := config.ValidatePluginSource(name, config.BuiltinPluginSource.URL)
+	if err == nil {
+		for _, source := range r.cfg.Plugins.EffectiveSources() {
+			if source.Name == name {
+				err = fmt.Errorf("source %q already exists", name)
+			}
+		}
+	}
+	if err == nil {
+		bad, err = "plugins-source-url", config.ValidatePluginSource(name, sourceURL)
+	}
+	if err == nil {
+		return name, sourceURL, true
+	}
+	h.pluginSourceAddError = err.Error()
+	h.pluginManagerSourceWarning = false
+	r.rebuildPanel(h)
+	h.focusByAction(bad)
+	return "", "", false
+}
+
 func (r *Registry) confirmPluginSourceLocked(h *PanelHost) {
-	name, sourceURL := "", ""
-	if h.fields != nil {
-		if field := h.fields["plugins-source-name"]; field != nil {
-			name = strings.TrimSpace(field.Text)
-		}
-		if field := h.fields["plugins-source-url"]; field != nil {
-			sourceURL = strings.TrimSpace(field.Text)
-		}
+	name, sourceURL, ok := r.checkPluginSourceLocked(h)
+	if !ok {
+		return
 	}
-	if err := config.ValidatePluginSource(name, sourceURL); err != nil {
+	next := r.cfg.Plugins.Clone()
+	next.Sources = append(next.Sources, config.PluginSource{Name: name, URL: sourceURL, Enabled: true})
+	if err := r.writePluginsLocked(next); err != nil {
 		h.pluginManagerError = err.Error()
 		r.rebuildPanel(h)
 		return
 	}
-	for _, source := range r.cfg.Plugins.EffectiveSources() {
-		if source.Name == name {
-			h.pluginManagerError = fmt.Sprintf("source %q already exists", name)
-			r.rebuildPanel(h)
-			return
-		}
-	}
-	next := r.cfg
-	next.Plugins = next.Plugins.Clone()
-	next.Plugins.Sources = append(next.Plugins.Sources, config.PluginSource{Name: name, URL: sourceURL, Enabled: true})
-	if err := r.writeConfig(next); err != nil {
-		h.pluginManagerError = err.Error()
-		r.rebuildPanel(h)
-		return
-	}
-	r.cfg = next
 	h.pluginManagerError = ""
 	h.pluginManagerSourceWarning = false
 	for _, key := range []string{"plugins-source-name", "plugins-source-url"} {
@@ -1295,18 +1419,17 @@ func (r *Registry) confirmPluginSourceLocked(h *PanelHost) {
 }
 
 func (r *Registry) setPluginSourceEnabledLocked(h *PanelHost, name string, enabled bool) {
-	next := r.cfg
-	next.Plugins = next.Plugins.Clone()
+	next := r.cfg.Plugins.Clone()
 	found := false
-	for i := range next.Plugins.Sources {
-		if next.Plugins.Sources[i].Name == name {
-			next.Plugins.Sources[i].Enabled = enabled
+	for i := range next.Sources {
+		if next.Sources[i].Name == name {
+			next.Sources[i].Enabled = enabled
 			found = true
 			break
 		}
 	}
 	if !found && name == config.BuiltinPluginSource.Name {
-		next.Plugins.Sources = append(next.Plugins.Sources, config.PluginSource{Name: name, Enabled: enabled})
+		next.Sources = append(next.Sources, config.PluginSource{Name: name, Enabled: enabled})
 		found = true
 	}
 	if !found {
@@ -1314,12 +1437,11 @@ func (r *Registry) setPluginSourceEnabledLocked(h *PanelHost, name string, enabl
 		r.rebuildPanel(h)
 		return
 	}
-	if err := r.writeConfig(next); err != nil {
+	if err := r.writePluginsLocked(next); err != nil {
 		h.pluginManagerError = err.Error()
 		r.rebuildPanel(h)
 		return
 	}
-	r.cfg = next
 	h.pluginManagerError = ""
 	r.refreshPluginStoreLocked(h)
 }
@@ -1328,21 +1450,19 @@ func (r *Registry) removePluginSourceLocked(h *PanelHost, name string) {
 	if name == config.BuiltinPluginSource.Name {
 		return
 	}
-	next := r.cfg
-	next.Plugins = next.Plugins.Clone()
-	filtered := next.Plugins.Sources[:0]
-	for _, source := range next.Plugins.Sources {
+	next := r.cfg.Plugins.Clone()
+	filtered := next.Sources[:0]
+	for _, source := range next.Sources {
 		if source.Name != name {
 			filtered = append(filtered, source)
 		}
 	}
-	next.Plugins.Sources = filtered
-	if err := r.writeConfig(next); err != nil {
+	next.Sources = filtered
+	if err := r.writePluginsLocked(next); err != nil {
 		h.pluginManagerError = err.Error()
 		r.rebuildPanel(h)
 		return
 	}
-	r.cfg = next
 	h.pluginManagerError = ""
 	r.refreshPluginStoreLocked(h)
 }
@@ -1352,4 +1472,18 @@ func (r *Registry) pluginsManagerLocale(h *PanelHost) string {
 		return settingsLocale(h)
 	}
 	return i18n.Resolve(r.cfg.Session.Language)
+}
+
+// showInstalledPlugin opens Settings at one plugin with its details unfolded.
+// Registry.mu is held.
+func (h *PanelHost) showInstalledPlugin(r *Registry, id string) {
+	h.pluginManagerTab = "installed"
+	if h.pluginManagerExpanded == nil {
+		h.pluginManagerExpanded = map[string]bool{}
+	}
+	h.pluginManagerExpanded[id] = true
+	h.showSettingsSection(r, "Plugins")
+	if h.focusByAction("plugins-settings:" + id) {
+		h.revealFocusedNode()
+	}
 }

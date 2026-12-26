@@ -302,7 +302,7 @@ func (r *Registry) centerTreeFor(h *PanelHost) *ui.Node {
 
 	// fitNotificationBody below resolves the real height from the surface this
 	// has to fit inside, so the value here is only a non-zero starting point.
-	scroll := &ui.Node{Kind: ui.KindScroll, Height: 1, Gap: cardGap, Children: body} // token-exempt: a placeholder fitNotificationBody overwrites, not a measured height
+	scroll := &ui.Node{Kind: ui.KindScroll, Key: notificationsScrollKey, Height: 1, Gap: cardGap, Children: body} // token-exempt: a placeholder fitNotificationBody overwrites, not a measured height
 	children = append(children, scroll)
 	root := &ui.Node{Kind: ui.KindColumn, Gap: cardGap, Padding: padding, Children: children}
 	fitNotificationBody(root, scroll, surfaceW, surfaceH, h)

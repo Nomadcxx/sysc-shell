@@ -24,6 +24,7 @@ func pluginStoreTree(r *Registry, h *PanelHost) *ui.Node {
 		h.search = ui.NewField("")
 	}
 	h.pluginStoreQuery.Text = h.search.Text
+	h.pluginStoreQuery.Locale = r.pluginStoreLocale()
 	h.pluginStoreTreeScale = h.scale120
 	state := r.pluginStoreSnapshot
 	metrics := h.theme.Metrics
@@ -66,16 +67,16 @@ func pluginStoreTree(r *Registry, h *PanelHost) *ui.Node {
 	loading := strings.Contains(strings.ToLower(state.Busy), "refresh") || (hasEnabledSource && !sourceAttempted)
 	switch {
 	case h.pluginStoreRefreshErr != "":
-		children = append(children, pluginStoreBanner(h, "Refresh failed", h.pluginStoreRefreshErr, true, inner, metrics))
+		children = append(children, pluginStoreBanner(h, "Refresh failed", h.pluginStoreRefreshErr, true, pluginStoreButton("store-retry", "Retry", metrics), inner, metrics))
 	case !hasEnabledSource:
-		children = append(children, pluginStoreBanner(h, "No plugin sources enabled", "Enable a source in Settings to browse plugins.", false, inner, metrics))
+		children = append(children, pluginStoreBanner(h, "No plugin sources enabled", "Turn a source on to browse plugins.", false, pluginStoreButton("store-sources", "Open sources", metrics), inner, metrics))
 	case loading:
-		children = append(children, pluginStoreBanner(h, "Loading plugins…", "", false, inner, metrics))
+		children = append(children, pluginStoreBanner(h, "Loading plugins…", "", false, nil, inner, metrics))
 	case allFailed:
-		children = append(children, pluginStoreBanner(h, "All sources failed", firstSourceError(state.Sources), true, inner, metrics))
+		children = append(children, pluginStoreBanner(h, "All sources failed", firstSourceError(state.Sources), true, pluginStoreButton("store-retry", "Retry", metrics), inner, metrics))
 	}
 	if len(stale) > 0 {
-		children = append(children, pluginStoreBanner(h, "Stale sources", strings.Join(stale, ", "), false, inner, metrics))
+		children = append(children, pluginStoreBanner(h, "Stale sources", strings.Join(stale, ", "), false, nil, inner, metrics))
 	}
 
 	if len(listings) == 0 {
@@ -265,9 +266,9 @@ func categoryLabel(category string) string {
 func pluginStoreSortLabel(key SortKey) string {
 	switch key {
 	case SortUpdated:
-		return "Updated"
+		return "Recently updated"
 	case SortAdded:
-		return "Added"
+		return "Recently added"
 	case SortCategory:
 		return "Category"
 	case SortInstalledFirst:
@@ -328,17 +329,19 @@ func pluginStoreIconButton(action, name, icon string, metrics theme.Metrics) *ui
 	}
 }
 
-func pluginStoreBanner(h *PanelHost, title, detail string, retry bool, width int, metrics theme.Metrics) *ui.Node {
+func pluginStoreBanner(h *PanelHost, title, detail string, failed bool, trailing *ui.Node, width int, metrics theme.Metrics) *ui.Node {
 	fill, icon := ui.FillContainerHigh, "refresh"
-	if retry {
+	if failed {
 		fill, icon = ui.FillErrorContainer, "cancel"
 	}
 	text := []*ui.Node{{Kind: ui.KindText, Text: title, TextRole: theme.RoleLabel}}
 	actionsW := 0
-	var trailing *ui.Node
-	if retry {
-		trailing = pluginStoreButton("store-retry", "Retry", metrics)
-		actionsW = settingsResetWidth(h) + theme.MarginM
+	if trailing != nil {
+		w, _, err := ui.Measure(trailing, h.measureText())
+		if err != nil {
+			w = width / 3
+		}
+		actionsW = w + theme.MarginM
 	}
 	textW := max(width-2*metrics.CardPadding-metrics.IconNormal-theme.MarginM-actionsW, 1)
 	if detail != "" {
@@ -448,9 +451,10 @@ func pluginStoreCardNode(r *Registry, h *PanelHost, listing store.Listing, width
 		description = "No description provided"
 	}
 	status := pluginStoreCardStatus(card, m)
-	statusLabel := status.Children[0].Children[1]
+	statusRow := status.Children[0].Children
+	statusLabel := statusRow[len(statusRow)-1]
 	labelW, _ := h.measureText()(statusLabel.Text, ui.TextAttrsOf(statusLabel))
-	statusW := 2*theme.MarginXS + m.IconSmall + theme.MarginXXS + labelW
+	statusW := 2*theme.MarginXS + (len(statusRow)-1)*(m.IconSmall+theme.MarginXXS) + labelW
 	titleRow := &ui.Node{Kind: ui.KindRow, PinEnd: true, Width: inner, Height: max(h.pluginStoreLineHeight(theme.RoleTitle), m.CompactControl), Children: []*ui.Node{
 		{Kind: ui.KindText, Text: card.Title, TextRole: theme.RoleTitle, MaxWidth: max(inner-statusW-theme.MarginS, 1)},
 		status,
@@ -496,7 +500,8 @@ func pluginStoreBadgeFill(tone BadgeTone) ui.Fill {
 // where DMS keeps its install button.
 func pluginStoreCardStatus(card Card, m theme.Metrics) *ui.Node {
 	// A status, not a button: the whole card is what opens the detail.
-	icon, label, fill := "download", "Not installed", ui.FillNone
+	// Without an icon, because a download arrow read as one to press.
+	icon, label, fill := "", "Not installed", ui.FillNone
 	switch card.Action {
 	case ActionInstalled:
 		icon, label, fill = "check", "Installed", ui.FillNone
@@ -514,11 +519,18 @@ func pluginStoreCardStatus(card Card, m theme.Metrics) *ui.Node {
 			label = strings.ToUpper(card.Reason[:1]) + card.Reason[1:]
 		}
 	}
-	return &ui.Node{Kind: ui.KindCapsule, Fill: fill, Shape: ui.ShapeSmall, Padding: theme.MarginXS, Children: []*ui.Node{
-		{Kind: ui.KindRow, Gap: theme.MarginXXS, Children: []*ui.Node{
-			{Kind: ui.KindIcon, Icon: icon, IconSize: m.IconSmall},
-			{Kind: ui.KindText, Text: label, TextRole: theme.RoleCaption},
-		}},
+	content := []*ui.Node{{Kind: ui.KindText, Text: label, TextRole: theme.RoleCaption}}
+	if icon == "" {
+		content[0].Tone = ui.ToneSubtle
+	} else {
+		content = append([]*ui.Node{{Kind: ui.KindIcon, Icon: icon, IconSize: m.IconSmall}}, content...)
+	}
+	kind := ui.KindCapsule
+	if fill == ui.FillNone {
+		kind = ui.KindRow // a capsule without a fill still paints one
+	}
+	return &ui.Node{Kind: kind, Fill: fill, Shape: ui.ShapeSmall, Padding: theme.MarginXS, Children: []*ui.Node{
+		{Kind: ui.KindRow, Gap: theme.MarginXXS, Children: content},
 	}}
 }
 
@@ -616,12 +628,14 @@ func (h *PanelHost) pluginStoreKeyPress(r *Registry, key uint32) bool {
 		}
 	}
 	if searching {
-		// fieldKey has already taken the caret and editing keys; the grid
-		// keys are inert while the query has focus.
+		// fieldKey has already taken the caret and editing keys. Down and
+		// Enter go to the results, which the next Enter opens.
 		switch key {
-		case keyUp, keyDown, keyPageUp, keyPageDown:
+		case keyDown, keyEnter:
+			h.focusPluginStoreSelection()
+			r.rebuildPanel(h)
 			return true
-		case keyEnter:
+		case keyUp, keyPageUp, keyPageDown:
 			return true
 		}
 		return false
@@ -643,6 +657,11 @@ func (h *PanelHost) pluginStoreKeyPress(r *Registry, key uint32) bool {
 	case keyRight:
 		h.movePluginStoreSelection(r, index+1, listings)
 	case keyUp:
+		if index < h.pluginStoreColumns {
+			h.focusByName("Search")
+			r.rebuildPanel(h)
+			return true
+		}
 		h.movePluginStoreSelection(r, index-h.pluginStoreColumns, listings)
 	case keyDown:
 		h.movePluginStoreSelection(r, index+h.pluginStoreColumns, listings)
@@ -708,7 +727,7 @@ func (h *PanelHost) focusPluginStoreSelection() {
 		// A confirmation opens on Cancel, so a third Enter cannot install.
 		keys = []string{"store-cancel-confirmation", "store-back"}
 	case h.pluginStoreDetail != "":
-		keys = []string{"store-primary", "store-back"}
+		keys = []string{"store-primary", "store-plugin-settings", "store-back"}
 	}
 	for _, key := range keys {
 		for i, node := range h.focus {
@@ -751,7 +770,7 @@ func (h *PanelHost) activatePluginStore(r *Registry, n *ui.Node) bool {
 		h.pluginStoreScroll = 0
 		r.rebuildPanel(h)
 	case n.Action == "store-sort":
-		h.pluginStoreQuery.Sort = h.pluginStoreQuery.Sort.Next()
+		h.pluginStoreQuery.NextSort()
 		h.pluginStoreScroll = 0
 		r.rebuildPanel(h)
 	case strings.HasPrefix(n.Action, "store-source:"):
@@ -775,6 +794,12 @@ func (h *PanelHost) activatePluginStore(r *Registry, n *ui.Node) bool {
 		h.pluginStoreLeaveDetail(r)
 	case n.Action == "store-primary":
 		h.pluginStoreBeginPrimary(r)
+	case n.Action == "store-remove":
+		h.pluginStoreBeginRemove(r)
+	case n.Action == "store-enable":
+		h.pluginStoreEnable(r)
+	case n.Action == "store-plugin-settings", n.Action == "store-sources":
+		h.pluginStoreOpenSettings(r, n.Action == "store-sources")
 	case n.Action == "store-confirm":
 		h.pluginStoreConfirm(r)
 	case n.Action == "store-cancel-confirmation":

@@ -210,7 +210,8 @@ func settingsBody(h *PanelHost, gap int, children ...*ui.Node) *ui.Node {
 	}
 	return &ui.Node{
 		Kind: ui.KindScroll, Key: key, Width: settingsBodyWidth(h) + 2*render.FocusOutset, Padding: render.FocusOutset, Gap: gap,
-		ScrollOffset: offset, Children: children,
+		// The bar sits in the pane's padding, clear of the cards' right edge.
+		ScrollOffset: offset, ScrollbarGap: 2, Children: children,
 	}
 }
 
@@ -407,7 +408,11 @@ func settingsTree(r *Registry, h *PanelHost) *ui.Node {
 	}
 	// The section name is always visible over the content, which is what lets
 	// the group titles inside the column stay unsticky.
-	head = append(head, settingsSectionHeading(h, section))
+	heading := section
+	if searching && section != "Applications" {
+		heading = "Search"
+	}
+	head = append(head, settingsSectionHeading(h, heading))
 	if pages := settings.SectionPages(section); len(pages) > 0 && !searching {
 		head = append(head, settingsPageTabs(h, pages, page))
 	}
@@ -435,7 +440,7 @@ func settingsTree(r *Registry, h *PanelHost) *ui.Node {
 		// The display entries are not in the config registry, so search adds
 		// them itself: a search for an output name must find its page.
 		hits = append(hits, displaysSearchEntries(r, h.query)...)
-		return body(settingsSearchColumn(h, hits))
+		return body(settingsSearchColumn(h, hits, settingsSearchPlaces(r, h)...))
 	}
 
 	if section == "Palettes" {
@@ -1128,8 +1133,11 @@ func settingsEmptyNote(section string) *ui.Node {
 // entries that is the difference between a result and an answer. The rows are
 // the real ones, so a setting found by searching can be changed where it was
 // found.
-func settingsSearchColumn(h *PanelHost, hits []settings.Entry) *ui.Node {
+func settingsSearchColumn(h *PanelHost, hits []settings.Entry, places ...*ui.Node) *ui.Node {
 	groups := []*ui.Node{}
+	if len(places) > 0 {
+		groups = append(groups, &ui.Node{Kind: ui.KindColumn, Gap: theme.MarginXS, Children: places})
+	}
 	for _, name := range settingsSections {
 		pages := settings.SectionPages(name)
 		if len(pages) == 0 {
@@ -1159,13 +1167,52 @@ func settingsSearchColumn(h *PanelHost, hits []settings.Entry) *ui.Node {
 	}
 	if len(groups) == 0 {
 		groups = append(groups, &ui.Node{
-			Kind: ui.KindText, Text: "No setting matches that.",
+			Kind: ui.KindText, Text: h.tr("settings.search_empty", "Nothing matches. Try another word, or pick a section on the left."),
 			TextRole: theme.RoleCaption, Tone: ui.ToneSubtle,
 		})
 	}
 	column := settingsBody(h, theme.MarginXL, groups...)
 	settingsDimBarRows(h, column)
 	return column
+}
+
+// settingsSearchPlaces are the matches that are somewhere to go rather than a
+// value to change: whole sections, many of which own no registry entry, and
+// installed plugins.
+func settingsSearchPlaces(r *Registry, h *PanelHost) []*ui.Node {
+	words := strings.Fields(strings.ToLower(h.query))
+	if len(words) == 0 {
+		return nil
+	}
+	var out []*ui.Node
+	add := func(action, icon, label, where string) {
+		m := h.metrics()
+		out = append(out, &ui.Node{
+			Kind: ui.KindButton, Action: action, Name: label, Role: "button", Focusable: true,
+			Width: settingsBodyWidth(h), Height: m.StandardControl, Padding: m.ButtonPadding,
+			Fill: ui.FillContainerHigh, Shape: ui.ShapeMedium,
+			Children: []*ui.Node{{Kind: ui.KindRow, Gap: theme.MarginM, Children: []*ui.Node{
+				{Kind: ui.KindIcon, Icon: icon},
+				{Kind: ui.KindText, Text: label},
+				{Kind: ui.KindText, Text: where, TextRole: theme.RoleCaption, Tone: ui.ToneSubtle},
+			}}},
+		})
+	}
+	for _, name := range settingsSections {
+		label := h.tr("section."+name, name)
+		if settings.MatchWords(words, name, label) {
+			add("search-section:"+name, settingsSectionIcons[name], label, h.tr("settings.search_section", "Section"))
+		}
+	}
+	if r != nil {
+		for _, row := range pluginManagerRows(r) {
+			label := pluginManagerName(row, r.pluginsManagerLocale(h))
+			if settings.MatchWords(words, label, row.id) {
+				add("search-plugin:"+row.id, "extension", label, h.tr("section.Plugins", "Plugins"))
+			}
+		}
+	}
+	return out
 }
 
 // settingsSectionColumn lays the whole section out rather than virtualising
@@ -2434,5 +2481,11 @@ func (h *PanelHost) showSettingsSection(r *Registry, section string) {
 	h.invalidateSettingsBrowse()
 	r.settingsSectionChangingLocked(h, section)
 	h.section, h.settingsPage, h.settingsScrollTop = section, "", true
+	// Choosing a section is leaving the search: its results would otherwise
+	// stay over the section, or filter the application list.
+	h.query = ""
+	if h.search != nil {
+		h.search.Clear()
+	}
 	r.rebuildPanel(h)
 }

@@ -284,7 +284,8 @@ func ccQuickTile(m theme.Metrics, width int, icon, label, value, action string, 
 		Fill: ui.FillContainerHigh, Shape: ui.ShapeCard,
 		Action: action, Name: label, Role: "button", Focusable: true,
 		Children: []*ui.Node{{Kind: ui.KindColumn, Gap: theme.MarginXS, Children: []*ui.Node{
-			{Kind: ui.KindIcon, Icon: icon},
+			// In a row, so it starts at the same edge as the words under it.
+			{Kind: ui.KindRow, Children: []*ui.Node{{Kind: ui.KindIcon, Icon: icon}}},
 			{Kind: ui.KindText, Text: label, TextRole: theme.RoleLabel},
 			{Kind: ui.KindText, Text: value, TextRole: theme.RoleCaption, Tabular: true},
 		}}},
@@ -1183,7 +1184,7 @@ func ccNotifications(r *Registry, h *PanelHost) *ui.Node {
 		empty.Height = 416
 		cards = append(cards, empty)
 	}
-	list := &ui.Node{Kind: ui.KindScroll, Height: ccNotifyListH, Gap: theme.MarginM, Children: cards}
+	list := &ui.Node{Kind: ui.KindScroll, Key: ccNotificationsScrollKey, Height: ccNotifyListH, Gap: theme.MarginM, Children: cards}
 	return &ui.Node{Kind: ui.KindColumn, Height: ccPageH, Gap: theme.MarginL, Children: []*ui.Node{controls, list}}
 }
 

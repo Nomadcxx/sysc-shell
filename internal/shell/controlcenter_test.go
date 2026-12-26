@@ -556,7 +556,7 @@ func TestControlCentrePluginQuickActionUsesServiceStatusAndDispatches(t *testing
 		t.Fatal("Control Center did not render the declared Lid Guard quick action")
 	}
 	label := findNode(quick, func(n *ui.Node) bool { return n.Kind == ui.KindText })
-	if quick.Kind != ui.KindButton || label == nil || label.Text != "Guard On" || quick.Name != "Lid Guard: On" || !quick.State.Has(ui.StateSelected) || quick.State.Has(ui.StateDisabled) {
+	if quick.Kind != ui.KindButton || label == nil || label.Text != "Lid Guard" || quick.Name != "Lid Guard: On" || !quick.State.Has(ui.StateSelected) || quick.State.Has(ui.StateDisabled) {
 		t.Fatalf("active quick action = %+v, want an enabled selected On pill", quick)
 	}
 	if !h.activateControlCentre(reg, quick) {
@@ -617,8 +617,8 @@ func TestControlCentreQuickActionStatusLabelsAndAvailability(t *testing.T) {
 	}
 
 	check("Checking", "Checking", v1.ServiceStateUnknown, false, true, false, 1)
-	check("Off", "Guard Off", v1.ServiceStateInactive, false, false, false, 2)
-	check("On", "Guard On", v1.ServiceStateActive, false, false, true, 3)
+	check("Off", "Lid Guard", v1.ServiceStateInactive, false, false, false, 2)
+	check("On", "Lid Guard", v1.ServiceStateActive, false, false, true, 3)
 	check("Working", "Working", v1.ServiceStateUnknown, true, true, false, 4)
 	check("Unavailable", "Unavailable", v1.ServiceStateUnavailable, false, true, false, 5)
 	check("Error", "Error", v1.ServiceStateError, false, true, false, 6)
@@ -637,7 +637,7 @@ func TestControlCentreErrorQuickActionRequiresDetailsAndRefresh(t *testing.T) {
 			State: v1.ServiceStateError, Message: "systemd returned an unknown Lid Guard service state.",
 		},
 	}
-	quick := ccPluginQuickAction(240, action)
+	quick := ccPluginQuickAction(&PanelHost{theme: DefaultTheme()}, 240, action)
 	if !quick.State.Has(ui.StateDisabled) || quick.Action != "" {
 		t.Fatalf("error quick action = %+v, want a disabled control", quick)
 	}
