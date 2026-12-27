@@ -99,6 +99,8 @@ type VPNProfile struct {
 	Kind   VPNKind
 	// FullTunnel is false for a profile that only reaches a private network.
 	FullTunnel bool
+	// Networks lists what a private WireGuard tunnel reaches, for display.
+	Networks string
 	// Interface and Address are set while the profile is active.
 	Interface string
 	Address   string

@@ -589,3 +589,97 @@ func TestNetworkVPNFitsInEveryLanguage(t *testing.T) {
 		}
 	}
 }
+
+func (f *vpnFixture) proxy(answer error) {
+	f.r.mu.Lock()
+	defer f.r.mu.Unlock()
+	f.r.cfg.Network.Proxy = config.Proxy{Host: "proxy.example.net", Port: 1080}
+	f.r.probeSOCKS = func(context.Context, string) error { return answer }
+	f.r.rebuildPanel(f.h)
+}
+
+func TestNetworkOtherConnectionsFooter(t *testing.T) {
+	lab := services.VPNProfile{UUID: "11111111-1111-4111-8111-111111111111", Name: "Home lab", Status: services.VPNConnected}
+	off := lab
+	off.Status = services.VPNDisconnected
+	for _, tc := range []struct {
+		name     string
+		profiles []services.VPNProfile
+		proxy    bool
+		answer   error
+		want     string
+	}{
+		{"both", []services.VPNProfile{lab}, true, nil, "Proxy answering · Home lab on"},
+		{"proxy down", []services.VPNProfile{off}, true, errors.New("refused"), "Proxy not answering"},
+		{"lab only", []services.VPNProfile{lab}, false, nil, "Home lab on"},
+		{"nothing on", []services.VPNProfile{off}, false, nil, "Other connections"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := vpnPanel(t, "en", tc.profiles...)
+			if tc.proxy {
+				f.proxy(tc.answer)
+				f.press("network-tab:vpn", true)
+			}
+			f.eventually(tc.want, func() bool { return slices.Contains(collectText(f.h.root), tc.want) })
+		})
+	}
+}
+
+func TestNetworkOtherConnectionsPage(t *testing.T) {
+	lab := services.VPNProfile{UUID: "11111111-1111-4111-8111-111111111111", Name: "Home lab", Networks: "10.20.0.0/24", Status: services.VPNConnected}
+	work := services.VPNProfile{UUID: "22222222-2222-4222-8222-222222222222", Name: "Work", FullTunnel: true, Status: services.VPNDisconnected}
+	f := vpnPanel(t, "en", lab, work)
+	f.proxy(nil)
+	f.press("network-tab:vpn", true)
+	f.press("network-vpn-other", false)
+	f.eventually("the proxy result", func() bool {
+		return slices.Contains(collectText(f.h.root), "Answering · set up in qBittorrent")
+	})
+	f.wants("Privado proxy", "Home lab", "Only 10.20.0.0/24", "Work")
+	toggle := findActionNode(f.h.root, "network-vpn-disconnect:"+lab.UUID)
+	if toggle == nil || toggle.Kind != ui.KindToggle || toggle.Value != 1 || toggle.Name != "Home lab" {
+		t.Fatalf("private network switch = %+v", toggle)
+	}
+	if n := findActionNode(f.h.root, "network-vpn-connect:"+work.UUID); n == nil || n.Kind != ui.KindButton {
+		t.Fatal("an imported VPN cannot be connected")
+	}
+}
+
+func TestNetworkOtherConnectionsProxyDown(t *testing.T) {
+	f := vpnPanel(t, "en")
+	f.proxy(errors.New("refused by proxy.example.net"))
+	f.press("network-tab:vpn", true)
+	f.press("network-vpn-other", false)
+	f.eventually("the proxy result", func() bool { return slices.Contains(collectText(f.h.root), "Not answering") })
+	if f.h.errLabel != "" {
+		t.Fatalf("a proxy that is down is shown as a panel error: %q", f.h.errLabel)
+	}
+}
+
+func TestNetworkProxyIsCheckedOnlyWhileTheTabIsOpen(t *testing.T) {
+	f := vpnPanel(t, "en")
+	probes := make(chan struct{}, 100)
+	f.r.mu.Lock()
+	f.r.cfg.Network.Proxy = config.Proxy{Host: "proxy.example.net", Port: 1080}
+	f.r.proxyInterval = 10 * time.Millisecond
+	f.r.probeSOCKS = func(context.Context, string) error { probes <- struct{}{}; return nil }
+	f.r.mu.Unlock()
+	f.press("network-tab:vpn", true)
+	f.press("network-tab:vpn", true) // a second press must not start a second check
+	for range 3 {
+		select {
+		case <-probes:
+		case <-time.After(2 * time.Second):
+			t.Fatal("the proxy was not checked again")
+		}
+	}
+	f.press("network-tab:wifi", false)
+	f.eventually("the check to stop", func() bool { return f.h.stopProxy == nil })
+	for len(probes) > 0 {
+		<-probes
+	}
+	time.Sleep(50 * time.Millisecond)
+	if len(probes) != 0 {
+		t.Fatal("the proxy is still checked after leaving the tab")
+	}
+}

@@ -395,7 +395,7 @@ func nmVPNProfilesFromSettings(settings []gnm.ConnectionSettings, states map[str
 		}
 		profiles = append(profiles, VPNProfile{
 			UUID: uuid, Name: name, Status: status, Kind: kind,
-			FullTunnel: fullTunnel(setting), Metric: metric,
+			FullTunnel: fullTunnel(setting), Networks: privateNetworks(setting), Metric: metric,
 		})
 	}
 	return profiles

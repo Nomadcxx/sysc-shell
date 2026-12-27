@@ -334,6 +334,8 @@ type PanelHost struct {
 	vpnOther           bool            // the Other connections page is open
 	vpnSignIn          *privado.Server // the location the sign-in form is for
 	vpnUser, vpnPass   *ui.Field
+	proxyState         vpnProxyState
+	stopProxy          context.CancelFunc // set while the proxy is being checked
 	manualSSID         *ui.Field
 	manualSecurity     services.ManualSecurity
 	weatherView        string
@@ -5787,7 +5789,7 @@ func (r *Registry) teardownPanelLocked(id PanelID) {
 		h.clearNetworkSecret()
 		h.clearManualEntry()
 	}
-	h.clearVPNLogin()
+	h.leaveVPNTab()
 	if id == PanelMonitor {
 		// Owners are resolved for the panel's lifetime (D10).
 		r.usernames = nil

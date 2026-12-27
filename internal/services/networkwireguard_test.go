@@ -286,3 +286,16 @@ func TestWireGuardProfileHidesKey(t *testing.T) {
 		t.Fatal("formatting the profile printed a key")
 	}
 }
+
+func TestPrivateNetworks(t *testing.T) {
+	profile := func(prefixes ...string) gnm.ConnectionSettings {
+		return gnm.ConnectionSettings{"connection": {"type": nmTypeWireGuard},
+			"wireguard": {"peers": []map[string]any{{"allowed-ips": prefixes}}}}
+	}
+	if got := privateNetworks(profile("10.20.0.0/24", "10.30.0.0/24")); got != "10.20.0.0/24, 10.30.0.0/24" {
+		t.Errorf("private tunnel networks = %q", got)
+	}
+	if got := privateNetworks(profile("0.0.0.0/0", "10.20.0.0/24")); got != "" {
+		t.Errorf("full tunnel networks = %q", got)
+	}
+}

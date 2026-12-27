@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Nomadcxx/sysc-shell/internal/keyring"
 	"github.com/Nomadcxx/sysc-shell/internal/privado"
@@ -62,6 +63,7 @@ type vpnView struct {
 	connecting *services.VPNProfile // a full tunnel without an answer yet
 	pending    *privado.Server      // a location being connected to
 	last       string
+	proxy      bool // a proxy is set in the config
 }
 
 // vpnViewLocked must run under Registry.mu. It reads only cached state.
@@ -72,6 +74,7 @@ func (r *Registry) vpnViewLocked() vpnView {
 	}
 	v.profiles = r.network.CachedVPNProfiles()
 	v.last = r.network.LastVPN()
+	v.proxy = r.cfg.Network.Proxy.Address() != ""
 	for i := range v.profiles {
 		p := &v.profiles[i]
 		if !p.FullTunnel {
@@ -211,13 +214,13 @@ func vpnBody(h *PanelHost, v vpnView, st services.NetworkState, loadError string
 	}
 	others := v.others()
 	if h.vpnOther {
-		return vpnOtherHeading(h, m), networkVPNTree(others, loadError, st, h, m), nil
+		return vpnOtherHeading(h, m), vpnOtherPage(h, v, others, loadError, st, m), nil
 	}
 	if len(v.countries) == 0 {
 		return nil, vpnNoLocations(h, v, st, loadError, m), nil
 	}
-	if len(others) > 0 {
-		bottom = vpnOtherButton(h, m)
+	if len(others) > 0 || v.proxy {
+		bottom = vpnOtherButton(h, v, others, m)
 	}
 	return vpnSearchRow(h, m, v), vpnCountryList(h, v, m), bottom
 }
@@ -448,9 +451,38 @@ func vpnFailure(city string, err error, tr translateFunc) string {
 	return city + " · " + reason
 }
 
-func vpnOtherButton(h *PanelHost, m theme.Metrics) *ui.Node {
-	label := cardT(hostT(h), "net.vpn.other", "Other connections")
-	return &ui.Node{Kind: ui.KindButton, Action: "network-vpn-other", Name: label, Role: "button", Focusable: true,
+// vpnProxyState is what the last check of the proxy found.
+type vpnProxyState int
+
+const (
+	proxyUnchecked vpnProxyState = iota
+	proxyAnswering
+	proxySilent
+)
+
+// vpnOtherButton says what is on besides the main VPN, and opens the page.
+func vpnOtherButton(h *PanelHost, v vpnView, others []services.VPNProfile, m theme.Metrics) *ui.Node {
+	tr := hostT(h)
+	var parts []string
+	if v.proxy {
+		switch h.proxyState {
+		case proxyAnswering:
+			parts = append(parts, cardT(tr, "net.proxy.on", "Proxy answering"))
+		case proxySilent:
+			parts = append(parts, cardT(tr, "net.proxy.off", "Proxy not answering"))
+		}
+	}
+	for _, p := range others {
+		if !p.FullTunnel && p.Status == services.VPNConnected {
+			parts = append(parts, fmt.Sprintf(cardT(tr, "net.vpn.private_on", "%s on"), p.Name))
+		}
+	}
+	name := cardT(tr, "net.vpn.other", "Other connections")
+	label := name
+	if len(parts) > 0 {
+		label = strings.Join(parts, " · ")
+	}
+	return &ui.Node{Kind: ui.KindButton, Action: "network-vpn-other", Name: name, Role: "button", Focusable: true,
 		Height: m.StandardControl, Padding: m.ButtonPadding, Fill: ui.FillContainerHigh, Shape: ui.ShapeSmall,
 		Children: []*ui.Node{{Kind: ui.KindRow, Gap: theme.MarginM, PinEnd: true, Children: []*ui.Node{
 			{Kind: ui.KindRow, Gap: theme.MarginM, Children: []*ui.Node{
@@ -459,6 +491,66 @@ func vpnOtherButton(h *PanelHost, m theme.Metrics) *ui.Node {
 			}},
 			{Kind: ui.KindIcon, Icon: "chevron_right", IconSize: m.IconNormal},
 		}}}}
+}
+
+// vpnOtherPage lists the proxy and every profile the location list does not
+// cover. A private tunnel has a switch, because it runs beside the main VPN.
+func vpnOtherPage(h *PanelHost, v vpnView, others []services.VPNProfile, loadError string, st services.NetworkState, m theme.Metrics) *ui.Node {
+	tr := hostT(h)
+	page := &ui.Node{Kind: ui.KindColumn, Gap: theme.MarginM}
+	if v.proxy {
+		detail, tone := cardT(tr, "net.proxy.checking", "Checking…"), ui.ToneNormal
+		switch h.proxyState {
+		case proxyAnswering:
+			detail = cardT(tr, "net.proxy.answering", "Answering · set up in qBittorrent")
+		case proxySilent:
+			detail, tone = cardT(tr, "net.proxy.silent", "Not answering"), ui.ToneError
+		}
+		row := vpnRow(h, &ui.Node{Kind: ui.KindIcon, Icon: "swap_vert", IconSize: m.IconNormal},
+			cardT(tr, "net.proxy.title", "Privado proxy"), detail, tone, &ui.Node{Kind: ui.KindRow}, m)
+		page.Children = append(page.Children, vpnCard([]*ui.Node{row}, m))
+	}
+	if loadError != "" || (len(others) == 0 && !v.proxy) {
+		page.Children = append(page.Children, networkVPNTree(others, loadError, st, h, m))
+		return page
+	}
+	var rows []*ui.Node
+	for _, p := range others {
+		if p.FullTunnel {
+			rows = append(rows, networkVPNRow(h, p, m, tr))
+		} else {
+			rows = append(rows, vpnPrivateRow(h, p, m))
+		}
+	}
+	if len(rows) > 0 {
+		page.Children = append(page.Children, vpnCard(rows, m))
+	}
+	return page
+}
+
+func vpnPrivateRow(h *PanelHost, p services.VPNProfile, m theme.Metrics) *ui.Node {
+	tr := hostT(h)
+	detail := cardT(tr, "net.vpn.private", "Private network only")
+	if p.Networks != "" {
+		detail = fmt.Sprintf(cardT(tr, "net.vpn.only", "Only %s"), p.Networks)
+	}
+	on := p.Status != services.VPNDisconnected && p.Status != services.VPNDisconnecting
+	action := "network-vpn-connect:"
+	if on {
+		action = "network-vpn-disconnect:"
+	}
+	toggle := &ui.Node{Kind: ui.KindToggle, Value: toggleValue(on), Action: action + p.UUID, Name: p.Name, Role: "switch", Focusable: true}
+	if p.Status == services.VPNDisconnecting {
+		disable(toggle)
+	}
+	row := vpnRow(h, &ui.Node{Kind: ui.KindIcon, Icon: "home", IconSize: m.IconNormal}, p.Name, detail, ui.ToneNormal, toggle, m)
+	row.Key = p.UUID
+	return row
+}
+
+func vpnCard(rows []*ui.Node, m theme.Metrics) *ui.Node {
+	return &ui.Node{Kind: ui.KindCapsule, Padding: m.CardPadding, Fill: ui.FillContainerHigh, Shape: ui.ShapeCard,
+		Children: []*ui.Node{{Kind: ui.KindColumn, Gap: theme.MarginXS, Children: rows}}}
 }
 
 func vpnOtherHeading(h *PanelHost, m theme.Metrics) *ui.Node {
@@ -516,6 +608,64 @@ func (h *PanelHost) clearVPNLogin() {
 	h.vpnUser.Clear()
 	h.vpnPass.Clear()
 	h.vpnUser, h.vpnPass, h.vpnSignIn = nil, nil, nil
+}
+
+// leaveVPNTab ends what belongs to the VPN tab alone.
+func (h *PanelHost) leaveVPNTab() {
+	h.clearVPNLogin()
+	if h.stopProxy != nil {
+		h.stopProxy()
+		h.stopProxy = nil
+	}
+}
+
+const proxyCheckInterval = 30 * time.Second
+
+// watchProxy checks the proxy now and then every interval, until the tab is
+// left or the panel closes. It runs under Registry.mu; the checks do not.
+func (h *PanelHost) watchProxy(r *Registry) {
+	if h.stopProxy != nil || r.cfg.Network.Proxy.Address() == "" {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	h.stopProxy = cancel
+	probe, interval := r.probeSOCKS, r.proxyInterval
+	if probe == nil {
+		probe = services.ProbeSOCKS
+	}
+	if interval == 0 {
+		interval = proxyCheckInterval
+	}
+	address := r.cfg.Network.Proxy.Address()
+	go func() {
+		for {
+			state := proxyAnswering
+			if err := probe(ctx, address); err != nil {
+				state = proxySilent
+			}
+			r.mu.Lock()
+			if ctx.Err() != nil || r.panelHosts[h.id] != h {
+				r.mu.Unlock()
+				return
+			}
+			address = r.cfg.Network.Proxy.Address() // it can change while open
+			changed := h.proxyState != state
+			if changed {
+				h.proxyState = state
+				r.rebuildPanel(h)
+			}
+			output, id := h.output, panelSurfaceID(h.id)
+			r.mu.Unlock()
+			if changed {
+				r.publishSurface(output, id)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(interval):
+			}
+		}
+	}()
 }
 
 func (h *PanelHost) openVPNSignIn(r *Registry, server privado.Server) {
@@ -730,9 +880,7 @@ func networkVPNTree(profiles []services.VPNProfile, loadError string, st service
 	for _, profile := range profiles {
 		rows = append(rows, networkVPNRow(h, profile, m, tr))
 	}
-	return &ui.Node{Kind: ui.KindCapsule, Padding: m.CardPadding, Fill: ui.FillContainerHigh, Shape: ui.ShapeCard,
-		Children: []*ui.Node{{Kind: ui.KindColumn, Gap: theme.MarginXS, Children: rows}},
-	}
+	return vpnCard(rows, m)
 }
 
 func networkVPNRow(h *PanelHost, profile services.VPNProfile, m theme.Metrics, tr translateFunc) *ui.Node {

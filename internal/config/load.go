@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/url"
 	"os"
 	"path"
@@ -192,6 +193,15 @@ type wireOutput struct {
 	Bar       *wireBar `json:"bar,omitempty"`
 }
 
+type wireNetwork struct {
+	Proxy *wireProxy `json:"proxy,omitempty"`
+}
+
+type wireProxy struct {
+	Host string `json:"host"`
+	Port int    `json:"port"`
+}
+
 type wireWeather struct {
 	Latitude  *float64 `json:"latitude,omitempty"`
 	Longitude *float64 `json:"longitude,omitempty"`
@@ -279,6 +289,7 @@ type wireConfig struct {
 	Weather       *wireWeather                `json:"weather,omitempty"`
 	NightLight    *wireNightLight             `json:"night-light,omitempty"`
 	Media         *wireMedia                  `json:"media,omitempty"`
+	Network       *wireNetwork                `json:"network,omitempty"`
 	Monitor       *wireMonitor                `json:"monitor,omitempty"`
 	Sounds        *wireSounds                 `json:"sounds,omitempty"`
 	Wallpaper     *wireWallpaper              `json:"wallpaper,omitempty"`
@@ -556,6 +567,13 @@ func parseCandidate(data []byte) (Config, error) {
 			return Config{}, err
 		}
 		cfg.NightLight = nightLight
+	}
+	if wire.Network != nil && wire.Network.Proxy != nil {
+		proxy, err := applyProxy(*wire.Network.Proxy, "network.proxy")
+		if err != nil {
+			return Config{}, err
+		}
+		cfg.Network.Proxy = proxy
 	}
 	if wire.Media != nil {
 		media, err := applyMedia(*wire.Media, "media")
@@ -1009,6 +1027,20 @@ func applyTrayPreferences(w wireTrayPreferences) (TrayPreferences, error) {
 		showPassive = *w.ShowPassive
 	}
 	return TrayPreferences{Enabled: enabled, ShowPassive: showPassive, Hidden: hidden, Pinned: pinned, Order: order}, nil
+}
+
+var proxyHostName = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+
+// applyProxy validates a proxy address. Its errors do not repeat the host,
+// where a login may have been typed by mistake.
+func applyProxy(w wireProxy, path string) (Proxy, error) {
+	if !proxyHostName.MatchString(w.Host) && net.ParseIP(w.Host) == nil {
+		return Proxy{}, pathErr(path+".host", "must be a host name or IP address, without a login or port")
+	}
+	if w.Port < 1 || w.Port > 65535 {
+		return Proxy{}, pathErr(path+".port", "must be in 1..65535")
+	}
+	return Proxy(w), nil
 }
 
 // applyWeather validates weather preferences and, when present, one place:

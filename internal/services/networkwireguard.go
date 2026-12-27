@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
+	"strings"
 
 	gnm "github.com/Wifx/gonetworkmanager/v2"
 )
@@ -98,17 +100,28 @@ func fullTunnel(settings gnm.ConnectionSettings) bool {
 		never, _ := settings["ipv4"]["never-default"].(bool)
 		return !never
 	case nmTypeWireGuard:
-		peers, _ := settings["wireguard"]["peers"].([]map[string]any)
-		for _, peer := range peers {
-			allowed, _ := peer["allowed-ips"].([]string)
-			for _, prefix := range allowed {
-				if prefix == "0.0.0.0/0" || prefix == "::/0" {
-					return true
-				}
-			}
-		}
+		return slices.ContainsFunc(allowedIPs(settings), func(prefix string) bool {
+			return prefix == "0.0.0.0/0" || prefix == "::/0"
+		})
 	}
 	return false
+}
+
+// allowedIPs is every prefix a WireGuard profile routes to its peers.
+func allowedIPs(settings gnm.ConnectionSettings) (all []string) {
+	peers, _ := settings["wireguard"]["peers"].([]map[string]any)
+	for _, peer := range peers {
+		allowed, _ := peer["allowed-ips"].([]string)
+		all = append(all, allowed...)
+	}
+	return all
+}
+
+func privateNetworks(settings gnm.ConnectionSettings) string {
+	if fullTunnel(settings) {
+		return ""
+	}
+	return strings.Join(allowedIPs(settings), ", ")
 }
 
 // SaveWireGuard adds a profile, or replaces the one with the same UUID.
