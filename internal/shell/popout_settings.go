@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -205,6 +206,7 @@ const (
 // carries the retained offset, so an edit that rebuilds the tree leaves the
 // user where they were rather than at the top.
 func settingsBody(h *PanelHost, gap int, children ...*ui.Node) *ui.Node {
+	settingsWrapNotes(h, children, settingsBodyWidth(h))
 	key, offset := settingsBodyKey, h.settingsScroll
 	if strings.TrimSpace(h.query) != "" {
 		key, offset = settingsSearchBodyKey, h.settingsSearchScroll
@@ -213,6 +215,24 @@ func settingsBody(h *PanelHost, gap int, children ...*ui.Node) *ui.Node {
 		Kind: ui.KindScroll, Key: key, Width: settingsBodyWidth(h) + 2*render.FocusOutset, Padding: render.FocusOutset, Gap: gap,
 		// The bar sits in the pane's padding, clear of the cards' right edge.
 		ScrollOffset: offset, ScrollbarGap: 2, Children: children,
+	}
+}
+
+// settingsWrapNotes breaks each line of prose among nodes that is wider than
+// width into as many lines as it needs. A page's notes say why a control is
+// unavailable or what to do next, and one cut off at the edge says neither.
+func settingsWrapNotes(h *PanelHost, nodes []*ui.Node, width int) {
+	measure := h.measureText()
+	for i, n := range nodes {
+		if n == nil || n.Kind != ui.KindText || n.Role == "heading" {
+			continue
+		}
+		if w, _ := measure(n.Text, ui.TextAttrsOf(n)); w <= width {
+			continue
+		}
+		wrapped := h.wrappedText(n.Text, n.TextRole, n.Tone, width, 0)
+		wrapped.Name, wrapped.Role = cmp.Or(n.Name, n.Text), n.Role
+		nodes[i] = wrapped
 	}
 }
 
@@ -1310,6 +1330,7 @@ func settingsGroupCardLiteral(h *PanelHost, title string, rows []*ui.Node) *ui.N
 
 func settingsGroupCardTitled(h *PanelHost, title string, literal bool, rows []*ui.Node) *ui.Node {
 	m := h.metrics()
+	settingsWrapNotes(h, rows, settingsCardInner(h))
 	col := &ui.Node{Kind: ui.KindColumn, Gap: theme.MarginM}
 	if title != "" {
 		col.Children = append(col.Children, settingsCardHeading(title, literal))
@@ -1421,6 +1442,7 @@ func settingsEntryRow(h *PanelHost, e settings.Entry, width int) *ui.Node {
 	// row's width and pushes the right-pinned control past the edge of the
 	// column, which is invisible on a wide output and clips on a small one.
 	label.Width = max(width-controlW-theme.MarginL, 0)
+	settingsWrapNotes(h, label.Children[1:], label.Width)
 
 	// Only a control that benefits from length takes the column: a slider is
 	// swept and a field is typed into. A toggle and a dropdown have a size of

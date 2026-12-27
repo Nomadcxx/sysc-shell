@@ -147,10 +147,14 @@ func displaysArrangementImage(outputs []displays.Output, p Palette) *ui.Image {
 // note is dropped the moment this command failed, so the page cannot read
 // "Saved" over a refusal.
 func displaysLead(h *PanelHost, r *Registry, snapshot displays.Snapshot) []*ui.Node {
-	lead := []*ui.Node{{
-		Kind: ui.KindText, Text: displaysRootLine(h, r), Name: "Compositor configuration",
-		TextRole: theme.RoleBody,
-	}}
+	var lead []*ui.Node
+	// With no root to name, the set-up card holds the whole explanation.
+	if found := r.displaysDiscovery; r.displaysService != nil || r.displaysRoot != "" || found == nil || found.Root != "" {
+		lead = append(lead, &ui.Node{
+			Kind: ui.KindText, Text: displaysRootLine(h, r), Name: "Compositor configuration",
+			TextRole: theme.RoleBody,
+		})
+	}
 	if why := displaysRootWhy(h, r); why != "" {
 		lead = append(lead, &ui.Node{Kind: ui.KindText, Text: why, TextRole: theme.RoleCaption, Tone: ui.ToneSubtle})
 	}
@@ -200,7 +204,7 @@ func displaysRootWhy(h *PanelHost, r *Registry) string {
 	case found == nil:
 		return ""
 	case found.ReadOnly:
-		return found.Note
+		return "" // the set-up card says why
 	case found.Confirm:
 		return h.sayf("Proposed from %s. Confirm it before anything is changed.", found.Source)
 	default:
@@ -220,9 +224,15 @@ func displaysAdoptCard(h *PanelHost, r *Registry) *ui.Node {
 			displaysButton(h, h.say("Look again"), "displays:refresh", r.displaysBusy),
 			&ui.Node{Kind: ui.KindText, Text: h.say("Nothing has been changed."), TextRole: theme.RoleCaption, Tone: ui.ToneSubtle})
 	case found.ReadOnly:
+		note := found.Note
+		if found.Root != "" {
+			note += " Start the compositor with -c pointing at a configuration this account can write."
+		} else {
+			children = nil // nothing to adopt: the note is the whole instruction
+		}
 		children = append(children, &ui.Node{
 			Kind:     ui.KindText,
-			Text:     found.Note + " Start the compositor with -c pointing at a configuration this account can write.",
+			Text:     note,
 			TextRole: theme.RoleCaption, Tone: ui.ToneError,
 		})
 	default:

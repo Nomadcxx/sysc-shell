@@ -3,6 +3,7 @@ package walls
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"debug/buildinfo"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1433,28 +1435,33 @@ func (s *Service) resolveExecutable(path string) (string, error) {
 
 func (s *Service) checkIdentities(snapshot *Snapshot) {
 	if snapshot.ClientPath != "" && snapshot.ClientIdentityError == "" {
-		snapshot.ClientIdentityError = s.checkIdentity(snapshot.ClientPath, clientMain, []string{configGate, previewGate, releaseGate})
+		snapshot.ClientIdentityError = s.checkIdentity(snapshot.ClientPath, clientMain, []string{configGate, previewGate}, false)
 	}
 	if snapshot.DaemonPath != "" && snapshot.DaemonIdentityError == "" {
-		snapshot.DaemonIdentityError = s.checkIdentity(snapshot.DaemonPath, daemonMain, []string{previewGate, releaseGate})
+		snapshot.DaemonIdentityError = s.checkIdentity(snapshot.DaemonPath, daemonMain, []string{previewGate, releaseGate}, true)
 	}
 	if snapshot.DisplayPath != "" && snapshot.DisplayIdentityError == "" {
-		snapshot.DisplayIdentityError = s.checkIdentity(snapshot.DisplayPath, displayMain, []string{previewGate, releaseGate})
+		snapshot.DisplayIdentityError = s.checkIdentity(snapshot.DisplayPath, displayMain, []string{previewGate, releaseGate}, true)
 	}
 }
 
-func (s *Service) checkIdentity(path, main string, revisions []string) string {
+func (s *Service) checkIdentity(path, main string, revisions []string, releases bool) string {
 	info, err := s.deps.readBuildInfo(path)
 	if err != nil {
 		return fmt.Sprintf("%s: cannot read Go build info: %v", path, err)
 	}
-	if err := verifyBuildIdentity(info, main, revisions); err != nil {
+	if err := verifyBuildIdentity(info, main, revisions, releases); err != nil {
 		return fmt.Sprintf("%s: %v", path, err)
 	}
 	return ""
 }
 
-func verifyBuildIdentity(info *debug.BuildInfo, main string, revisions []string) error {
+// verifyBuildIdentity accepts a clean build of main at one of revisions, or,
+// where releases is set, at any release that releaseSupported accepts. The
+// client takes no release: every published one saves only the first setting of
+// a batch and still exits zero, so Apply would report settings it had dropped
+// (sysc-2551).
+func verifyBuildIdentity(info *debug.BuildInfo, main string, revisions []string, releases bool) error {
 	if info == nil {
 		return errors.New("Go build info is missing")
 	}
@@ -1471,12 +1478,39 @@ func verifyBuildIdentity(info *debug.BuildInfo, main string, revisions []string)
 	if settings["vcs.modified"] != "false" {
 		return fmt.Errorf("Go build info vcs.modified is %q, want false", settings["vcs.modified"])
 	}
-	for _, revision := range revisions {
-		if settings["vcs.revision"] == revision {
-			return nil
-		}
+	if slices.Contains(revisions, settings["vcs.revision"]) || releases && releaseSupported(info.Main.Version) {
+		return nil
 	}
-	return fmt.Errorf("Go build info revision %q is not accepted", settings["vcs.revision"])
+	if !releases {
+		return fmt.Errorf("this version (%s) cannot save these settings together, so changes made here cannot be applied",
+			cmp.Or(info.Main.Version, "unknown"))
+	}
+	return fmt.Errorf("this build (%s, revision %.12s) is not supported; install sysc-walls v1.1.1 or a later 1.x release",
+		cmp.Or(info.Main.Version, "no version"), settings["vcs.revision"])
+}
+
+// releaseSupported reports whether version, as Go stamped it from the git tag,
+// is v1.1.1 or later in the 1.x line. v1.1.1 is the first release with the
+// preview-cleanup fix the gate revisions stand for, and a
+// list of exact revisions refused every release after it. A pre-release or
+// pseudo-version of v1.1.1 itself comes before the tag, so it does not count.
+func releaseSupported(version string) bool {
+	core, pre, _ := strings.Cut(version, "-")
+	core, _, _ = strings.Cut(core, "+")
+	parts := strings.Split(core, ".")
+	if len(parts) != 3 || parts[0] != "v1" {
+		return false
+	}
+	minor, err := strconv.Atoi(parts[1])
+	if err != nil {
+		return false
+	}
+	patch, err := strconv.Atoi(parts[2])
+	if err != nil {
+		return false
+	}
+	at := cmp.Or(cmp.Compare(minor, 1), cmp.Compare(patch, 1))
+	return at > 0 || at == 0 && pre == ""
 }
 
 func (s *Service) readConfig(snapshot *Snapshot) {
