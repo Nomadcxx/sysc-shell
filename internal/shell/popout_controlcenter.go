@@ -153,6 +153,9 @@ func (h *PanelHost) selectControlCentreSection(r *Registry, section string) bool
 	if h.section == "audio" {
 		r.leaveAudioBodyLocked(h)
 	}
+	if h.section == "network" {
+		h.leaveVPNTab()
+	}
 	fromIndex, toIndex := ccSectionIndex(h.section), ccSectionIndex(section)
 	h.pageDirection = 0
 	if toIndex > fromIndex {
@@ -161,6 +164,9 @@ func (h *PanelHost) selectControlCentreSection(r *Registry, section string) bool
 		h.pageDirection = -1
 	}
 	h.section = section
+	if section == "network" && h.networkTab == "vpn" {
+		h.enterVPNTab(r)
+	}
 	if section == "home" {
 		r.refreshWallsLocked()
 	}

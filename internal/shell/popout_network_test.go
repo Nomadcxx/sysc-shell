@@ -87,7 +87,9 @@ func (b *shellNetworkBackend) DisconnectVPN(uuid string) error {
 	}
 	return err
 }
-func (b *shellNetworkBackend) Forget(string) error { return nil }
+func (b *shellNetworkBackend) SaveWireGuard(services.WireGuardProfile) error { return nil }
+func (b *shellNetworkBackend) PrepareTunnel(string, int64) error             { return nil }
+func (b *shellNetworkBackend) Forget(string) error                           { return nil }
 func (b *shellNetworkBackend) Close() error {
 	b.mu.Lock()
 	b.closed++
@@ -730,7 +732,7 @@ func TestNetworkFiguresUseCachedMetricRates(t *testing.T) {
 			Valid:                  true,
 		},
 	}}}}
-	texts := collectText(networkFigures(st, snap, nil, 120, networkFigureRowH))
+	texts := collectText(networkFigures("IPv4", st.IPv4, st.Interface, snap, nil, 120, DefaultTheme().Metrics))
 	for _, want := range []string{"1.5 MB/s", "250.0 kB/s"} {
 		if !slices.Contains(texts, want) {
 			t.Fatalf("network figures missing %q: %v", want, texts)
