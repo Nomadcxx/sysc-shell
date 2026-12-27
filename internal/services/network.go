@@ -206,10 +206,18 @@ type Network struct {
 	aps             []AccessPoint
 	vpns            []VPNProfile
 	vpnErr          error
-	ok              bool
-	stop            chan struct{}
-	wake            chan struct{}
-	changes         chan NetworkState
+	// tunnels holds the counters' verdict on each running WireGuard profile.
+	// sampling is true while the goroutine that feeds them runs, and closing
+	// tunnelStop ends it. counters is replaced by tests.
+	tunnels     map[string]*tunnelWatch
+	sampling    bool
+	tunnelStop  chan struct{}
+	stopTunnels sync.Once
+	counters    func(iface string) (rx, tx uint64, err error)
+	ok          bool
+	stop        chan struct{}
+	wake        chan struct{}
+	changes     chan NetworkState
 
 	// secrets holds the one in-flight passphrase prompt. It is always
 	// non-nil: the panel calls CancelSecret on close whether or not a prompt
@@ -231,6 +239,8 @@ func NewNetwork(b backend) *Network {
 		secrets:       newSecretSlot(),
 		secretReqs:    make(chan SecretRequest, 1),
 		secretExpired: make(chan uint64, 1),
+		tunnelStop:    make(chan struct{}),
+		counters:      readTunnelCounters,
 	}
 }
 
@@ -287,14 +297,22 @@ func (n *Network) RefreshVPNProfiles() error {
 	n.vpnRefreshMu.Lock()
 	defer n.vpnRefreshMu.Unlock()
 	profiles, err := n.be.VPNProfiles()
-	n.mu.Lock()
-	defer n.mu.Unlock()
 	if err != nil {
+		n.mu.Lock()
+		defer n.mu.Unlock()
 		n.vpnErr = err
 		return err
 	}
-	n.vpns = sortVPNProfiles(profiles)
+	profiles = sortVPNProfiles(profiles)
+	active := n.applyTunnelStatus(profiles, time.Now())
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.vpns = profiles
 	n.vpnErr = nil
+	if active && !n.sampling {
+		n.sampling = true
+		go n.sampleTunnels()
+	}
 	return nil
 }
 
@@ -450,6 +468,7 @@ func (n *Network) stopIfUnusedLocked() {
 // Close drops every lease and ends the subscription.
 func (n *Network) Close() {
 	n.CancelOpenSecret()
+	n.stopTunnels.Do(func() { close(n.tunnelStop) })
 	n.mu.Lock()
 	for _, l := range n.leases.clear() {
 		l.forget()
