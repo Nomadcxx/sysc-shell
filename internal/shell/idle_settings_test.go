@@ -386,9 +386,7 @@ func TestSettingsAfterIdleKeepsReopenedDraft(t *testing.T) {
 
 func TestIdleAfterExplainsMissingLocker(t *testing.T) {
 	has := func(h *PanelHost) bool {
-		return findNode(h.root, func(n *ui.Node) bool {
-			return strings.Contains(n.Text, "Lock needs a Locker")
-		}) != nil
+		return strings.Contains(flatText(h.root), "Lock needs a Locker") // it may wrap
 	}
 
 	r, h, _ := newOpenIdleSettings(t, readyWallsSnapshot(), "")

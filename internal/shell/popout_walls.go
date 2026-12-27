@@ -18,7 +18,7 @@ var screensaverEffects = []string{
 
 var screensaverThemes = []string{
 	"dracula", "gruvbox", "nord", "tokyo-night", "catppuccin", "material", "solarized",
-	"monochrome", "trainsishardjob", "rama", "eldritch", "dark",
+	"monochrome", "transishardjob", "rama", "eldritch", "dark",
 }
 
 var screensaverPositions = []string{"top", "center", "bottom"}
