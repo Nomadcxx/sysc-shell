@@ -43,6 +43,7 @@ func pagesLayOut(t *testing.T, density theme.Density, language string) {
 				t.Errorf("%s: %v", section, err)
 			}
 		}
+		reg.Close()
 	}
 }
 

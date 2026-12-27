@@ -2575,6 +2575,9 @@ func TestPanelsLayOutAtEveryDensityAndScale(t *testing.T) {
 				if err := h.configureLocking(r)(w, hgt, scale120); err != nil {
 					t.Errorf("%v %s at scale %d: %v", id, density, scale120, err)
 				}
+				// Closed here, not at cleanup: every open registry keeps
+				// sampling, and dozens of them slow the whole sweep.
+				r.Close()
 			}
 		}
 	}
