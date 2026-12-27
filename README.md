@@ -288,6 +288,33 @@ sets the same value. Results that are not applications, such as a calculator ans
 always show as a list. Right-click an application to see its desktop actions; Esc goes back to the
 results.
 
+### VPN locations
+
+The network panel's VPN tab switches WireGuard and other VPN profiles that NetworkManager holds, and
+can connect to PrivadoVPN locations. It needs NetworkManager; under iwd or the kernel view the tab says
+so.
+
+- **Locations.** Search by country or city, or press **Least busy**. The list comes from Privado's public
+  server file, which the shell downloads when you open the tab, at most once an hour.
+- **Sign-in.** The first connection asks for your PrivadoVPN login and saves it in the desktop keyring,
+  never in `config.json`. It is sent only to the Privado server you choose, to get a WireGuard key.
+  NetworkManager keeps the key, so later connections to that server do not send the login again.
+- **Switching.** The old location stays up until the new one answers, and comes back if it does not.
+- **When a server stops answering**, the panel says so and the tunnel stays up, so traffic waits instead
+  of leaving unprotected. Turn the VPN off to use your own connection.
+- **Other connections** lists private networks, which run beside the main VPN, and any other profile you
+  imported with `nmcli connection import type wireguard file my.conf`.
+
+Privado does not document the key request. If it changes, saved locations and imported profiles keep
+working.
+
+To show whether a SOCKS5 proxy answers, add its address. The program that uses the proxy keeps the
+login; the shell does not take one.
+
+```json
+{ "network": { "proxy": { "host": "proxy.example.net", "port": 1080 } } }
+```
+
 ### Checking the config file
 
 ```bash
