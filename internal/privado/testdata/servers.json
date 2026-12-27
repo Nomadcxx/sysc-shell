@@ -1,0 +1,58 @@
+{
+ "servers": [
+  {
+   "country": "Netherlands",
+   "city": "Amsterdam",
+   "hostname": "ams-030.vpn.privado.io",
+   "ip": "91.148.236.64",
+   "load": 30,
+   "latitude": 52.3675734,
+   "longitude": 4.9041389
+  },
+  {
+   "country": "Netherlands",
+   "city": "Amsterdam",
+   "hostname": "ams-031.vpn.privado.io",
+   "ip": "91.148.236.70",
+   "load": 46,
+   "latitude": 52.3675734,
+   "longitude": 4.9041389
+  },
+  {
+   "country": "Germany",
+   "city": "Berlin",
+   "hostname": "ber-010.vpn.privado.io",
+   "ip": "81.171.72.90",
+   "load": 18,
+   "latitude": 52.520006599,
+   "longitude": 13.404954
+  },
+  {
+   "country": "Germany",
+   "city": "Frankfurt",
+   "hostname": "fra-011.vpn.privado.io",
+   "ip": "91.148.237.38",
+   "load": 21,
+   "latitude": 50.1109221,
+   "longitude": 8.6821267
+  },
+  {
+   "country": "Sweden",
+   "city": "Stockholm",
+   "hostname": "arn-007.vpn.privado.io",
+   "ip": "81.171.72.168",
+   "load": 19,
+   "latitude": 59.329323499,
+   "longitude": 18.0685808
+  },
+  {
+   "country": "Serbia",
+   "city": "Belgrade",
+   "hostname": "platform67.mechanicalmen.org",
+   "ip": "91.148.247.156",
+   "load": 4,
+   "latitude": 44.8125449,
+   "longitude": 20.46123
+  }
+ ]
+}
