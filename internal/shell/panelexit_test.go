@@ -24,8 +24,10 @@ func openShownPanel(t *testing.T, reg *Registry, id PanelID, clock *stepClock) *
 		t.Fatal(err)
 	}
 	drainAux(t, reg, 2)
+	reg.mu.Lock()
 	h := reg.panelHosts[id]
 	w, hgt := h.surfaceSize()
+	reg.mu.Unlock()
 	if err := h.configureLocking(reg)(w, hgt, 120); err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +40,10 @@ func TestClosingAPanelFadesItsSurface(t *testing.T) {
 	reg := newPanelRegistry(t)
 	clock := &stepClock{}
 	h := openShownPanel(t, reg, PanelClock, clock)
-	if got, _, _ := h.panelReveal(); got != 1 {
+	reg.mu.Lock()
+	got, _, _ := h.panelReveal()
+	reg.mu.Unlock()
+	if got != 1 {
 		t.Fatalf("settled panel opacity %v", got)
 	}
 	reg.ClosePanel(PanelClock)
@@ -47,7 +52,10 @@ func TestClosingAPanelFadesItsSurface(t *testing.T) {
 	if upd == nil || upd.Keyboard == nil || *upd.Keyboard != keyboardNone || !upd.SetInputRegion || len(upd.InputRects) != 0 {
 		t.Fatalf("a closing panel still takes input: %+v", reqs[0])
 	}
-	if reg.panelHosts[PanelClock] != nil {
+	reg.mu.Lock()
+	open := reg.panelHosts[PanelClock]
+	reg.mu.Unlock()
+	if open != nil {
 		t.Fatal("the fading panel still counts as open")
 	}
 	if h.handle(reg)(wayland.Event{Kind: wayland.EventKeyPress, Key: 1}) {
@@ -118,6 +126,8 @@ func TestBlurWaitsForThePanelToShow(t *testing.T) {
 	clock := &stepClock{}
 	h := openShownPanel(t, reg, PanelClock, clock)
 	key := panelSurfaceID(PanelClock)
+	reg.mu.Lock()
+	defer reg.mu.Unlock()
 	if len(h.blurShape(reg)) == 0 {
 		t.Fatal("a shown panel has no blur")
 	}

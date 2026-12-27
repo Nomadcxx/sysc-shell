@@ -619,7 +619,9 @@ func TestProfileRowIsOneSegmentedControlThatFitsEveryLabel(t *testing.T) {
 func TestSelectedProfileSwapsItsIconForACheckAndKeepsItsLabel(t *testing.T) {
 	t.Parallel()
 	_, h := sessionWithProfiles(t)
-	row := findNode(h.root, func(n *ui.Node) bool { return n.Kind == ui.KindSegmented })
+	// Wide enough for every glyph, whatever font measures the labels.
+	h.place.Panel.W = 1200
+	row := findNode(sessionProfileCard(h), func(n *ui.Node) bool { return n.Kind == ui.KindSegmented })
 
 	for _, seg := range row.Children {
 		icon := findNode(seg, func(n *ui.Node) bool { return n.Kind == ui.KindIcon })

@@ -2642,7 +2642,7 @@ func TestCalendarPageGridColumnsAlign(t *testing.T) {
 					}
 					content := cell.Children[0].Children
 					last := content[len(content)-1]
-					top, bottom := label.Bounds.Y-cell.Bounds.Y, cell.Bounds.Y+cell.Bounds.H-(last.Bounds.Y+last.Bounds.H)
+					top, bottom := content[0].Bounds.Y-cell.Bounds.Y, cell.Bounds.Y+cell.Bounds.H-(last.Bounds.Y+last.Bounds.H)
 					if d := top - bottom; d < -1 || d > 1 {
 						t.Errorf("row %d cell %d content sits %dpx from the top and %dpx from the bottom", ri, ci, top, bottom)
 					}

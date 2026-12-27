@@ -260,6 +260,7 @@ func TestAttachedPanelJoinsTheBarAsOneGround(t *testing.T) {
 	reg.mu.Unlock()
 
 	reg, session = open(t, "frosted", true, PanelSession)
+	settleHostAnimation(reg, session)
 	reg.mu.Lock()
 	defer reg.mu.Unlock()
 	j := session.place.Joints()
@@ -305,6 +306,7 @@ func TestPanelBlurPrefersTheCompositor(t *testing.T) {
 		if !capable && spec.BlurRegion == nil {
 			t.Error("no compositor blur: the capture fallback is gone")
 		}
+		settleHostAnimation(reg, reg.panelHosts[PanelSettings])
 		shape := spec.Callbacks.BlurShape()
 		if capable != (len(shape) > 0) {
 			t.Errorf("capable=%v: blur shape %v", capable, shape)

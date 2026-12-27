@@ -50,6 +50,9 @@ func radialIconSize(size int) int {
 	return max(size*7/20, 1)
 }
 
+// radialValueRoom is the share of a panel ring's inside its value may span.
+const radialValueRoom = 0.82
+
 func radialValueSize(size int, value string) int {
 	if size < 32 {
 		return max(size*4/11, 1)
@@ -175,7 +178,15 @@ func paintRadialGauge(c *Canvas, n *ui.Node, text *TextRenderer, style Style) er
 	} else if value == "" {
 		value = fmt.Sprintf("%.0f%%", fraction*100)
 	}
-	spec := textSpec(style, n).AtSize(radialValueSize(size, value))
+	valueSize := radialValueSize(size, value)
+	spec := textSpec(style, n).AtSize(valueSize)
+	if stroke > hairline && text != nil {
+		// A wide value would touch the ring, so it shrinks to leave a gap.
+		w, _, err := text.Measure(value, spec, true)
+		if room := int(2 * inner * radialValueRoom); err == nil && w > room {
+			spec = spec.AtSize(max(valueSize*room/w, 1))
+		}
+	}
 	return paintCentredTextColor(c, value, centre, text, spec, true, textColor(style, n.Tone), false)
 }
 

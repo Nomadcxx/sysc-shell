@@ -85,7 +85,7 @@ func clockTree(now time.Time, monthDelta int, th Theme, tr translateFunc) *ui.No
 			switch {
 			case cell.Today:
 				n.Action = "today"
-				n = calendarToday(n, cellW)
+				n = calendarToday(n, cellW, 0)
 			case !cell.InMonth:
 				n.Tone = ui.ToneSubtle
 			}
@@ -108,11 +108,12 @@ func clockSurfaceHeight(h *PanelHost) int {
 }
 
 // calendarToday sets the day on a filled pill. Coloured digits alone were
-// easy to miss among thirty others.
-func calendarToday(day *ui.Node, cellW int) *ui.Node {
+// easy to miss among thirty others. pad is the pill's room around the digits,
+// where the row has any to give.
+func calendarToday(day *ui.Node, cellW, pad int) *ui.Node {
 	day.TextRole = theme.RoleLabel
-	return &ui.Node{Kind: ui.KindCapsule, Width: cellW, Fill: ui.FillAccent, Shape: ui.ShapeStadium, Children: []*ui.Node{
-		{Kind: ui.KindColumn, Width: cellW, Children: []*ui.Node{day}},
+	return &ui.Node{Kind: ui.KindCapsule, Width: cellW, Padding: pad, Fill: ui.FillAccent, Shape: ui.ShapeStadium, Children: []*ui.Node{
+		{Kind: ui.KindColumn, Width: cellW - 2*pad, Children: []*ui.Node{day}},
 	}}
 }
 

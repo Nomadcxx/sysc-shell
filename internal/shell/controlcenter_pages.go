@@ -960,6 +960,12 @@ func ccPowerBattery(m theme.Metrics, snap services.Snapshot, errLabel string, tr
 	return card
 }
 
+// Today's pill takes this padding in calendar rows at least this tall.
+const (
+	ccCalendarTodayPad = 4
+	ccCalendarTodayRow = 36
+)
+
 func ccPowerProfiles(m theme.Metrics, h *PanelHost) *ui.Node {
 	tr := ccT(h, nil)
 	rows := []*ui.Node{monitorCardTitle(cardT(tr, "session.power_profile", "Power profile"), 0)}
@@ -1102,7 +1108,11 @@ func ccCalendar(r *Registry, h *PanelHost) *ui.Node {
 			day := &ui.Node{Kind: ui.KindText, Text: fmt.Sprintf("%d", cell.Day), CenterX: true, Tabular: true}
 			switch {
 			case cell.Today:
-				day = calendarToday(day, cellW)
+				pad := 0
+				if rowHeight >= ccCalendarTodayRow {
+					pad = ccCalendarTodayPad
+				}
+				day = calendarToday(day, cellW, pad)
 			case !cell.InMonth:
 				day.Tone = ui.ToneSubtle
 			}
