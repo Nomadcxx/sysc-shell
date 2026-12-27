@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/Nomadcxx/sysc-shell/internal/config"
+	"github.com/Nomadcxx/sysc-shell/internal/settings"
 	"github.com/Nomadcxx/sysc-shell/internal/theme"
 	"github.com/Nomadcxx/sysc-shell/internal/ui"
 )
@@ -103,5 +105,27 @@ func TestOpenPanelResizesWithTextScale(t *testing.T) {
 	reg.repositionPanelsLocked(7)
 	if h.place.Panel.W <= before.W || h.place.Panel.H <= before.H {
 		t.Fatalf("panel stayed %v after the text grew from %v", h.place.Panel, before)
+	}
+}
+
+// A short choice is shown whole only while every label fits its share.
+func TestChoiceBecomesMenuWhenLabelsDoNotFit(t *testing.T) {
+	entry := func(options ...string) settings.Entry {
+		return settings.Entry{Path: "x", Label: "X", Kind: settings.KindEnum, Options: options,
+			Get: func(config.Config) string { return options[0] }}
+	}
+	reg := newPanelRegistry(t)
+	if err := reg.OpenPanel(PanelSettings, 7, Trigger{BarEdge: "top", BarZone: 40, OutW: 1920, OutH: 1080}); err != nil {
+		t.Fatal(err)
+	}
+	reg.mu.Lock()
+	defer reg.mu.Unlock()
+	h := reg.panelHosts[PanelSettings]
+	if e := entry("one", "two", "three"); !settingsSegments(h, e) || settingsDropdown(h, e) {
+		t.Error("short labels should stay a segmented control")
+	}
+	long := "a label far too long for a quarter of the control column"
+	if e := entry(long, long+" 2", long+" 3", long+" 4"); settingsSegments(h, e) || !settingsDropdown(h, e) {
+		t.Error("labels that do not fit should become a menu")
 	}
 }

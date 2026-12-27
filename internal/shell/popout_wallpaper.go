@@ -648,12 +648,18 @@ func wallpaperControls(h *PanelHost, inner int) *ui.Node {
 		segments = append(segments, wallpaperSegment(h,
 			fmt.Sprintf("wallpaper-filter:%d", f.value), h.say(f.label), f.value == h.wallpaperFilter))
 	}
+	filterW := h.textShare(wallpaperFilterWidth)
+	for _, f := range filters {
+		// Segments share the width equally, so the longest label sets it.
+		w, _ := measure(h.say(f.label), ui.TextAttrs{})
+		filterW = max(filterW, len(filters)*(w+2*wallpaperControlPad)+(len(filters)-1)*theme.MarginXXS)
+	}
 	show := &ui.Node{
 		Kind: ui.KindSegmented, Key: "wallpaper-filter", Gap: theme.MarginXXS,
-		Width: h.textShare(wallpaperFilterWidth), Height: c.control, Children: segments,
+		Width: filterW, Height: c.control, Children: segments,
 	}
 	tail := []*ui.Node{show, wallpaperCombo(h, "folder", wallpaperFolderLabel(h), h.textShare(wallpaperFolderWidth))}
-	used := wallpaperLabelWidth(h) + h.textShare(wallpaperFilterWidth) + h.textShare(wallpaperFolderWidth) + 3*wallpaperGridGap
+	used := wallpaperLabelWidth(h) + filterW + h.textShare(wallpaperFolderWidth) + 3*wallpaperGridGap
 	if h.wallpaperSnap.Library != nil {
 		if _, ok := h.wallpaperSnap.Library.Parent(h.wallpaperDir); ok {
 			up := wallpaperButton(h, "wallpaper-up", h.say("Up"), false)
@@ -773,6 +779,13 @@ func wallpaperPaletteLabel(h *PanelHost) string {
 		return h.wallpaperPaletteSeed
 	}
 	return wallpaperAutoPalette
+}
+
+// wallpaperPaletteComboWidth holds the closed value whole. "Auto" names itself
+// in full, and other languages take more room than the fixed width.
+func wallpaperPaletteComboWidth(h *PanelHost) int {
+	w, _ := h.measureText()(h.say(wallpaperPaletteLabel(h))+"  \u25be", ui.TextAttrs{})
+	return max(h.textShare(wallpaperPaletteWidth), w+2*wallpaperControlPad)
 }
 
 // wallpaperSegment is one exclusive choice inside a segmented control.
@@ -1154,7 +1167,7 @@ func wallpaperFooter(h *PanelHost, inner int) *ui.Node {
 	}
 	right := []*ui.Node{
 		wallpaperLabel(h.say("theme"), 0, c.control),
-		wallpaperCombo(h, "palette", h.say(wallpaperPaletteLabel(h)), h.textShare(wallpaperPaletteWidth)),
+		wallpaperCombo(h, "palette", h.say(wallpaperPaletteLabel(h)), wallpaperPaletteComboWidth(h)),
 		{Kind: ui.KindRow, Height: c.control, Children: []*ui.Node{
 			{Kind: ui.KindText, Text: "[", TextRole: theme.RoleMono, Tone: ui.ToneSubtle},
 			engine,

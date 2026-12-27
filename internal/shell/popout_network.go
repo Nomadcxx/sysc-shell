@@ -70,7 +70,7 @@ func networkTree(r *Registry, h *PanelHost) *ui.Node {
 		padding = 0
 		panelH = m.Text(ccPageH)
 	}
-	viewportH := max(panelH-2*padding-networkHeaderHeight(m)-m.StandardControl-2*theme.MarginL, 0)
+	viewportH := max(panelH-2*padding-networkHeaderHeight(h, st, m)-m.StandardControl-2*theme.MarginL, 0)
 
 	children := []*ui.Node{
 		networkHeaderCard(h, st, snap, m),
@@ -86,9 +86,21 @@ func networkTree(r *Registry, h *PanelHost) *ui.Node {
 	return &ui.Node{Kind: ui.KindColumn, Height: m.Text(ccPageH), Gap: theme.MarginL, Padding: padding, Children: children}
 }
 
-func networkHeaderHeight(m theme.Metrics) int {
+// networkStatusHeight is the status row: the control height, or the two lines
+// of text when they are taller, as the CJK fonts are.
+func networkStatusHeight(h *PanelHost, st services.NetworkState, m theme.Metrics) int {
+	if h == nil {
+		return m.StandardControl
+	}
+	wired, tr, measure := h.networkTab == "ethernet", hostT(h), settingsMeasure(h)
+	_, titleH := measure(headerTitle(st, wired, tr), ui.TextAttrs{Role: theme.RoleTitle})
+	_, detailH := measure(headerDetail(st, wired, tr), ui.TextAttrs{Role: theme.RoleCaption})
+	return max(m.StandardControl, titleH+theme.MarginXXS+detailH)
+}
+
+func networkHeaderHeight(h *PanelHost, st services.NetworkState, m theme.Metrics) int {
 	// card padding, the status row, two column gaps, the rule, and the figures
-	return 2*m.CardPadding + m.StandardControl + theme.MarginL + 1 + theme.MarginL + m.Text(networkFigureRowH)
+	return 2*m.CardPadding + networkStatusHeight(h, st, m) + theme.MarginL + 1 + theme.MarginL + m.Text(networkFigureRowH)
 }
 
 // networkHeaderCard is Direction B's status block: the active connection is
@@ -185,13 +197,14 @@ func networkHeaderCard(h *PanelHost, st services.NetworkState, snap services.Sna
 		trailing.Children = append(trailing.Children, closeBtn)
 	}
 
-	top := &ui.Node{Kind: ui.KindRow, Gap: theme.MarginL, Height: well, PinEnd: true, Children: []*ui.Node{
-		{Kind: ui.KindRow, Gap: theme.MarginL, Height: well, Children: []*ui.Node{icon, title}},
+	statusH := networkStatusHeight(h, st, m)
+	top := &ui.Node{Kind: ui.KindRow, Gap: theme.MarginL, Height: statusH, PinEnd: true, Children: []*ui.Node{
+		{Kind: ui.KindRow, Gap: theme.MarginL, Height: statusH, Children: []*ui.Node{icon, title}},
 		trailing,
 	}}
 
 	return &ui.Node{
-		Kind: ui.KindCapsule, Padding: m.CardPadding, Height: networkHeaderHeight(m),
+		Kind: ui.KindCapsule, Padding: m.CardPadding, Height: networkHeaderHeight(h, st, m),
 		Fill: ui.FillContainerHigh, Shape: ui.ShapeCard,
 		Children: []*ui.Node{{Kind: ui.KindColumn, Gap: theme.MarginL, Children: []*ui.Node{
 			top,
