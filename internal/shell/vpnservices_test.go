@@ -34,3 +34,20 @@ func TestVPNServiceFollowsItsSetting(t *testing.T) {
 		t.Errorf("switching off did not cancel a connect in progress: %q", fake.calls)
 	}
 }
+
+// The dashboard shows the same tab, so a service switched on while it is open
+// has to load there too.
+func TestVPNServiceLoadsInTheOpenDashboard(t *testing.T) {
+	f := vpnPanel(t, "en")
+	f.r.mu.Lock()
+	fake := f.locations
+	f.r.locations = nil
+	f.r.newLocations = func(*services.Network) vpnLocations { return fake }
+	delete(f.r.panelHosts, PanelNetwork)
+	f.h.id, f.h.section = PanelControlCenter, "network"
+	f.r.panelHosts[PanelControlCenter] = f.h
+	f.r.cfg.Network.VPNServices.Privado = true
+	f.r.syncVPNServicesLocked()
+	f.r.mu.Unlock()
+	f.eventually("the locations to load", func() bool { return fake.refreshes > 0 })
+}

@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -79,7 +80,7 @@ func ReadVPNFile(path string) (VPNFile, error) {
 		return VPNFile{}, ErrNotVPNFile
 	}
 	f := VPNFile{Name: strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))}
-	body := string(raw)
+	body := strings.TrimPrefix(string(raw), "\ufeff")
 	if extension == ".conf" && strings.Contains(strings.ToLower(body), "[interface]") {
 		f.settings, f.LeftOut, err = parseWireGuard(body, f.Name)
 		return f, err
@@ -98,7 +99,8 @@ func readOpenVPN(f VPNFile, path, body string) (VPNFile, error) {
 		case "remote", "<connection>":
 			remote = true
 		case "auth-user-pass":
-			f.NeedsLogin = f.NeedsLogin || len(words) == 1
+			// Even with a file named after it: NetworkManager does not read it.
+			f.NeedsLogin = true
 		case "up", "down", "route-up", "route-pre-down", "ipchange", "tls-verify", "plugin":
 			f.LeftOut = true
 		}
@@ -128,7 +130,7 @@ func parseWireGuard(body, name string) (gnm.ConnectionSettings, bool, error) {
 	for line := range strings.Lines(body) {
 		line, _, _ = strings.Cut(line, "#")
 		line = strings.TrimSpace(line)
-		if line == "" {
+		if line == "" || line[0] == ';' {
 			continue
 		}
 		if strings.HasPrefix(line, "[") {
@@ -200,7 +202,11 @@ func (p *wgParser) readInterface(key, value string) bool {
 		return err == nil
 	case "preup", "postup", "predown", "postdown":
 		p.leftOut = true
-	case "table", "fwmark", "saveconfig": // NetworkManager decides these itself
+	case "table":
+		// Another table, or none, leaves the routing to the user's own commands,
+		// and those are not run.
+		return strings.EqualFold(value, "auto")
+	case "fwmark", "saveconfig": // NetworkManager decides these itself
 	default:
 		return false
 	}
@@ -268,7 +274,7 @@ func (p *wgParser) settings(name string) (gnm.ConnectionSettings, error) {
 				kept = append(kept, prefix)
 			}
 		}
-		peer["allowed-ips"] = kept
+		peer["allowed-ips"] = joinDefault(joinDefault(kept, "0.0.0.0/1", "128.0.0.0/1", "0.0.0.0/0"), "::/1", "8000::/1", "::/0")
 	}
 	p.wireguard["peers"] = p.peers
 	uuid := newVPNUUID()
@@ -299,6 +305,16 @@ func (p *wgParser) settings(name string) (gnm.ConnectionSettings, error) {
 		}
 	}
 	return settings, nil
+}
+
+// joinDefault turns a default route written as two halves back into one, which
+// is how the rest of the shell knows a tunnel that takes everything.
+func joinDefault(prefixes []string, low, high, whole string) []string {
+	if !slices.Contains(prefixes, low) || !slices.Contains(prefixes, high) {
+		return prefixes
+	}
+	rest := slices.DeleteFunc(slices.Clone(prefixes), func(p string) bool { return p == low || p == high || p == whole })
+	return append(rest, whole)
 }
 
 func listItems(value string) (items []string) {
@@ -378,16 +394,30 @@ func (b *nmBackend) AddVPN(ctx context.Context, f VPNFile, login VPNLogin) error
 	if connection == nil {
 		return errors.New("services: the imported VPN is missing")
 	}
+	return b.finishOpenVPN(connection, f, login)
+}
+
+// finishOpenVPN completes an imported profile, or deletes it: half of one
+// would sit in the list without its login.
+func (b *nmBackend) finishOpenVPN(connection gnm.Connection, f VPNFile, login VPNLogin) error {
 	settings, err := connection.GetSettings()
 	if err != nil {
-		return fmt.Errorf("services: read imported VPN: %w", err)
+		return errors.Join(fmt.Errorf("services: read imported VPN: %w", err), connection.Delete())
 	}
 	for _, family := range []string{"ipv4", "ipv6"} {
+		if settings[family] == nil {
+			settings[family] = map[string]any{"method": "auto"}
+		}
 		for _, legacy := range []string{"addresses", "routes", "dns"} {
 			delete(settings[family], legacy)
 		}
 	}
 	settings["connection"]["id"], settings["connection"]["autoconnect"] = f.Name, false
+	if fullTunnel(settings) {
+		// The file does not say whether the server gives out IPv6, and most do
+		// not. Blocked, programs use IPv4 inside the tunnel.
+		settings["ipv6"]["routing-rules"] = withRules(settings["ipv6"]["routing-rules"], ipv6BlockRules())
+	}
 	if f.NeedsLogin {
 		old, _ := settings[nmTypeVPN]["data"].(map[string]string)
 		data := maps.Clone(old)
@@ -445,8 +475,11 @@ var uuidPattern = regexp.MustCompile(`\(([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]
 
 // importedUUID finds the new profile in what nmcli says.
 func importedUUID(output string) string {
-	if match := uuidPattern.FindStringSubmatch(output); match != nil {
-		return match[1]
+	// The last one: the name before it comes from the file, and can hold
+	// another profile's.
+	matches := uuidPattern.FindAllStringSubmatch(output, -1)
+	if len(matches) == 0 {
+		return ""
 	}
-	return ""
+	return matches[len(matches)-1][1]
 }

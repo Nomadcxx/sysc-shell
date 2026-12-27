@@ -122,27 +122,29 @@ func (h *PanelHost) chooseVPNFile(r *Registry) {
 	tr := hostT(h)
 	title := cardT(tr, "net.vpn.add_pick", "Choose a WireGuard or OpenVPN file")
 	h.vpnRemoving = ""
-	r.scheduleControl(h, func() error {
+	// Only a problem with the file touches the error line afterwards: another
+	// message may have come up while the picker was open.
+	r.scheduleControlResult(h, func() (bool, error) {
 		path, err := pick(context.Background(), title)
 		if errors.Is(err, errFilesCancelled) {
-			return nil
+			return false, nil
 		}
 		var file services.VPNFile
 		if err == nil {
 			file, err = services.ReadVPNFile(path)
 		}
 		if err != nil {
-			return vpnFileProblem(err, tr)
+			return true, vpnFileProblem(err, tr)
 		}
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		if r.panelHosts[h.id] == h {
 			h.clearVPNLogin()
-			h.vpnAdd = &file
+			h.vpnAdd, h.errLabel = &file, ""
 			r.rebuildPanel(h)
 			h.focusByAction("network-vpn-name")
 		}
-		return nil
+		return false, nil
 	})
 }
 

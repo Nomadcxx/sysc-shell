@@ -1076,8 +1076,10 @@ func (r *Registry) syncVPNServicesLocked() {
 		r.dropLocations()
 	case r.locations == nil:
 		r.locations = r.newLocations(r.network)
-		if h := r.panelHosts[PanelNetwork]; h != nil && h.networkTab == "vpn" {
-			h.enterVPNTab(r)
+		for _, h := range r.panelHosts {
+			if h.networkTab == "vpn" && (h.id == PanelNetwork || h.id == PanelControlCenter && h.section == "network") {
+				h.enterVPNTab(r)
+			}
 		}
 	}
 }

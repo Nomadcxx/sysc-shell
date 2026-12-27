@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Nomadcxx/sysc-shell/internal/config"
 	"github.com/Nomadcxx/sysc-shell/internal/services"
@@ -161,5 +162,25 @@ func TestVPNAddFitsInEveryLanguage(t *testing.T) {
 				vpnFits(t, f, fmt.Sprintf("%s %s %d%%", locale, name, scale))
 			}
 		}
+	}
+}
+
+// A connect can fail while the picker is open. Closing the picker must not
+// take that message away.
+func TestClosingThePickerKeepsAMessage(t *testing.T) {
+	f := vpnPanel(t, "en")
+	open, closed := make(chan struct{}), make(chan struct{})
+	f.r.pickVPNFile = func(context.Context, string) (string, error) { <-open; close(closed); return "", errFilesCancelled }
+	f.press("network-vpn-add", false)
+	f.r.mu.Lock()
+	f.h.errLabel = "The VPN server didn’t answer."
+	f.r.mu.Unlock()
+	close(open)
+	<-closed
+	time.Sleep(50 * time.Millisecond)
+	f.r.mu.Lock()
+	defer f.r.mu.Unlock()
+	if f.h.errLabel == "" {
+		t.Error("the message is gone")
 	}
 }

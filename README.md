@@ -315,7 +315,7 @@ With PrivadoVPN on, the tab lists its locations:
 - **Switching.** The old location stays up until the new one answers, and comes back if it does not.
 - **When a server stops answering**, the panel says so and the tunnel stays up, so traffic waits instead
   of leaving unprotected. Turn the VPN off to use your own connection.
-- **IPv6.** Privado locations carry IPv4 only, so IPv6 traffic to the internet is blocked while one is
+- **IPv6.** Privado locations, and most VPN files, carry IPv4 only, so IPv6 traffic to the internet is blocked while one is
   up. Your local network still works.
 - **Other connections** lists private networks, which run beside the main VPN, and any VPN you
   added. If something other than this panel

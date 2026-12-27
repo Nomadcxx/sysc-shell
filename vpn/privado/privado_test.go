@@ -130,7 +130,7 @@ func TestTurnOff(t *testing.T) {
 }
 
 func TestErrorsKeepTheirMeaning(t *testing.T) {
-	if !errors.Is(services.ErrNoAnswer, ErrNoAnswer) || !errors.Is(&services.SignInError{}, ErrSignInNeeded) {
+	if !errors.Is(ErrNoAnswer, services.ErrNoAnswer) || !errors.Is(&services.SignInError{}, ErrSignInNeeded) {
 		t.Error("a caller cannot tell the errors apart")
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	gnm "github.com/Wifx/gonetworkmanager/v2"
 )
@@ -241,5 +242,93 @@ func TestIPv6RouteWithoutAnAddressIsDropped(t *testing.T) {
 	}
 	if got := allowedIPs(f.settings); !slices.Equal(got, []string{"0.0.0.0/0"}) {
 		t.Errorf("allowed = %q; IPv6 would not be blocked", got)
+	}
+}
+
+func readWireGuard(t *testing.T, body string) (VPNFile, error) {
+	t.Helper()
+	return ReadVPNFile(vpnFile(t, "a.conf", body))
+}
+
+// WireGuard for Windows writes the default route as two halves when its kill
+// switch is off. It is still the whole connection.
+func TestHalvedDefaultRouteIsAFullTunnel(t *testing.T) {
+	f, err := readWireGuard(t, "[Interface]\nPrivateKey="+fileKey+"\nAddress=10.0.0.2/32, fd00::2/128\nDNS=10.0.0.1\n[Peer]\nPublicKey="+filePeer+"\nAllowedIPs=0.0.0.0/1, 128.0.0.0/1, ::/1, 8000::/1, 10.0.0.0/24\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := allowedIPs(f.settings); !slices.Equal(got, []string{"10.0.0.0/24", "0.0.0.0/0", "::/0"}) {
+		t.Errorf("allowed = %q", got)
+	}
+	if !fullTunnel(f.settings) || f.settings["ipv4"]["dns-priority"] != tunnelDNSPriority {
+		t.Error("the tunnel would run as a private network, with DNS and IPv6 beside it")
+	}
+}
+
+func TestWireGuardFileFromWindows(t *testing.T) {
+	if _, err := readWireGuard(t, "\ufeff; made by hand\r\n[Interface]\r\nPrivateKey="+fileKey+"\r\nAddress=10.0.0.2/32\r\nTable=auto\r\n[Peer]\r\nPublicKey="+filePeer+"\r\nAllowedIPs=0.0.0.0/0\r\n"); err != nil {
+		t.Error(err)
+	}
+}
+
+// Table = off asks for no routes at all. Taking everything instead would be
+// the opposite of what the file says.
+func TestWireGuardFileWithItsOwnRoutingIsRefused(t *testing.T) {
+	_, err := readWireGuard(t, "[Interface]\nPrivateKey="+fileKey+"\nAddress=10.0.0.2/32\nTable=off\n[Peer]\nPublicKey="+filePeer+"\nAllowedIPs=0.0.0.0/0\n")
+	if !errors.Is(err, ErrVPNFileDamaged) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// NetworkManager does not read the file a login may be kept in.
+func TestOpenVPNLoginFileStillNeedsALogin(t *testing.T) {
+	for _, line := range []string{"auth-user-pass creds.txt", "auth-user-pass # your login"} {
+		if f, err := ReadVPNFile(vpnFile(t, "a.ovpn", "remote vpn.example.net\n"+line+"\n")); err != nil || !f.NeedsLogin {
+			t.Errorf("%q: needs login = %v, %v", line, f.NeedsLogin, err)
+		}
+	}
+}
+
+// NetworkManager applies a VPN's own rules, so IPv6 can be stopped from
+// leaving beside an OpenVPN tunnel too.
+func TestAddedOpenVPNBlocksIPv6(t *testing.T) {
+	saved := &deletable{wgConnection: wgConnection{settings: gnm.ConnectionSettings{
+		"connection": {"id": "office", "uuid": wgUUID, "type": nmTypeVPN}, "vpn": {}, "ipv4": {"method": "auto"},
+	}}}
+	b := &nmBackend{settings: &wgSettings{connections: []gnm.Connection{saved}},
+		importOpenVPN: func(context.Context, string) (string, error) { return wgUUID, nil }}
+	if err := b.AddVPN(context.Background(), VPNFile{Name: "Office", path: "x"}, VPNLogin{}); err != nil {
+		t.Fatal(err)
+	}
+	if rules, _ := saved.saved[0]["ipv6"]["routing-rules"].([]map[string]any); !reflect.DeepEqual(rules, ipv6BlockRules()) {
+		t.Errorf("IPv6 rules = %v", rules)
+	}
+}
+
+type unreadable struct{ deletable }
+
+func (*unreadable) GetSettings() (gnm.ConnectionSettings, error) { return nil, errors.New("gone") }
+
+func TestFailedOpenVPNImportLeavesNothing(t *testing.T) {
+	b := &nmBackend{}
+	profile := &unreadable{}
+	if err := b.finishOpenVPN(profile, VPNFile{Name: "Office"}, VPNLogin{}); err == nil || !profile.deleted {
+		t.Errorf("err = %v, deleted = %v", err, profile.deleted)
+	}
+}
+
+// A file can be named after a VPN that already exists.
+func TestImportedUUIDIsNmclisOwn(t *testing.T) {
+	if got := importedUUID("Connection 'x (" + otherUUID + ")' (" + wgUUID + ") successfully added.\n"); got != wgUUID {
+		t.Errorf("uuid = %q, from the file's name", got)
+	}
+}
+
+func TestRemovingAVPNEndsItsConnect(t *testing.T) {
+	n := switchNetwork(t, newSwitchBackend())
+	n.answerTimeout = 5 * time.Second
+	start := time.Now()
+	if up, err := n.awaitAnswer(context.Background(), newTunnel); up || err != nil || time.Since(start) > time.Second {
+		t.Errorf("up %v, err %v after %v; want a quiet end", up, err, time.Since(start))
 	}
 }

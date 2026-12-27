@@ -146,10 +146,11 @@ func (n *Network) awaitAnswer(ctx context.Context, uuid string) (up bool, err er
 			return false, takeDown()
 		}
 		n.observeTunnels(time.Now())
-		switch status, _ := n.cachedVPNStatus(uuid); status {
-		case VPNConnected:
+		switch status, saved := n.cachedVPNStatus(uuid); {
+		case saved && status == VPNConnected:
 			return true, nil
-		case VPNDisconnected, VPNDisconnecting:
+		case !saved, status == VPNDisconnected, status == VPNDisconnecting:
+			// Without a profile it was removed, which cancels as turning it off does.
 			return false, nil
 		}
 		select {
