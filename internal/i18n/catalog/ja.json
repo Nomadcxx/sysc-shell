@@ -312,8 +312,6 @@
  "net.vpn.disconnect": "切断",
  "net.vpn.disconnecting": "切断中",
  "net.vpn.disconnected": "未接続",
- "net.vpn.empty": "インストール済みの VPN プロファイルがありません",
- "net.vpn.empty_hint": "NetworkManager の VPN プロファイルがここに表示されます。",
  "net.vpn.iwd": "iwd が Wi-Fi を管理している間は VPN を操作できません。",
  "net.vpn.kernel": "カーネルのネットワーク表示は読み取り専用のため、VPN を操作できません。",
  "net.vpn.load_error": "VPN プロファイルを読み込めませんでした",
@@ -1395,5 +1393,10 @@
  "phrase.Let the graphics card slow down while locked.": "ロック中はグラフィックカードの動作を抑えます。",
  "bt.signal.strong": "電波は強い",
  "bt.signal.fair": "電波は普通",
- "bt.signal.weak": "電波は弱い"
+ "bt.signal.weak": "電波は弱い",
+ "net.vpn.none": "VPN はまだありません",
+ "net.vpn.none_hint": "設定の「ネットワーク」で VPN サービスをオンにしてください。",
+ "phrase.VPN services": "VPN サービス",
+ "settings.describe.network.vpn-services.privado": "ネットワークパネルで PrivadoVPN の接続先を選べます。契約が必要です。",
+ "phrase.PrivadoVPN": "PrivadoVPN"
 }

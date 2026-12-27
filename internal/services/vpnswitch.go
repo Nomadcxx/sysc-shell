@@ -201,6 +201,16 @@ func loadLastVPN() string {
 	return state.LastUUID
 }
 
+// reloadLastVPN picks up a tunnel that another program, such as the PrivadoVPN
+// plugin, turned on.
+func (n *Network) reloadLastVPN() {
+	if last := loadLastVPN(); last != "" {
+		n.mu.Lock()
+		n.lastVPN = last
+		n.mu.Unlock()
+	}
+}
+
 // setLastVPN remembers a tunnel. Losing the file costs one choice of location,
 // so a failed write does not fail the connection.
 func (n *Network) setLastVPN(uuid string) {

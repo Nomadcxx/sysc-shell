@@ -63,6 +63,9 @@ func (w *tunnelWatch) Observe(now time.Time, rx, tx uint64) VPNStatus {
 	return w.status
 }
 
+// TunnelTraffic is what a tunnel's interface has received and sent, in bytes.
+func TunnelTraffic(iface string) (rx, tx uint64, err error) { return readTunnelCounters(iface) }
+
 // readTunnelCounters reads an interface's received and sent byte counts.
 func readTunnelCounters(iface string) (rx, tx uint64, err error) {
 	if iface == "" || len(iface) > 15 || iface == "." || iface == ".." || strings.ContainsRune(iface, '/') {

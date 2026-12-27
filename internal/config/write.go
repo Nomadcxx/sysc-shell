@@ -187,9 +187,16 @@ func toWire(c Config) wireConfig {
 	if n := nightLightDiff(c.NightLight, d.NightLight); n != nil {
 		w.NightLight = n
 	}
-	if c.Network.Proxy != (Proxy{}) {
-		proxy := wireProxy(c.Network.Proxy)
-		w.Network = &wireNetwork{Proxy: &proxy}
+	if c.Network != (Network{}) {
+		w.Network = &wireNetwork{}
+		if c.Network.Proxy != (Proxy{}) {
+			proxy := wireProxy(c.Network.Proxy)
+			w.Network.Proxy = &proxy
+		}
+		if c.Network.VPNServices != (VPNServices{}) {
+			vpn := wireVPNServices(c.Network.VPNServices)
+			w.Network.VPNServices = &vpn
+		}
 	}
 	if c.Media.Preferred != "" || len(c.Media.Blacklist) > 0 {
 		w.Media = &wireMedia{Blacklist: append([]string(nil), c.Media.Blacklist...)}

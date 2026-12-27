@@ -316,6 +316,7 @@ func (n *Network) RefreshVPNProfiles() error {
 		return err
 	}
 	profiles = sortVPNProfiles(profiles)
+	n.reloadLastVPN()
 	active := n.applyTunnelStatus(profiles, time.Now())
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -535,6 +536,17 @@ func NewSystemNetwork() *Network {
 		n.ok = false
 	}
 	return n
+}
+
+// NewVPNNetwork is the service for a program beside the shell that only
+// controls VPN tunnels. It leaves password prompts to the shell: a second
+// secret agent would compete with it for them.
+func NewVPNNetwork() (*Network, error) {
+	be, err := newNMBackend()
+	if err != nil {
+		return nil, err
+	}
+	return NewNetwork(be), nil
 }
 
 // unavailableBackend stands in when NetworkManager is not reachable. It is

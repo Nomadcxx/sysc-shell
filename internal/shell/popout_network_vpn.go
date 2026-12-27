@@ -914,8 +914,8 @@ func networkVPNTree(profiles []services.VPNProfile, loadError string, st service
 		return networkNotice(h, cardT(tr, "net.vpn.load_error", "Could not load VPN profiles"), loadError, m)
 	}
 	if len(profiles) == 0 {
-		return networkNotice(h, cardT(tr, "net.vpn.empty", "No installed VPN profiles"),
-			cardT(tr, "net.vpn.empty_hint", "Installed NetworkManager VPN profiles appear here."), m)
+		return networkNotice(h, cardT(tr, "net.vpn.none", "No VPN yet"),
+			cardT(tr, "net.vpn.none_hint", "Switch on a VPN service in Settings, under Network."), m)
 	}
 	rows := make([]*ui.Node, 0, len(profiles))
 	for _, profile := range profiles {

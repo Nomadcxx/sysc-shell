@@ -50,3 +50,24 @@ func TestNetworkProxyErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestNetworkVPNServices(t *testing.T) {
+	if Default().Network.VPNServices.Privado {
+		t.Error("PrivadoVPN is on without being asked for")
+	}
+	cfg, err := Parse([]byte(`{"network":{"vpn-services":{"privado":true}}}`))
+	if err != nil || !cfg.Network.VPNServices.Privado {
+		t.Fatalf("network = %+v, err %v", cfg.Network, err)
+	}
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := Write(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Load(path)
+	if err != nil || again.Network != cfg.Network {
+		t.Fatalf("saving lost the choice: %+v, %v", again.Network, err)
+	}
+	if _, err := Parse([]byte(`{"network":{"vpn-services":{"unheard-of":true}}}`)); err == nil {
+		t.Error("an unknown VPN service was accepted")
+	}
+}

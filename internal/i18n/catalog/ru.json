@@ -316,8 +316,6 @@
  "net.vpn.disconnect": "Отключить",
  "net.vpn.disconnecting": "Отключение",
  "net.vpn.disconnected": "Не подключена",
- "net.vpn.empty": "Нет установленных профилей VPN",
- "net.vpn.empty_hint": "Здесь появятся установленные профили VPN из NetworkManager.",
  "net.vpn.iwd": "Управление VPN недоступно, пока Wi-Fi обслуживает iwd.",
  "net.vpn.kernel": "Представление сети ядра доступно только для чтения и не управляет VPN.",
  "net.vpn.load_error": "Не удалось загрузить профили VPN",
@@ -1399,5 +1397,10 @@
  "phrase.Let the graphics card slow down while locked.": "Снижать частоту видеокарты во время блокировки.",
  "bt.signal.strong": "Сильный сигнал",
  "bt.signal.fair": "Средний сигнал",
- "bt.signal.weak": "Слабый сигнал"
+ "bt.signal.weak": "Слабый сигнал",
+ "net.vpn.none": "VPN пока нет",
+ "net.vpn.none_hint": "Включите службу VPN в настройках, в разделе «Сеть».",
+ "phrase.VPN services": "Службы VPN",
+ "settings.describe.network.vpn-services.privado": "Выбор места PrivadoVPN на панели сети. Нужна подписка.",
+ "phrase.PrivadoVPN": "PrivadoVPN"
 }

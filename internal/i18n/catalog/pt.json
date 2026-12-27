@@ -312,8 +312,6 @@
  "net.vpn.disconnect": "Desconectar",
  "net.vpn.disconnecting": "Desconectando",
  "net.vpn.disconnected": "Desconectada",
- "net.vpn.empty": "Nenhum perfil VPN instalado",
- "net.vpn.empty_hint": "Os perfis VPN instalados no NetworkManager aparecem aqui.",
  "net.vpn.iwd": "Os controles de VPN não estão disponíveis enquanto o iwd gerencia o Wi-Fi.",
  "net.vpn.kernel": "A visão de rede do kernel é somente leitura e não pode controlar perfis VPN.",
  "net.vpn.load_error": "Não foi possível carregar os perfis VPN",
@@ -1395,5 +1393,10 @@
  "phrase.Let the graphics card slow down while locked.": "Permite que a placa de vídeo desacelere durante o bloqueio.",
  "bt.signal.strong": "Sinal forte",
  "bt.signal.fair": "Sinal médio",
- "bt.signal.weak": "Sinal fraco"
+ "bt.signal.weak": "Sinal fraco",
+ "net.vpn.none": "Ainda não há VPN",
+ "net.vpn.none_hint": "Ative um serviço de VPN em Ajustes, em Rede.",
+ "phrase.VPN services": "Serviços de VPN",
+ "settings.describe.network.vpn-services.privado": "Escolha um local da PrivadoVPN no painel de rede. Requer uma assinatura.",
+ "phrase.PrivadoVPN": "PrivadoVPN"
 }

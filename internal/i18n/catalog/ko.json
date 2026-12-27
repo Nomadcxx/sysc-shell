@@ -312,8 +312,6 @@
  "net.vpn.disconnect": "연결 해제",
  "net.vpn.disconnecting": "연결 해제 중",
  "net.vpn.disconnected": "연결되지 않음",
- "net.vpn.empty": "설치된 VPN 프로필 없음",
- "net.vpn.empty_hint": "설치된 NetworkManager VPN 프로필이 여기에 표시됩니다.",
  "net.vpn.iwd": "iwd가 Wi-Fi를 관리하는 동안에는 VPN을 제어할 수 없습니다.",
  "net.vpn.kernel": "커널 네트워크 보기는 읽기 전용이므로 VPN 프로필을 제어할 수 없습니다.",
  "net.vpn.load_error": "VPN 프로필을 불러올 수 없음",
@@ -1395,5 +1393,10 @@
  "phrase.Let the graphics card slow down while locked.": "잠겨 있는 동안 그래픽 카드를 느리게 합니다.",
  "bt.signal.strong": "신호 강함",
  "bt.signal.fair": "신호 보통",
- "bt.signal.weak": "신호 약함"
+ "bt.signal.weak": "신호 약함",
+ "net.vpn.none": "아직 VPN이 없습니다",
+ "net.vpn.none_hint": "설정의 네트워크에서 VPN 서비스를 켜세요.",
+ "phrase.VPN services": "VPN 서비스",
+ "settings.describe.network.vpn-services.privado": "네트워크 패널에서 PrivadoVPN 위치를 선택합니다. 구독이 필요합니다.",
+ "phrase.PrivadoVPN": "PrivadoVPN"
 }

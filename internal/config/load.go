@@ -194,7 +194,12 @@ type wireOutput struct {
 }
 
 type wireNetwork struct {
-	Proxy *wireProxy `json:"proxy,omitempty"`
+	Proxy       *wireProxy       `json:"proxy,omitempty"`
+	VPNServices *wireVPNServices `json:"vpn-services,omitempty"`
+}
+
+type wireVPNServices struct {
+	Privado bool `json:"privado,omitempty"`
 }
 
 type wireProxy struct {
@@ -574,6 +579,9 @@ func parseCandidate(data []byte) (Config, error) {
 			return Config{}, err
 		}
 		cfg.Network.Proxy = proxy
+	}
+	if wire.Network != nil && wire.Network.VPNServices != nil {
+		cfg.Network.VPNServices = VPNServices(*wire.Network.VPNServices)
 	}
 	if wire.Media != nil {
 		media, err := applyMedia(*wire.Media, "media")
