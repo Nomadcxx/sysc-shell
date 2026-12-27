@@ -298,12 +298,17 @@ so.
   server file, which the shell downloads when you open the tab, at most once an hour.
 - **Sign-in.** The first connection asks for your PrivadoVPN login and saves it in the desktop keyring,
   never in `config.json`. It is sent only to the Privado server you choose, to get a WireGuard key.
-  NetworkManager keeps the key, so later connections to that server do not send the login again.
+  NetworkManager keeps the key, so the login is sent again only if that server stops accepting it.
+  Without a keyring service (such as GNOME Keyring or KWallet) the panel asks for the login at each new
+  location.
 - **Switching.** The old location stays up until the new one answers, and comes back if it does not.
 - **When a server stops answering**, the panel says so and the tunnel stays up, so traffic waits instead
   of leaving unprotected. Turn the VPN off to use your own connection.
+- **IPv6.** Privado locations carry IPv4 only, so IPv6 traffic to the internet is blocked while one is
+  up. Your local network still works.
 - **Other connections** lists private networks, which run beside the main VPN, and any other profile you
-  imported with `nmcli connection import type wireguard file my.conf`.
+  imported with `nmcli connection import type wireguard file my.conf`. If something other than this panel
+  brought up a full WireGuard tunnel, turn it off before you connect to a location.
 
 Privado does not document the key request. If it changes, saved locations and imported profiles keep
 working.

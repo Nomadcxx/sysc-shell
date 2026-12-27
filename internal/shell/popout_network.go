@@ -542,8 +542,7 @@ func (h *PanelHost) applyNetworkControl(r *Registry, n *ui.Node) bool {
 	case n.Action == "network-tab:vpn":
 		h.networkTab = "vpn"
 		r.rebuildPanel(h)
-		h.refreshLocations(r)
-		h.watchProxy(r)
+		h.enterVPNTab(r)
 		return true
 	case n.Action == "network-manual-open":
 		h.manualEntry = true

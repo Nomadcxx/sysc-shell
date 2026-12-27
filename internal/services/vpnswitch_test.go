@@ -280,3 +280,26 @@ func TestLastVPNSurvivesARestart(t *testing.T) {
 		corrupt.Close()
 	}
 }
+
+func TestVPNSwitchRefusesBesideATunnelWithItsOwnMark(t *testing.T) {
+	b := newSwitchBackend(
+		VPNProfile{UUID: oldTunnel, FullTunnel: true, Status: VPNConnecting, OwnMark: true, Metric: -1},
+		VPNProfile{UUID: newTunnel, FullTunnel: true, Metric: -1})
+	n := switchNetwork(t, b)
+	if err := n.ConnectVPN(newTunnel); !errors.Is(err, ErrTunnelInWay) {
+		t.Fatalf("error = %v, want ErrTunnelInWay", err)
+	}
+	wantCalls(t, b)
+}
+
+func TestVPNConnectLeavesASilentTunnelRunning(t *testing.T) {
+	b := newSwitchBackend(VPNProfile{UUID: newTunnel, FullTunnel: true, Status: VPNSilent, Metric: 50})
+	n := switchNetwork(t, b)
+	n.mu.Lock()
+	n.vpns[0].Status = VPNSilent
+	n.mu.Unlock()
+	if err := n.ConnectVPN(newTunnel); err != nil {
+		t.Fatal(err)
+	}
+	wantCalls(t, b)
+}

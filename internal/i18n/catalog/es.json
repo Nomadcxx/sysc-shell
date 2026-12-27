@@ -320,6 +320,8 @@
  "net.vpn.profile_id": "Perfil %s",
  "net.vpn.title": "VPN",
  "net.vpn.unavailable": "Los perfiles VPN requieren NetworkManager.",
+ "net.vpn.fail.in_way": "desactiva antes la VPN actual",
+ "net.vpn.in_way": "Desactiva antes la VPN actual.",
  "net.proxy.on": "El proxy responde",
  "net.proxy.off": "El proxy no responde",
  "net.proxy.title": "Proxy de Privado",

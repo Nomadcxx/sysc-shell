@@ -320,6 +320,8 @@
  "net.vpn.profile_id": "プロファイル %s",
  "net.vpn.title": "VPN",
  "net.vpn.unavailable": "VPN プロファイルには NetworkManager が必要です。",
+ "net.vpn.fail.in_way": "先に現在の VPN をオフに",
+ "net.vpn.in_way": "先に現在の VPN をオフにしてください。",
  "net.proxy.on": "プロキシ応答中",
  "net.proxy.off": "プロキシ応答なし",
  "net.proxy.title": "Privado プロキシ",

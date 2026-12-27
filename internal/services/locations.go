@@ -292,6 +292,9 @@ func (l *Locations) try(ctx context.Context, server privado.Server, run func(con
 
 func (l *Locations) connect(ctx context.Context, server privado.Server) error {
 	uuid := privado.ProfileUUID(server.Hostname)
+	if _, running := l.network.vpnReplacement(uuid); tunnelInWay(running) {
+		return ErrTunnelInWay // before asking for a key that could not be used
+	}
 	var unanswered error
 	if l.saved(server.Hostname) {
 		err := l.network.connectVPN(ctx, uuid)
@@ -309,7 +312,7 @@ func (l *Locations) connect(ctx context.Context, server privado.Server) error {
 		err = l.issue(ctx, server, login)
 	}
 	if err != nil {
-		if unanswered != nil && !errors.Is(err, privado.ErrLoginRefused) {
+		if unanswered != nil && !errors.Is(err, privado.ErrLoginRefused) && !errors.Is(err, ErrSignInNeeded) {
 			return unanswered
 		}
 		return err
@@ -326,12 +329,15 @@ func (l *Locations) login(ctx context.Context) (privado.Login, error) {
 		return privado.Login{}, privado.ErrLoginRefused
 	}
 	store, err := l.openLogins()
+	if errors.Is(err, keyring.ErrUnavailable) {
+		return privado.Login{}, ErrSignInNeeded // nowhere to keep one, so ask each time
+	}
 	if err != nil {
 		return privado.Login{}, err
 	}
 	defer store.Close()
 	username, secret, err := store.Lookup(ctx, privadoKeyring)
-	if errors.Is(err, keyring.ErrNotFound) {
+	if errors.Is(err, keyring.ErrNotFound) || errors.Is(err, keyring.ErrUnavailable) {
 		return privado.Login{}, ErrSignInNeeded
 	}
 	return privado.Login{Username: username, Password: secret}, err

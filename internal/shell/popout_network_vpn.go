@@ -352,13 +352,12 @@ func vpnCountryRow(h *PanelHost, v vpnView, c privado.Country, current privado.S
 		action.Key = "network-vpn-cancel"
 	case c.Name == current.Country:
 		detail, action = vpnBusy(current.City, current.Load, tr), vpnCheck(m)
+		if err != nil {
+			detail, tone = vpnFailure(failed.City, err, tr), ui.ToneError
+		}
 	case err != nil:
 		detail, tone = vpnFailure(failed.City, err, tr), ui.ToneError
-		retry := cardT(tr, "net.vpn.retry", "Retry")
-		action = vpnButton("network-vpn-country:"+c.Name, retry, fmt.Sprintf(cardT(tr, "net.vpn.action_named", "%s %s"), retry, c.Name), ui.FillAccent, m)
-		if _, waiting := v.next(); waiting {
-			disable(action)
-		}
+		action = vpnRetryButton("network-vpn-country:"+c.Name, c.Name, v, tr, m)
 	}
 	trailing := &ui.Node{Kind: ui.KindRow, Gap: theme.MarginM, Height: m.CompactControl}
 	if expander {
@@ -381,10 +380,15 @@ func vpnCityRow(h *PanelHost, v vpnView, c privado.Country, city privado.City, c
 		count = fmt.Sprintf(cardT(tr, "net.vpn.servers", "%d servers"), n)
 	}
 	action := vpnConnectButton("network-vpn-city:"+c.Name+"|"+city.Name, city.Name, v, tr, m)
+	detail, tone := vpnBusy(count, city.Servers[0].Load, tr), ui.ToneNormal
+	if failed, err := v.locations.Failure(c.Name); err != nil && failed.City == city.Name {
+		detail, tone = vpnFailure(failed.City, err, tr), ui.ToneError
+		action = vpnRetryButton("network-vpn-city:"+c.Name+"|"+city.Name, city.Name, v, tr, m)
+	}
 	if current.Country == c.Name && current.City == city.Name {
 		action = vpnCheck(m)
 	}
-	return vpnRow(h, nil, city.Name, vpnBusy(count, city.Servers[0].Load, tr), ui.ToneNormal, action, m)
+	return vpnRow(h, nil, city.Name, detail, tone, action, m)
 }
 
 // vpnIconColumn holds a flag or an icon in a fixed width. A row ignores its
@@ -414,7 +418,14 @@ func vpnRow(h *PanelHost, icon *ui.Node, title, detail string, tone ui.Tone, tra
 }
 
 func vpnConnectButton(action, place string, v vpnView, tr translateFunc, m theme.Metrics) *ui.Node {
-	label := cardT(tr, "net.vpn.connect", "Connect")
+	return vpnPlaceButton(action, cardT(tr, "net.vpn.connect", "Connect"), place, v, tr, m)
+}
+
+func vpnRetryButton(action, place string, v vpnView, tr translateFunc, m theme.Metrics) *ui.Node {
+	return vpnPlaceButton(action, cardT(tr, "net.vpn.retry", "Retry"), place, v, tr, m)
+}
+
+func vpnPlaceButton(action, label, place string, v vpnView, tr translateFunc, m theme.Metrics) *ui.Node {
 	n := vpnButton(action, label, fmt.Sprintf(cardT(tr, "net.vpn.action_named", "%s %s"), label, place), ui.FillAccent, m)
 	if _, waiting := v.next(); waiting {
 		disable(n)
@@ -445,6 +456,8 @@ func vpnFailure(city string, err error, tr translateFunc) string {
 		reason = cardT(tr, "net.vpn.fail.key", "couldn’t get a key")
 	case errors.Is(err, services.ErrNoAnswer):
 		reason = cardT(tr, "net.vpn.fail.answer", "didn’t answer")
+	case errors.Is(err, services.ErrTunnelInWay):
+		reason = cardT(tr, "net.vpn.fail.in_way", "turn off the current VPN first")
 	case errors.Is(err, keyring.ErrLocked):
 		reason = cardT(tr, "net.vpn.fail.keyring", "keyring is locked")
 	}
@@ -711,9 +724,7 @@ func (h *PanelHost) applyVPNControl(r *Registry, action string) bool {
 		if v.locations == nil {
 			return true
 		}
-		if failed, err := v.locations.Failure(value); errors.Is(err, privado.ErrLoginRefused) {
-			// The stored login is what was refused, so ask for another.
-			h.openVPNSignIn(r, failed)
+		if h.signInAgain(r, v, value) {
 			return true
 		}
 		for _, c := range v.countries {
@@ -723,6 +734,12 @@ func (h *PanelHost) applyVPNControl(r *Registry, action string) bool {
 		}
 	case "network-vpn-city":
 		country, name, _ := strings.Cut(value, "|")
+		if v.locations == nil {
+			return true
+		}
+		if failed, _ := v.locations.Failure(country); failed.City == name && h.signInAgain(r, v, country) {
+			return true
+		}
 		for _, c := range v.countries {
 			for _, city := range c.Cities {
 				if c.Name == country && city.Name == name {
@@ -744,6 +761,17 @@ func (h *PanelHost) applyVPNControl(r *Registry, action string) bool {
 	default:
 		return false
 	}
+	return true
+}
+
+// signInAgain opens the sign-in form when Privado refused the stored login for
+// a country, because sending it again would be refused too.
+func (h *PanelHost) signInAgain(r *Registry, v vpnView, country string) bool {
+	failed, err := v.locations.Failure(country)
+	if !errors.Is(err, privado.ErrLoginRefused) {
+		return false
+	}
+	h.openVPNSignIn(r, failed)
 	return true
 }
 
@@ -806,6 +834,16 @@ func (h *PanelHost) submitVPNLogin(r *Registry) {
 	h.scheduleVPN(r, func() error { return locations.SignIn(context.Background(), login, servers) })
 }
 
+// enterVPNTab fetches what the tab shows. Without NetworkManager it can show
+// nothing, so nothing is contacted.
+func (h *PanelHost) enterVPNTab(r *Registry) {
+	if r.network == nil || r.network.CachedState().Tier != services.TierNM {
+		return
+	}
+	h.refreshLocations(r)
+	h.watchProxy(r)
+}
+
 func (h *PanelHost) refreshLocations(r *Registry) {
 	if r.locations == nil {
 		return
@@ -821,6 +859,7 @@ func (h *PanelHost) scheduleVPN(r *Registry, run func() error) {
 	tr := hostT(h)
 	notSaved := cardT(tr, "net.vpn.not_saved", "Connected, but your login couldn’t be saved in the keyring.")
 	noAnswer := cardT(tr, "net.vpn.no_answer", "The VPN server didn’t answer.")
+	inWay := cardT(tr, "net.vpn.in_way", "Turn off the current VPN first.")
 	busy := cardT(tr, "net.vpn.busy_connecting", "Another VPN connection is in progress.")
 	locations := r.locations
 	r.scheduleControl(h, func() error {
@@ -850,6 +889,8 @@ func (h *PanelHost) scheduleVPN(r *Registry, run func() error) {
 			return errors.New(notSaved)
 		case errors.Is(err, services.ErrNoAnswer):
 			return errors.New(noAnswer)
+		case errors.Is(err, services.ErrTunnelInWay):
+			return errors.New(inWay)
 		case errors.Is(err, services.ErrVPNBusy):
 			return errors.New(busy)
 		}
@@ -895,6 +936,10 @@ func networkVPNRow(h *PanelHost, profile services.VPNProfile, m theme.Metrics, t
 		button = cardT(tr, "common.cancel", "Cancel")
 	case services.VPNConnected:
 		state = cardT(tr, "net.vpn.connected", "Connected")
+		action = "network-vpn-disconnect:"
+		button = cardT(tr, "net.vpn.disconnect", "Disconnect")
+	case services.VPNSilent:
+		state = cardT(tr, "net.proxy.silent", "Not answering")
 		action = "network-vpn-disconnect:"
 		button = cardT(tr, "net.vpn.disconnect", "Disconnect")
 	case services.VPNDisconnecting:

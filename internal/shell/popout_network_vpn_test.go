@@ -683,3 +683,66 @@ func TestNetworkProxyIsCheckedOnlyWhileTheTabIsOpen(t *testing.T) {
 		t.Fatal("the proxy is still checked after leaving the tab")
 	}
 }
+
+func TestNetworkVPNSilentImportedProfileCanBeDisconnected(t *testing.T) {
+	work := services.VPNProfile{UUID: "22222222-2222-4222-8222-222222222222", Name: "Work", FullTunnel: true, Status: services.VPNSilent}
+	f := vpnPanel(t, "en", work)
+	f.press("network-vpn-other", false)
+	f.wants("Profile 22222222 · Not answering", "Disconnect")
+	if findActionNode(f.h.root, "network-vpn-connect:"+work.UUID) != nil {
+		t.Fatal("a running tunnel offers Connect")
+	}
+}
+
+func TestNetworkVPNFailureInTheConnectedCountry(t *testing.T) {
+	f := vpnPanel(t, "en", vpnProfile(vpnFrankfurt, services.VPNConnected))
+	f.locations.failures["Germany"] = services.ErrNoAnswer // for Berlin, its first city
+	f.rebuild()
+	f.wants("Berlin · didn’t answer")
+	f.press("network-vpn-expand:Germany", false)
+	f.wants("Retry")
+}
+
+func TestNetworkVPNRefusedLoginOnACityAsksAgain(t *testing.T) {
+	f := vpnPanel(t, "en", vpnProfile(vpnFrankfurt, services.VPNConnected))
+	f.locations.failures["Germany"] = privado.ErrLoginRefused
+	f.h.vpnExpanded = "Germany"
+	f.rebuild()
+	f.press("network-vpn-city:Germany|Berlin", false)
+	f.wants("Sign in to connect to Berlin")
+}
+
+func TestNetworkVPNTunnelInTheWayIsNamed(t *testing.T) {
+	f := vpnPanel(t, "en")
+	f.locations.failures["Sweden"] = services.ErrTunnelInWay
+	f.rebuild()
+	f.wants("Stockholm · turn off the current VPN first")
+}
+
+func TestNetworkVPNWithoutNetworkManagerContactsNobody(t *testing.T) {
+	f := vpnPanel(t, "en")
+	f.backend.state.Tier = services.TierIWD
+	f.r.network.State()
+	f.rebuild()
+	f.press("network-tab:vpn", false)
+	time.Sleep(50 * time.Millisecond)
+	f.locations.mu.Lock()
+	defer f.locations.mu.Unlock()
+	if f.locations.refreshes != 0 {
+		t.Fatal("the server list was fetched where no location can be used")
+	}
+}
+
+func TestNetworkVPNLoginIsClearedWhenTheControlCentrePageChanges(t *testing.T) {
+	f := vpnPanel(t, "en")
+	f.r.mu.Lock()
+	defer f.r.mu.Unlock()
+	f.h.id, f.h.section = PanelControlCenter, "network"
+	f.h.vpnSignIn, f.h.vpnPass = &vpnStockholm, ui.NewField("typed")
+	stopped := false
+	f.h.stopProxy = func() { stopped = true }
+	f.h.selectControlCentreSection(f.r, "home")
+	if f.h.vpnPass != nil || f.h.vpnSignIn != nil || !stopped {
+		t.Fatal("a typed password or the proxy check outlived the page")
+	}
+}

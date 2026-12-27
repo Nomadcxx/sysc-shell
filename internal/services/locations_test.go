@@ -397,3 +397,34 @@ func TestLocationErrorsNeverCarryTheLogin(t *testing.T) {
 		t.Fatalf("calls = %q", calls)
 	}
 }
+
+func TestLocationsBesideATunnelInTheWayAskForNoKey(t *testing.T) {
+	f := locationsWith(t, VPNProfile{UUID: oldTunnel, FullTunnel: true, Status: VPNConnecting, OwnMark: true})
+	if err := f.Connect(context.Background(), []privado.Server{amsterdam}); !errors.Is(err, ErrTunnelInWay) {
+		t.Fatalf("error = %v, want ErrTunnelInWay", err)
+	}
+	if len(f.privado.keyHosts) != 0 || !errors.Is(failure(f, "Netherlands"), ErrTunnelInWay) {
+		t.Fatal("a key was requested, or the row does not say what is wrong")
+	}
+}
+
+func TestLocationsWithoutAKeyringAskForTheLogin(t *testing.T) {
+	f := locationsWith(t)
+	f.Locations.openLogins = func() (loginStore, error) { return nil, keyring.ErrUnavailable }
+	var needed *SignInError
+	if err := f.Connect(context.Background(), []privado.Server{amsterdam}); !errors.As(err, &needed) || needed.Server != amsterdam {
+		t.Fatalf("error = %v, want a sign-in for Amsterdam", err)
+	}
+	f.backend.answer(privado.ProfileUUID(amsterdam.Hostname))
+	if err := f.SignIn(context.Background(), f.logins.login, []privado.Server{amsterdam}); !errors.Is(err, ErrLoginNotSaved) {
+		t.Fatalf("sign in = %v, want connected with ErrLoginNotSaved", err)
+	}
+}
+
+func TestLocationsStaleKeyWithoutALoginAsksForOne(t *testing.T) {
+	f := locationsWith(t, savedProfile(amsterdam))
+	f.logins.lookupErr = keyring.ErrNotFound
+	if err := f.Connect(context.Background(), []privado.Server{amsterdam}); !errors.Is(err, ErrSignInNeeded) {
+		t.Fatalf("error = %v, want ErrSignInNeeded", err)
+	}
+}

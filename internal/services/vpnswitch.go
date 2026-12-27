@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 )
 
@@ -26,6 +27,10 @@ var (
 	// ErrVPNBusy means another profile is still connecting.
 	ErrVPNBusy = errors.New("services: another VPN connection is in progress")
 )
+
+// ErrTunnelInWay means a VPN that something else started has to be turned off
+// before another can come up.
+var ErrTunnelInWay = errors.New("services: another VPN has to be turned off first")
 
 // ConnectVPN brings a profile up. A full tunnel replaces the one before it, and
 // only once its own server has answered. If that never happens it is taken
@@ -56,8 +61,12 @@ func (n *Network) connectVPN(ctx context.Context, uuid string) error {
 	defer n.setConnecting("")
 
 	profile, replaced := n.vpnReplacement(uuid)
-	if profile.Status == VPNConnecting || profile.Status == VPNConnected {
+	switch profile.Status {
+	case VPNConnecting, VPNConnected, VPNSilent:
 		return nil
+	}
+	if profile.Kind == VPNWireGuard && tunnelInWay(replaced) {
+		return ErrTunnelInWay
 	}
 	if profile.FullTunnel {
 		metric := int64(firstTunnelMetric)
@@ -110,6 +119,12 @@ func (n *Network) vpnReplacement(uuid string) (profile VPNProfile, replaced []VP
 		}
 	}
 	return profile, replaced
+}
+
+// tunnelInWay reports whether a running tunnel would swallow the handshake of
+// another WireGuard tunnel.
+func tunnelInWay(running []VPNProfile) bool {
+	return slices.ContainsFunc(running, func(p VPNProfile) bool { return p.OwnMark })
 }
 
 // awaitAnswer waits for the server's first reply. It reports false without an

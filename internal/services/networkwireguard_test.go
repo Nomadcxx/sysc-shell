@@ -111,13 +111,18 @@ type wgConnection struct {
 	gnm.Connection
 	settings gnm.ConnectionSettings
 	key      string
+	peerKeys []map[string]any // what GetSecrets returns for each peer
 	saved    []gnm.ConnectionSettings
 	unsaved  []gnm.ConnectionSettings
 }
 
 func (c *wgConnection) GetSettings() (gnm.ConnectionSettings, error) { return c.settings, nil }
 func (c *wgConnection) GetSecrets(name string) (gnm.ConnectionSettings, error) {
-	return gnm.ConnectionSettings{name: {"private-key": c.key}}, nil
+	secrets := map[string]any{"private-key": c.key}
+	if c.peerKeys != nil {
+		secrets["peers"] = c.peerKeys
+	}
+	return gnm.ConnectionSettings{name: secrets}, nil
 }
 func (c *wgConnection) Update(s gnm.ConnectionSettings) error {
 	c.saved = append(c.saved, s)
@@ -218,7 +223,7 @@ func TestSaveWireGuardAddsThenReplacesByUUID(t *testing.T) {
 
 func TestPrepareTunnelKeepsKey(t *testing.T) {
 	own := map[string]any{"priority": uint32(100), "table": uint32(7)}
-	stale := bypassRules()[0]
+	stale := bypassRules(familyIPv4)[0]
 	c := &wgConnection{key: "private-key-value", settings: gnm.ConnectionSettings{
 		"connection": {"uuid": wgUUID, "type": "wireguard"},
 		"wireguard":  {"peers": wgPeers("0.0.0.0/0")},
@@ -297,5 +302,83 @@ func TestPrivateNetworks(t *testing.T) {
 	}
 	if got := privateNetworks(profile("0.0.0.0/0", "10.20.0.0/24")); got != "" {
 		t.Errorf("full tunnel networks = %q", got)
+	}
+}
+
+// wantIPv6Block checks that a tunnel without IPv6 stops IPv6 from leaving by
+// the home connection, apart from the local network, bypassed apps and the
+// tunnel's own packets.
+func wantIPv6Block(t *testing.T, got any) {
+	t.Helper()
+	rules, _ := got.([]map[string]any)
+	all := uint32(0xffffffff)
+	want := []map[string]any{
+		{"family": int32(10), "action": uint8(1), "priority": uint32(30000), "fwmark": uint32(0x6d6f6c65), "fwmask": all, "table": uint32(254)},
+		{"family": int32(10), "action": uint8(1), "priority": uint32(30001), "fwmark": uint32(0x6f627363), "fwmask": all, "table": uint32(254)},
+		{"family": int32(10), "action": uint8(1), "priority": uint32(31004), "table": uint32(254), "suppress-prefixlength": int32(0)},
+		{"family": int32(10), "action": uint8(7), "priority": uint32(31005), "fwmark": uint32(0xca6c), "fwmask": all, "invert": true},
+	}
+	if !reflect.DeepEqual(rules, want) {
+		t.Fatalf("ipv6 rules = %v, want %v", rules, want)
+	}
+}
+
+func TestTunnelWithoutIPv6BlocksIt(t *testing.T) {
+	wantIPv6Block(t, wireGuardSettings(testWG)["ipv6"]["routing-rules"])
+
+	prepared := func(ipv6 map[string]any, prefixes ...string) map[string]any {
+		c := &wgConnection{key: "k", settings: gnm.ConnectionSettings{
+			"connection": {"uuid": wgUUID, "type": "wireguard"}, "wireguard": {"peers": wgPeers(prefixes...)}, "ipv6": ipv6}}
+		b := &nmBackend{settings: &wgSettings{connections: []gnm.Connection{c}}}
+		if err := b.PrepareTunnel(wgUUID, 50); err != nil {
+			t.Fatal(err)
+		}
+		return c.unsaved[0]["ipv6"]
+	}
+	first := prepared(map[string]any{"method": "disabled"}, "0.0.0.0/0")
+	wantIPv6Block(t, first["routing-rules"])
+	wantIPv6Block(t, prepared(first, "0.0.0.0/0")["routing-rules"]) // not added twice
+	if got := prepared(map[string]any{"method": "manual"}, "0.0.0.0/0", "::/0")["routing-rules"]; got != nil {
+		t.Fatalf("a tunnel that carries IPv6 blocks it: %v", got)
+	}
+}
+
+func TestPrepareTunnelKeepsPeerSecretsAndAddsAKeepalive(t *testing.T) {
+	c := &wgConnection{key: "k", peerKeys: []map[string]any{{"public-key": "B", "preshared-key": "psk-b"}},
+		settings: gnm.ConnectionSettings{"connection": {"uuid": wgUUID, "type": "wireguard"},
+			"wireguard": {"peers": []map[string]any{
+				{"public-key": "A", "allowed-ips": []string{"10.0.0.0/8"}, "persistent-keepalive": uint32(15)},
+				{"public-key": "B", "allowed-ips": []string{"0.0.0.0/0"}},
+			}}}}
+	b := &nmBackend{settings: &wgSettings{connections: []gnm.Connection{c}}}
+	if err := b.PrepareTunnel(wgUUID, 50); err != nil {
+		t.Fatal(err)
+	}
+	peers := c.unsaved[0]["wireguard"]["peers"].([]map[string]any)
+	if peers[1]["preshared-key"] != "psk-b" || peers[0]["preshared-key"] != nil {
+		t.Error("the update lost a peer's preshared key, or gave it to another peer")
+	}
+	// Without a keepalive a tunnel beside another never starts its handshake.
+	if peers[0]["persistent-keepalive"] != uint32(15) || peers[1]["persistent-keepalive"] != uint32(25) {
+		t.Errorf("keepalives = %v, %v; want 15 kept and 25 added", peers[0]["persistent-keepalive"], peers[1]["persistent-keepalive"])
+	}
+}
+
+func TestNMOwnMark(t *testing.T) {
+	for name, tc := range map[string]struct {
+		mark   any
+		prefix string
+		want   bool
+	}{
+		"automatic": {nil, "0.0.0.0/0", true}, "other": {uint32(7), "0.0.0.0/0", true},
+		"shared": {uint32(0xca6c), "0.0.0.0/0", false}, "private network": {nil, "10.0.0.0/8", false},
+	} {
+		wg := map[string]any{"peers": wgPeers(tc.prefix)}
+		if tc.mark != nil {
+			wg["fwmark"] = tc.mark
+		}
+		if got := ownMark(gnm.ConnectionSettings{"connection": {"type": "wireguard"}, "wireguard": wg}); got != tc.want {
+			t.Errorf("%s: own mark = %v, want %v", name, got, tc.want)
+		}
 	}
 }

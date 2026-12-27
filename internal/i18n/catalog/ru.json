@@ -324,6 +324,8 @@
  "net.vpn.profile_id": "Профиль %s",
  "net.vpn.title": "VPN",
  "net.vpn.unavailable": "Для профилей VPN требуется NetworkManager.",
+ "net.vpn.fail.in_way": "сначала выключите текущий VPN",
+ "net.vpn.in_way": "Сначала выключите текущий VPN.",
  "net.proxy.on": "Прокси отвечает",
  "net.proxy.off": "Прокси не отвечает",
  "net.proxy.title": "Прокси Privado",

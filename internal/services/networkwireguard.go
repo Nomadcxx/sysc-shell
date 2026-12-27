@@ -17,6 +17,14 @@ const (
 	// tunnelMark is shared by every full tunnel. With a mark each, the
 	// handshake of a new tunnel is routed into the old one and never answered.
 	tunnelMark = uint32(0xca6c)
+	familyIPv4 = int32(2)
+	familyIPv6 = int32(10)
+	// Routing rule actions, as the kernel numbers them.
+	ruleToTable     = uint8(1)
+	ruleUnreachable = uint8(7)
+	// tunnelKeepalive is in seconds. Without one, a tunnel that comes up beside
+	// another carries no traffic and never starts its handshake.
+	tunnelKeepalive = uint32(25)
 	// mainTable is the kernel's main routing table.
 	mainTable = uint32(254)
 	// tunnelDNSPriority is negative so that the tunnel's resolvers are the only
@@ -42,25 +50,35 @@ func (p WireGuardProfile) GoString() string { return p.String() }
 // marks are Mullvad's and Obscura's. Without these rules the encrypted packets
 // of an excluded app are marked again and sent back into the tunnel, which
 // then carries nothing else.
-func bypassRules() []map[string]any {
+func bypassRules(family int32) []map[string]any {
 	rule := func(priority, mark uint32) map[string]any {
 		return map[string]any{
-			"family": int32(2), "action": uint8(1), "priority": priority,
+			"family": family, "action": ruleToTable, "priority": priority,
 			"fwmark": mark, "fwmask": uint32(0xffffffff), "table": mainTable,
 		}
 	}
 	return []map[string]any{rule(30000, 0x6d6f6c65), rule(30001, 0x6f627363)}
 }
 
-func withBypassRules(existing any) []map[string]any {
-	add := bypassRules()
+// ipv6BlockRules stop IPv6 from leaving by the home connection beside a tunnel
+// that carries only IPv4. The local network, bypassed apps and the tunnel's own
+// packets still pass. NetworkManager removes the rules with the tunnel.
+func ipv6BlockRules() []map[string]any {
+	return append(bypassRules(familyIPv6),
+		map[string]any{"family": familyIPv6, "action": ruleToTable, "priority": uint32(31004),
+			"table": mainTable, "suppress-prefixlength": int32(0)},
+		map[string]any{"family": familyIPv6, "action": ruleUnreachable, "priority": uint32(31005),
+			"fwmark": tunnelMark, "fwmask": uint32(0xffffffff), "invert": true})
+}
+
+// withRules adds rules to a profile's own, once each.
+func withRules(existing any, add []map[string]any) []map[string]any {
 	rules, _ := existing.([]map[string]any)
 	kept := make([]map[string]any, 0, len(rules)+len(add))
 	for _, rule := range rules {
-		duplicate := false
-		for _, own := range add {
-			duplicate = duplicate || rule["priority"] == own["priority"] && rule["fwmark"] == own["fwmark"]
-		}
+		duplicate := slices.ContainsFunc(add, func(own map[string]any) bool {
+			return rule["priority"] == own["priority"] && rule["fwmark"] == own["fwmark"]
+		})
 		if !duplicate {
 			kept = append(kept, rule)
 		}
@@ -78,7 +96,7 @@ func wireGuardSettings(p WireGuardProfile) gnm.ConnectionSettings {
 			"private-key": p.PrivateKey, "fwmark": tunnelMark,
 			"peers": []map[string]any{{
 				"public-key": p.PeerKey, "endpoint": p.Endpoint,
-				"allowed-ips": []string{"0.0.0.0/0"}, "persistent-keepalive": uint32(25),
+				"allowed-ips": []string{"0.0.0.0/0"}, "persistent-keepalive": tunnelKeepalive,
 			}},
 		},
 		"ipv4": {
@@ -86,9 +104,9 @@ func wireGuardSettings(p WireGuardProfile) gnm.ConnectionSettings {
 			"address-data":  []map[string]any{{"address": p.Address, "prefix": uint32(32)}},
 			"dns-data":      tunnelResolvers,
 			"dns-priority":  tunnelDNSPriority,
-			"routing-rules": bypassRules(),
+			"routing-rules": bypassRules(familyIPv4),
 		},
-		"ipv6": {"method": "disabled"},
+		"ipv6": {"method": "disabled", "routing-rules": ipv6BlockRules()},
 	}
 }
 
@@ -188,13 +206,38 @@ func (b *nmBackend) PrepareTunnel(uuid string, metric int64) error {
 		}
 	}
 	next["wireguard"]["private-key"] = key
+	next["wireguard"]["peers"] = preparedPeers(settings, secrets)
 	next["wireguard"]["fwmark"] = tunnelMark
 	next["ipv4"]["route-metric"] = metric
-	next["ipv4"]["routing-rules"] = withBypassRules(next["ipv4"]["routing-rules"])
+	next["ipv4"]["routing-rules"] = withRules(next["ipv4"]["routing-rules"], bypassRules(familyIPv4))
+	if !slices.Contains(allowedIPs(settings), "::/0") {
+		next["ipv6"]["routing-rules"] = withRules(next["ipv6"]["routing-rules"], ipv6BlockRules())
+	}
 	if err := connection.UpdateUnsaved(next); err != nil {
 		return fmt.Errorf("services: prepare WireGuard profile: %w", err)
 	}
 	return nil
+}
+
+// preparedPeers returns a profile's peers with their preshared keys put back
+// and a keepalive on each.
+func preparedPeers(settings, secrets gnm.ConnectionSettings) []map[string]any {
+	peers, _ := settings[nmTypeWireGuard]["peers"].([]map[string]any)
+	stored, _ := secrets[nmTypeWireGuard]["peers"].([]map[string]any)
+	next := make([]map[string]any, 0, len(peers))
+	for _, peer := range peers {
+		peer = maps.Clone(peer)
+		for _, secret := range stored {
+			if psk, ok := secret["preshared-key"]; ok && secret["public-key"] == peer["public-key"] {
+				peer["preshared-key"] = psk
+			}
+		}
+		if interval, _ := peer["persistent-keepalive"].(uint32); interval == 0 {
+			peer["persistent-keepalive"] = tunnelKeepalive
+		}
+		next = append(next, peer)
+	}
+	return next
 }
 
 // activeVPNKind is the kind of an active connection, or 0 when it is not a
@@ -228,4 +271,9 @@ func activeLink(connection gnm.ActiveConnection) (iface, address string) {
 		}
 	}
 	return iface, address
+}
+
+func ownMark(settings gnm.ConnectionSettings) bool {
+	mark, _ := settings[nmTypeWireGuard]["fwmark"].(uint32)
+	return settings["connection"]["type"] == nmTypeWireGuard && fullTunnel(settings) && mark != tunnelMark
 }
