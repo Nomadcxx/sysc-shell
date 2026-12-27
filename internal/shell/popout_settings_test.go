@@ -1157,17 +1157,18 @@ func TestSettingsKeyboardOnlyTraversal(t *testing.T) {
 		t.Fatal("search field is not first focus")
 	}
 	handle(wayland.Event{Kind: wayland.EventKeyPress, Key: keyTab})
-	if n := h.focused(); n == nil || n.Role != "tab" {
-		t.Fatal("tab from search did not land on the sidebar")
+	if n := h.focused(); n == nil || n.Role != "tab" || n.Name != h.section {
+		t.Fatalf("tab from search landed on %q, want the open page's sidebar entry %q", nameOf(h.focused()), h.section)
 	}
 	sections := settings.SectionNames()
+	at := slices.Index(sections, h.section)
 	handle(wayland.Event{Kind: wayland.EventKeyPress, Key: keyDown})
-	if n := h.focused(); n == nil || n.Name != sections[1] {
-		t.Fatalf("arrow moved to %q, want %q", nameOf(h.focused()), sections[1])
+	if n := h.focused(); n == nil || n.Name != sections[at+1] {
+		t.Fatalf("arrow moved to %q, want %q", nameOf(h.focused()), sections[at+1])
 	}
 	handle(wayland.Event{Kind: wayland.EventKeyPress, Key: keyUp})
-	if n := h.focused(); n == nil || n.Name != sections[0] {
-		t.Fatalf("arrow moved to %q, want %q", nameOf(h.focused()), sections[0])
+	if n := h.focused(); n == nil || n.Name != sections[at] {
+		t.Fatalf("arrow moved to %q, want %q", nameOf(h.focused()), sections[at])
 	}
 	for i := 0; i < len(h.focus)+2 && (h.focused() == nil || h.focused().Kind != ui.KindToggle); i++ {
 		handle(wayland.Event{Kind: wayland.EventKeyPress, Key: keyTab})
