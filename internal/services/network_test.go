@@ -33,6 +33,8 @@ type fakeBackend struct {
 	vpnConnects    []string
 	vpnDisconnects []string
 	vpnControlErr  error
+	savedTunnels   []WireGuardProfile
+	prepared       []preparedTunnel
 	wakeCh         chan<- struct{}
 }
 
@@ -69,7 +71,20 @@ func (f *fakeBackend) DisconnectVPN(uuid string) error {
 	}
 	return f.vpnControlErr
 }
+func (f *fakeBackend) SaveWireGuard(p WireGuardProfile) error {
+	f.savedTunnels = append(f.savedTunnels, p)
+	return f.vpnControlErr
+}
+func (f *fakeBackend) PrepareTunnel(uuid string, metric int64) error {
+	f.prepared = append(f.prepared, preparedTunnel{uuid, metric})
+	return nil
+}
 func (f *fakeBackend) Close() error { return nil }
+
+type preparedTunnel struct {
+	uuid   string
+	metric int64
+}
 
 func (f *fakeBackend) Watch(wake chan<- struct{}, stop <-chan struct{}) error {
 	f.wakeCh = wake

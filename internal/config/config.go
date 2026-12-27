@@ -7,8 +7,10 @@ package config
 
 import (
 	"maps"
+	"net"
 	"slices"
 	"sort"
+	"strconv"
 	"time"
 
 	"github.com/Nomadcxx/sysc-shell/internal/theme"
@@ -577,6 +579,26 @@ var (
 	wallpaperCycleModes = map[string]bool{"interval": true, "time": true}
 )
 
+// Network holds what the Network panel cannot learn from the system.
+type Network struct {
+	Proxy Proxy
+}
+
+// Proxy is a SOCKS5 proxy whose status the panel shows. The program that uses
+// it holds the login; the shell never does.
+type Proxy struct {
+	Host string
+	Port int
+}
+
+// Address is host:port, or "" when no proxy is set.
+func (p Proxy) Address() string {
+	if p.Host == "" {
+		return ""
+	}
+	return net.JoinHostPort(p.Host, strconv.Itoa(p.Port))
+}
+
 // Weather is the process-wide forecast source. Coordinates live here rather
 // than on the item because one service serves every bar.
 type Weather struct {
@@ -683,6 +705,7 @@ type Config struct {
 	Tray          TrayPreferences
 	Weather       Weather
 	NightLight    NightLight
+	Network       Network
 	Media         Media
 	Applications  ApplicationPreferences
 	Monitor       Monitor

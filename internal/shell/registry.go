@@ -242,8 +242,12 @@ type Registry struct {
 	lockKeysOSD bool
 	// lockKeysBars counts the bars that place the lock_keys widget. The
 	// service stays while one of them wants the state.
-	lockKeysBars         int
-	network              *services.Network
+	lockKeysBars int
+	network      *services.Network
+	locations    vpnLocations
+	// probeSOCKS and proxyInterval replace the real check in tests.
+	probeSOCKS           func(ctx context.Context, addr string) error
+	proxyInterval        time.Duration
 	media                *services.Media
 	mediaRelayCancel     chan struct{}
 	bluetooth            *services.Bluetooth
@@ -1066,10 +1070,17 @@ func (r *Registry) setNetwork(n *services.Network) {
 		r.networkLease.Release()
 		r.networkLease = nil
 	}
+	if r.locations != nil {
+		r.locations.Cancel()
+		r.locations = nil
+	}
 	if r.network != nil {
 		r.network.Close()
 	}
 	r.network = n
+	if n != nil && !runningAsTest() {
+		r.locations = services.NewLocations(n)
+	}
 	if n != nil && n.Available() {
 		if l, err := n.Acquire(); err == nil {
 			r.networkLease = l
@@ -1238,6 +1249,7 @@ func (r *Registry) presentNetworkSecret(network *services.Network, req services.
 		return
 	}
 	h.clearNetworkSecret()
+	h.leaveVPNTab()
 	h.networkTab = "wifi"
 	h.pendingSSID = req.SSID
 	// The card carries the generation of the prompt it belongs to, so an

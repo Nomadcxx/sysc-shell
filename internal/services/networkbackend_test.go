@@ -39,8 +39,8 @@ func TestNMVPNProfilesUseUUIDStateAndOnlyExposeMetadata(t *testing.T) {
 	}
 	got := nmVPNProfilesFromSettings(settings, map[string]VPNStatus{first: VPNConnected})
 	want := []VPNProfile{
-		{UUID: first, Name: "Office", Status: VPNConnected},
-		{UUID: second, Name: "Office", Status: VPNDisconnected},
+		{UUID: first, Name: "Office", Status: VPNConnected, Kind: VPNPlugin, FullTunnel: true, Metric: -1},
+		{UUID: second, Name: "Office", Status: VPNDisconnected, Kind: VPNPlugin, FullTunnel: true, Metric: -1},
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("VPN profiles = %+v, want %+v", got, want)

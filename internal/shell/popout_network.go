@@ -41,23 +41,29 @@ func networkTree(r *Registry, h *PanelHost) *ui.Node {
 	st := services.NetworkState{}
 	snap := services.Snapshot{}
 	var aps []services.AccessPoint
-	var vpns []services.VPNProfile
 	vpnErr := ""
 	if r != nil && r.network != nil {
 		st = r.network.CachedState()
 		aps = r.network.CachedAccessPoints()
-		vpns = r.network.CachedVPNProfiles()
 		vpnErr = r.network.CachedVPNError()
 	}
 	if r != nil {
 		snap = r.sample
 	}
 
-	body := networkWifiTree(aps, st, h, m)
-	if h.networkTab == "ethernet" {
+	header := networkHeaderCard(h, st, snap, m)
+	var top, body, bottom *ui.Node
+	switch h.networkTab {
+	case "ethernet":
 		body = networkEthernetTree(st, h, m)
-	} else if h.networkTab == "vpn" {
-		body = networkVPNTree(vpns, vpnErr, st, h, m)
+	case "vpn":
+		view := r.vpnViewLocked()
+		if st.Tier == services.TierNM {
+			header = vpnHeaderCard(h, view, snap, m)
+		}
+		top, body, bottom = vpnBody(h, view, st, vpnErr, m)
+	default:
+		body = networkWifiTree(aps, st, h, m)
 	}
 
 	panelH := h.place.Panel.H
@@ -70,12 +76,26 @@ func networkTree(r *Registry, h *PanelHost) *ui.Node {
 		padding = 0
 		panelH = ccPageH
 	}
-	viewportH := max(panelH-2*padding-networkHeaderHeight(m)-m.StandardControl-2*theme.MarginL, 0)
+	viewportH := panelH - 2*padding - networkHeaderHeight(m) - m.StandardControl - 2*theme.MarginL
+	for _, fixed := range []*ui.Node{top, bottom} {
+		if fixed != nil {
+			viewportH -= fixed.Height + theme.MarginL
+		}
+	}
 
-	children := []*ui.Node{
-		networkHeaderCard(h, st, snap, m),
-		networkTabs(h, m),
-		{Kind: ui.KindScroll, Key: networkScrollKey, Height: viewportH, Children: []*ui.Node{body}},
+	children := []*ui.Node{header, networkTabs(h, m)}
+	if top != nil {
+		children = append(children, top)
+	}
+	scroll := &ui.Node{Kind: ui.KindScroll, Key: networkScrollKey, Height: max(viewportH, 0), Children: []*ui.Node{body}}
+	if padding > 0 {
+		// The bar runs in the panel's inset, clear of the buttons that end
+		// each row.
+		scroll.ScrollbarGap = theme.MarginXS
+	}
+	children = append(children, scroll)
+	if bottom != nil {
+		children = append(children, bottom)
 	}
 	if h.errLabel != "" {
 		children = append(children, &ui.Node{
@@ -91,9 +111,6 @@ func networkHeaderHeight(m theme.Metrics) int {
 	return 2*m.CardPadding + m.StandardControl + theme.MarginL + 1 + theme.MarginL + networkFigureRowH
 }
 
-// networkHeaderCard is Direction B's status block: the active connection is
-// promoted above the tabs, so "what am I on?" is answered without reading the
-// list below it.
 // hostT resolves the panel's translate func; a nil host (previews) keeps
 // English literals.
 func hostT(h *PanelHost) translateFunc {
@@ -144,59 +161,71 @@ func (h *PanelHost) sayf(format string, args ...any) string {
 	return fmt.Sprintf(h.say(format), args...)
 }
 
+// networkHeaderCard is Direction B's status block: the active connection is
+// promoted above the tabs, so "what am I on?" is answered without reading the
+// list below it.
 func networkHeaderCard(h *PanelHost, st services.NetworkState, snap services.Snapshot, m theme.Metrics) *ui.Node {
-	well := m.StandardControl
-	closeSz := m.CompactControl
 	wired := h != nil && h.networkTab == "ethernet"
 	tr := hostT(h)
-
-	icon := &ui.Node{
-		Kind: ui.KindCapsule, Width: well, Height: well, Shape: ui.ShapeMedium,
-		Fill:     ui.FillContainerHighest,
-		Children: []*ui.Node{{Kind: ui.KindIcon, Icon: wifiGlyph(st), IconSize: m.IconNormal}},
-	}
-
-	title := &ui.Node{Kind: ui.KindColumn, Gap: theme.MarginXXS, Children: []*ui.Node{
-		{
-			Kind: ui.KindText, Text: headerTitle(st, wired, tr),
-			TextRole: theme.RoleTitle, Name: cardT(tr, "cc.tab.network", "Network"), Role: "heading",
-		},
-		{Kind: ui.KindText, Text: headerDetail(st, wired, tr), TextRole: theme.RoleCaption},
-	}}
-
-	closeBtn := &ui.Node{
-		Kind: ui.KindButton, Action: "network-close", Name: cardT(tr, "notify.close", "Close"), Role: "button",
-		Focusable: true, Width: closeSz, Height: closeSz, Shape: ui.ShapeCircle,
-		Children: []*ui.Node{{Kind: ui.KindIcon, Icon: "close", IconSize: m.IconNormal}},
-	}
-
-	trailing := &ui.Node{Kind: ui.KindRow, Gap: theme.MarginM, Height: well}
-	if !wired && !st.ReadOnly {
+	var radio *ui.Node
+	if !wired && !st.ReadOnly && (h == nil || h.networkTab != "vpn") {
 		// The wired link has no radio to switch, so the toggle belongs to the
 		// Wi-Fi tab alone; and a tier that can change nothing offers no
 		// switch it would refuse.
-		trailing.Children = append(trailing.Children, &ui.Node{
+		radio = &ui.Node{
 			Kind: ui.KindToggle, Value: toggleValue(st.WirelessEnabled),
 			Action: "network-radio", Name: cardT(tr, "net.tab.wifi", "Wi-Fi"), Role: "switch", Focusable: true,
-		})
+		}
+	}
+	return networkStatusCard(h, &ui.Node{Kind: ui.KindIcon, Icon: wifiGlyph(st), IconSize: m.IconNormal},
+		headerTitle(st, wired, tr), headerDetail(st, wired, tr), radio,
+		networkFigures("IPv4", st.IPv4, st.Interface, snap, tr, networkFigureWidth(m)), m)
+}
+
+func networkFigureWidth(m theme.Metrics) int {
+	return (panelTargetSize(PanelNetwork).W - 2*m.PanelPadding - 2*m.CardPadding - 2*networkFigureGap) / 3
+}
+
+// networkStatusCard is the block every tab's status is drawn in. control may
+// be nil.
+func networkStatusCard(h *PanelHost, icon *ui.Node, title, detail string, control, figures *ui.Node, m theme.Metrics) *ui.Node {
+	well := m.StandardControl
+	closeSz := m.CompactControl
+	tr := hostT(h)
+	iconWell := &ui.Node{
+		Kind: ui.KindCapsule, Width: well, Height: well, Shape: ui.ShapeMedium,
+		Fill: ui.FillContainerHighest, Children: []*ui.Node{icon},
+	}
+	text := &ui.Node{Kind: ui.KindColumn, Gap: theme.MarginXXS, Children: []*ui.Node{
+		{
+			Kind: ui.KindText, Text: title,
+			TextRole: theme.RoleTitle, Name: cardT(tr, "cc.tab.network", "Network"), Role: "heading",
+		},
+		{Kind: ui.KindText, Text: detail, TextRole: theme.RoleCaption},
+	}}
+	trailing := &ui.Node{Kind: ui.KindRow, Gap: theme.MarginM, Height: well}
+	if control != nil {
+		trailing.Children = append(trailing.Children, control)
 	}
 	if h == nil || h.id != PanelControlCenter {
 		// The dashboard has a close button of its own.
-		trailing.Children = append(trailing.Children, closeBtn)
+		trailing.Children = append(trailing.Children, &ui.Node{
+			Kind: ui.KindButton, Action: "network-close", Name: cardT(tr, "notify.close", "Close"), Role: "button",
+			Focusable: true, Width: closeSz, Height: closeSz, Shape: ui.ShapeCircle,
+			Children: []*ui.Node{{Kind: ui.KindIcon, Icon: "close", IconSize: m.IconNormal}},
+		})
 	}
-
 	top := &ui.Node{Kind: ui.KindRow, Gap: theme.MarginL, Height: well, PinEnd: true, Children: []*ui.Node{
-		{Kind: ui.KindRow, Gap: theme.MarginL, Height: well, Children: []*ui.Node{icon, title}},
+		{Kind: ui.KindRow, Gap: theme.MarginL, Height: well, Children: []*ui.Node{iconWell, text}},
 		trailing,
 	}}
-
 	return &ui.Node{
 		Kind: ui.KindCapsule, Padding: m.CardPadding, Height: networkHeaderHeight(m),
 		Fill: ui.FillContainerHigh, Shape: ui.ShapeCard,
 		Children: []*ui.Node{{Kind: ui.KindColumn, Gap: theme.MarginL, Children: []*ui.Node{
 			top,
 			{Kind: ui.KindSeparator},
-			networkFigures(st, snap, tr, (panelTargetSize(PanelNetwork).W-2*m.PanelPadding-2*m.CardPadding-2*networkFigureGap)/3),
+			figures,
 		}}},
 	}
 }
@@ -427,76 +456,6 @@ func networkEthernetTree(st services.NetworkState, h *PanelHost, m theme.Metrics
 	}
 }
 
-func networkVPNTree(profiles []services.VPNProfile, loadError string, st services.NetworkState, h *PanelHost, m theme.Metrics) *ui.Node {
-	tr := hostT(h)
-	if st.Tier != services.TierNM {
-		hint := cardT(tr, "net.vpn.unavailable", "VPN profiles require NetworkManager.")
-		if st.Tier == services.TierKernel {
-			hint = cardT(tr, "net.vpn.kernel", "The kernel network view is read-only and cannot control VPN profiles.")
-		} else if st.Tier == services.TierIWD {
-			hint = cardT(tr, "net.vpn.iwd", "VPN controls are unavailable while iwd manages Wi-Fi.")
-		}
-		return networkNotice(h, cardT(tr, "net.vpn.title", "VPN"), hint, m)
-	}
-	if loadError != "" {
-		return networkNotice(h, cardT(tr, "net.vpn.load_error", "Could not load VPN profiles"), loadError, m)
-	}
-	if len(profiles) == 0 {
-		return networkNotice(h, cardT(tr, "net.vpn.empty", "No installed VPN profiles"),
-			cardT(tr, "net.vpn.empty_hint", "Installed NetworkManager VPN profiles appear here."), m)
-	}
-	rows := make([]*ui.Node, 0, len(profiles))
-	for _, profile := range profiles {
-		rows = append(rows, networkVPNRow(profile, m, tr))
-	}
-	return &ui.Node{Kind: ui.KindCapsule, Padding: m.CardPadding, Fill: ui.FillContainerHigh, Shape: ui.ShapeCard,
-		Children: []*ui.Node{{Kind: ui.KindColumn, Gap: theme.MarginXS, Children: rows}},
-	}
-}
-
-func networkVPNRow(profile services.VPNProfile, m theme.Metrics, tr translateFunc) *ui.Node {
-	state := cardT(tr, "net.vpn.disconnected", "Disconnected")
-	disabled := false
-	action := "network-vpn-connect:"
-	button := cardT(tr, "net.vpn.connect", "Connect")
-	switch profile.Status {
-	case services.VPNConnecting:
-		state = cardT(tr, "net.vpn.connecting", "Connecting")
-		action = "network-vpn-disconnect:"
-		button = cardT(tr, "common.cancel", "Cancel")
-	case services.VPNConnected:
-		state = cardT(tr, "net.vpn.connected", "Connected")
-		action = "network-vpn-disconnect:"
-		button = cardT(tr, "net.vpn.disconnect", "Disconnect")
-	case services.VPNDisconnecting:
-		state, disabled = cardT(tr, "net.vpn.disconnecting", "Disconnecting"), true
-		action = "network-vpn-disconnect:"
-		button = cardT(tr, "net.vpn.disconnect", "Disconnect")
-	}
-	shortID := profile.UUID
-	if len(shortID) > 8 {
-		shortID = shortID[:8]
-	}
-	detail := fmt.Sprintf(cardT(tr, "net.vpn.profile_id", "Profile %s"), shortID) + " · " + state
-	label := fmt.Sprintf(cardT(tr, "net.vpn.action_named", "%s %s"), button, profile.Name)
-	control := &ui.Node{Kind: ui.KindButton, Action: action + profile.UUID, Name: label, Role: "button",
-		Focusable: true, Height: m.CompactControl, Padding: m.ButtonPadding,
-		Children: []*ui.Node{{Kind: ui.KindText, Text: button}}}
-	if disabled {
-		control.State |= ui.StateDisabled
-		control.AriaDisabled = true
-	}
-	return &ui.Node{Kind: ui.KindRow, Key: profile.UUID, Gap: theme.MarginM, Height: m.StandardControl, PinEnd: true, Padding: m.ButtonPadding,
-		Children: []*ui.Node{
-			{Kind: ui.KindColumn, Gap: theme.MarginXXS, Children: []*ui.Node{
-				{Kind: ui.KindText, Text: profile.Name},
-				{Kind: ui.KindText, Text: detail, TextRole: theme.RoleCaption},
-			}},
-			control,
-		},
-	}
-}
-
 // networkNotice is the shared empty state: a title that names the situation
 // and a line that says what to do about it.
 func networkNotice(h *PanelHost, title, hint string, m theme.Metrics) *ui.Node {
@@ -572,15 +531,18 @@ func (h *PanelHost) applyNetworkControl(r *Registry, n *ui.Node) bool {
 		return true
 	case n.Action == "network-tab:wifi":
 		h.networkTab = "wifi"
+		h.leaveVPNTab()
 		r.rebuildPanel(h)
 		return true
 	case n.Action == "network-tab:ethernet":
 		h.networkTab = "ethernet"
+		h.leaveVPNTab()
 		r.rebuildPanel(h)
 		return true
 	case n.Action == "network-tab:vpn":
 		h.networkTab = "vpn"
 		r.rebuildPanel(h)
+		h.enterVPNTab(r)
 		return true
 	case n.Action == "network-manual-open":
 		h.manualEntry = true
@@ -638,19 +600,8 @@ func (h *PanelHost) applyNetworkControl(r *Registry, n *ui.Node) bool {
 		r.rebuildPanel(h)
 		return true
 	}
-	if uuid, ok := strings.CutPrefix(n.Action, "network-vpn-connect:"); ok {
-		if r.network != nil {
-			svc := r.network
-			r.scheduleControl(h, func() error { return svc.ConnectVPN(uuid) })
-		}
-		return true
-	}
-	if uuid, ok := strings.CutPrefix(n.Action, "network-vpn-disconnect:"); ok {
-		if r.network != nil {
-			svc := r.network
-			r.scheduleControl(h, func() error { return svc.DisconnectVPN(uuid) })
-		}
-		return true
+	if strings.HasPrefix(n.Action, "network-vpn-") {
+		return h.applyVPNControl(r, n.Action)
 	}
 
 	ssid, ok := strings.CutPrefix(n.Action, "network-ap:")
@@ -698,16 +649,16 @@ func (h *PanelHost) clearManualEntry() {
 // Throughput stays with the existing metrics owner rather than expanding
 // NetworkState. A missing sample or interface is an absent figure, not zero.
 
-func networkFigures(st services.NetworkState, snap services.Snapshot, tr translateFunc, columnW int) *ui.Node {
+func networkFigures(label, address, iface string, snap services.Snapshot, tr translateFunc, columnW int) *ui.Node {
 	down, up := absent, absent
-	if rate, ok := snap.Rate(services.Selector{Source: services.SourceNetwork, Subject: st.Interface, Direction: "rx"}); ok {
+	if rate, ok := snap.Rate(services.Selector{Source: services.SourceNetwork, Subject: iface, Direction: "rx"}); ok {
 		down = formatRate(rate)
 	}
-	if rate, ok := snap.Rate(services.Selector{Source: services.SourceNetwork, Subject: st.Interface, Direction: "tx"}); ok {
+	if rate, ok := snap.Rate(services.Selector{Source: services.SourceNetwork, Subject: iface, Direction: "tx"}); ok {
 		up = formatRate(rate)
 	}
 	return &ui.Node{Kind: ui.KindRow, Gap: networkFigureGap, Height: networkFigureRowH, Children: []*ui.Node{
-		networkFigure("IPv4", orAbsent(st.IPv4), columnW),
+		networkFigure(label, orAbsent(address), columnW),
 		networkFigure(cardT(tr, "net.down", "Down"), down, columnW),
 		networkFigure(cardT(tr, "net.up", "Up"), up, columnW),
 	}}

@@ -187,6 +187,10 @@ func toWire(c Config) wireConfig {
 	if n := nightLightDiff(c.NightLight, d.NightLight); n != nil {
 		w.NightLight = n
 	}
+	if c.Network.Proxy != (Proxy{}) {
+		proxy := wireProxy(c.Network.Proxy)
+		w.Network = &wireNetwork{Proxy: &proxy}
+	}
 	if c.Media.Preferred != "" || len(c.Media.Blacklist) > 0 {
 		w.Media = &wireMedia{Blacklist: append([]string(nil), c.Media.Blacklist...)}
 		if c.Media.Preferred != "" {

@@ -78,6 +78,16 @@ const (
 	VPNConnecting
 	VPNConnected
 	VPNDisconnecting
+	// VPNSilent is a tunnel that is up but whose server stopped answering.
+	VPNSilent
+)
+
+// VPNKind says which part of NetworkManager runs a profile.
+type VPNKind uint8
+
+const (
+	VPNPlugin VPNKind = iota + 1
+	VPNWireGuard
 )
 
 // VPNProfile contains only identity and runtime state. Stored credentials
@@ -86,6 +96,19 @@ type VPNProfile struct {
 	UUID   string
 	Name   string
 	Status VPNStatus
+	Kind   VPNKind
+	// FullTunnel is false for a profile that only reaches a private network.
+	FullTunnel bool
+	// OwnMark is true for a full WireGuard tunnel without the shared mark.
+	// While one is up, another tunnel's first packets are routed into it.
+	OwnMark bool
+	// Networks lists what a private WireGuard tunnel reaches, for display.
+	Networks string
+	// Interface and Address are set while the profile is active.
+	Interface string
+	Address   string
+	// Metric is the IPv4 route metric, or -1 when the profile sets none.
+	Metric int64
 }
 
 // ManualSecurity is the supported security choice for a network entered by
@@ -153,6 +176,10 @@ type backend interface {
 	VPNProfiles() ([]VPNProfile, error)
 	ConnectVPN(uuid string) error
 	DisconnectVPN(uuid string) error
+	// SaveWireGuard adds a WireGuard profile, or replaces it by UUID.
+	SaveWireGuard(p WireGuardProfile) error
+	// PrepareTunnel readies a full WireGuard tunnel to come up beside another.
+	PrepareTunnel(uuid string, metric int64) error
 	// Watch reports readiness to re-read by sending on wake, until stop closes.
 	// It never sends state itself: one decode path, in the service.
 	Watch(wake chan<- struct{}, stop <-chan struct{}) error
@@ -184,10 +211,23 @@ type Network struct {
 	aps             []AccessPoint
 	vpns            []VPNProfile
 	vpnErr          error
-	ok              bool
-	stop            chan struct{}
-	wake            chan struct{}
-	changes         chan NetworkState
+	// tunnels holds the counters' verdict on each running WireGuard profile.
+	// sampling is true while the goroutine that feeds them runs, and closing
+	// tunnelStop ends it. counters is replaced by tests.
+	tunnels    map[string]*tunnelWatch
+	sampling   bool
+	tunnelStop chan struct{}
+	// connecting is the profile ConnectVPN is working on, and lastVPN the full
+	// tunnel that last worked. answerTimeout is shortened by tests.
+	connecting    string
+	lastVPN       string
+	answerTimeout time.Duration
+	stopTunnels   sync.Once
+	counters      func(iface string) (rx, tx uint64, err error)
+	ok            bool
+	stop          chan struct{}
+	wake          chan struct{}
+	changes       chan NetworkState
 
 	// secrets holds the one in-flight passphrase prompt. It is always
 	// non-nil: the panel calls CancelSecret on close whether or not a prompt
@@ -209,6 +249,10 @@ func NewNetwork(b backend) *Network {
 		secrets:       newSecretSlot(),
 		secretReqs:    make(chan SecretRequest, 1),
 		secretExpired: make(chan uint64, 1),
+		tunnelStop:    make(chan struct{}),
+		counters:      readTunnelCounters,
+		answerTimeout: tunnelAnswerTimeout,
+		lastVPN:       loadLastVPN(),
 	}
 }
 
@@ -265,14 +309,22 @@ func (n *Network) RefreshVPNProfiles() error {
 	n.vpnRefreshMu.Lock()
 	defer n.vpnRefreshMu.Unlock()
 	profiles, err := n.be.VPNProfiles()
-	n.mu.Lock()
-	defer n.mu.Unlock()
 	if err != nil {
+		n.mu.Lock()
+		defer n.mu.Unlock()
 		n.vpnErr = err
 		return err
 	}
-	n.vpns = sortVPNProfiles(profiles)
+	profiles = sortVPNProfiles(profiles)
+	active := n.applyTunnelStatus(profiles, time.Now())
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.vpns = profiles
 	n.vpnErr = nil
+	if active && !n.sampling {
+		n.sampling = true
+		go n.sampleTunnels()
+	}
 	return nil
 }
 
@@ -428,6 +480,7 @@ func (n *Network) stopIfUnusedLocked() {
 // Close drops every lease and ends the subscription.
 func (n *Network) Close() {
 	n.CancelOpenSecret()
+	n.stopTunnels.Do(func() { close(n.tunnelStop) })
 	n.mu.Lock()
 	for _, l := range n.leases.clear() {
 		l.forget()
@@ -500,6 +553,8 @@ func (unavailableBackend) Forget(string) error                          { return
 func (unavailableBackend) VPNProfiles() ([]VPNProfile, error)           { return nil, errNoNetworkManager }
 func (unavailableBackend) ConnectVPN(string) error                      { return errNoNetworkManager }
 func (unavailableBackend) DisconnectVPN(string) error                   { return errNoNetworkManager }
+func (unavailableBackend) SaveWireGuard(WireGuardProfile) error         { return errNoNetworkManager }
+func (unavailableBackend) PrepareTunnel(string, int64) error            { return errNoNetworkManager }
 func (unavailableBackend) Watch(chan<- struct{}, <-chan struct{}) error { return nil }
 func (unavailableBackend) Close() error                                 { return nil }
 
@@ -515,21 +570,17 @@ func (n *Network) ConnectManual(req ManualNetworkRequest) error {
 	}
 	return n.be.ConnectManual(req)
 }
-func (n *Network) ConnectVPN(uuid string) error {
-	if !validVPNUUID(uuid) {
-		return errors.New("services: invalid VPN profile identity")
+func (n *Network) SaveWireGuard(p WireGuardProfile) error { return n.be.SaveWireGuard(p) }
+
+// poke tells readers that cached state changed without a signal from the
+// backend.
+func (n *Network) poke() {
+	select {
+	case n.changes <- n.CachedState():
+	default:
 	}
-	n.vpnConnectMu.Lock()
-	defer n.vpnConnectMu.Unlock()
-	if status, ok := n.cachedVPNStatus(uuid); ok && (status == VPNConnecting || status == VPNConnected) {
-		return nil
-	}
-	if err := n.be.ConnectVPN(uuid); err != nil {
-		return err
-	}
-	_ = n.RefreshVPNProfiles()
-	return nil
 }
+
 func (n *Network) DisconnectVPN(uuid string) error {
 	if !validVPNUUID(uuid) {
 		return errors.New("services: invalid VPN profile identity")
