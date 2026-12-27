@@ -3458,6 +3458,15 @@ func (h *PanelHost) keyInput(r *Registry, k ui.KeyInput) (changed bool) {
 		r.rebuildPanel(h)
 		return true
 	}
+	if key == keyEsc && h.escapeStep(r) {
+		return true
+	}
+	// With nothing typed the search box has no use for the arrows, and the
+	// picker opens on it: Left and Right are the grid's, as Up and Down are.
+	if n := h.focused(); h.id == PanelWallpaper && (key == keyLeft || key == keyRight) &&
+		n != nil && n.Kind == ui.KindTextField && n.Text == "" && h.wallpaperKeyPress(r, key) {
+		return true
+	}
 	// A focused field takes its editing keys first. Space is text there and
 	// the accept key everywhere else, because fieldKey reports no focus for a
 	// control. Enter submits by falling through to the path it always took,
@@ -3558,21 +3567,23 @@ func (h *PanelHost) keyInput(r *Registry, k ui.KeyInput) (changed bool) {
 		return true
 	case keyTab:
 		if h.mods.Has(ui.ModShift) || k.Sym == ui.SymISOLeftTab {
-			h.roving.Prev()
+			h.roving.Set(tabStop(h.focus, h.roving.Index(), -1))
 		} else {
-			h.roving.Next()
+			h.roving.Set(tabStop(h.focus, h.roving.Index(), 1))
 		}
 		h.afterFocusChange(r)
 		return true
 	case keyLeft, keyUp:
-		if h.adjustSlider(r, keyLeft) {
+		// Up and Down walk the panel; changing a slider they pass over would
+		// alter a setting nobody meant to touch.
+		if key == keyLeft && h.adjustSlider(r, key) {
 			return true
 		}
 		h.roving.Prev()
 		h.afterFocusChange(r)
 		return true
 	case keyRight, keyDown:
-		if h.adjustSlider(r, keyRight) {
+		if key == keyRight && h.adjustSlider(r, key) {
 			return true
 		}
 		h.roving.Next()
@@ -4184,6 +4195,82 @@ func (h *PanelHost) leaveTextField() bool {
 	return false
 }
 
+// escapeCancels are the buttons that back out of a prompt drawn in a panel.
+var escapeCancels = []string{
+	"network-password-cancel", "network-manual-cancel", "bluetooth-prompt-cancel", "bluetooth-forget-cancel",
+	"clipboard:cancel-delete", "clipboard:cancel-delete-many", "clipboard:cancel-clear", "palette-delete-cancel",
+	"plugins-remove-cancel", "plugins-source-remove-cancel", "plugins-source-cancel", "store-cancel-confirmation",
+}
+
+// escapeStep backs out of an open list or prompt, so Escape closes the panel
+// only when there is nothing smaller to close.
+func (h *PanelHost) escapeStep(r *Registry) bool {
+	if h.wallpaperMenu != "" {
+		opener := "wallpaper-menu:" + h.wallpaperMenu
+		h.wallpaperMenu = ""
+		r.rebuildPanel(h)
+		h.focusByAction(opener)
+		return true
+	}
+	if h.id == PanelSettings && h.lockScreen.menu != "" {
+		opener := "lockscreen-menu:" + h.lockScreen.menu
+		h.lockScreen.menu = ""
+		r.rebuildPanel(h)
+		h.focusByAction(opener)
+		return true
+	}
+	for _, n := range h.focus {
+		if n != nil && n.Action != "" && !n.State.Has(ui.StateDisabled) && slices.Contains(escapeCancels, n.Action) {
+			h.setFocus(n)
+			return h.activate(r)
+		}
+	}
+	return false
+}
+
+// sameTabGroup reports whether two neighbours are one tab strip, rail or row
+// of choices: the same role, and one action but for the value it ends in.
+func sameTabGroup(a, b *ui.Node) bool {
+	if a == nil || b == nil || a.Role != b.Role || a.Role != "tab" && a.Role != "radio" {
+		return false
+	}
+	group := func(action string) string {
+		if rest, ok := strings.CutPrefix(action, "pick:"); ok {
+			path, _, _ := strings.Cut(rest, "=")
+			return "pick:" + path
+		}
+		return action[:strings.LastIndex(action, ":")+1]
+	}
+	return group(a.Action) == group(b.Action)
+}
+
+// tabStop is where Tab goes from i. A group is one stop, entered at its
+// current choice, so a page is one press past the rail and not twenty; the
+// arrows still visit every control.
+func tabStop(focus []*ui.Node, i, step int) int {
+	n := len(focus)
+	if n == 0 || i < 0 || i >= n {
+		return 0
+	}
+	next := (i + step + n) % n
+	for at := i; next != i && sameTabGroup(focus[at], focus[next]); {
+		at, next = next, (next+step+n)%n
+	}
+	for at := next; ; at += step {
+		if focus[at] != nil && focus[at].State.Has(ui.StateSelected) {
+			return at
+		}
+		if at+step < 0 || at+step >= n || !sameTabGroup(focus[at], focus[at+step]) {
+			break
+		}
+	}
+	// With no current choice a group is entered at its first member.
+	for step < 0 && next > 0 && sameTabGroup(focus[next], focus[next-1]) {
+		next--
+	}
+	return next
+}
+
 func (h *PanelHost) focused() *ui.Node {
 	if h.roving.Count == 0 {
 		return nil
@@ -4758,12 +4845,12 @@ func (r *Registry) rebuildPanel(h *PanelHost) {
 	// Settings rebuilds after config adoption, and plugin panels rebuild on
 	// pushed views. Restoring only the roving index can move focus to another
 	// control when the tree changes, so carry the focused node's identity.
-	if h.id == PanelPower || h.id == PanelSettings || h.id == PanelClipboard || h.id == PanelPluginStore || h.id == PanelPlugin {
-		if focused := h.focused(); focused != nil {
-			focusedKey = focused.StableKey()
-			focusedName = focused.Name
-			focusedKind = focused.Kind
-		}
+	// A refreshed Wi-Fi or device list moves its rows the same way, and Enter
+	// must not land on whichever one took the focused one's place.
+	if focused := h.focused(); focused != nil {
+		focusedKey = focused.StableKey()
+		focusedName = focused.Name
+		focusedKind = focused.Kind
 	}
 	// A gesture belongs to a node of the outgoing tree. It ends here and is
 	// taken up again below by the same control, if the new tree has it.
@@ -4794,7 +4881,9 @@ func (r *Registry) rebuildPanel(h *PanelHost) {
 	h.roving.Count = len(h.focus)
 	h.roving.Set(idx)
 	restoredFocus := false
-	if focusedKey != "" {
+	if now := h.focused(); now != nil && focusedKey != "" && now.StableKey() == focusedKey {
+		restoredFocus = true // two controls can share an action; keep this one
+	} else if focusedKey != "" {
 		for i, n := range h.focus {
 			if n != nil && n.StableKey() == focusedKey {
 				h.roving.Set(i)

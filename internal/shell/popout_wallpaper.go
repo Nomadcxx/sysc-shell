@@ -393,6 +393,7 @@ func wallpaperTree(r *Registry, h *PanelHost) *ui.Node {
 	}
 	list := &ui.Node{
 		Kind:       ui.KindVirtualList,
+		Key:        wallpaperGridKey(h),
 		ItemCount:  rows,
 		ItemHeight: grid.pitch,
 		Height:     max(h.place.Panel.H-2*wallpaperPadding-used, 0),
@@ -1352,6 +1353,9 @@ func wallpaperStateName(s wallpaper.State) string {
 // wallpaperKeyPress moves the grid selection and applies. It returns false for
 // keys it does not own, so typing still reaches the search field.
 func (h *PanelHost) wallpaperKeyPress(r *Registry, key uint32) bool {
+	if h.wallpaperMenu != "" {
+		return false // an open list takes the arrows and Enter
+	}
 	entries := wallpaperMedia(h)
 	switch key {
 	case keyLeft:
@@ -1378,9 +1382,28 @@ func (h *PanelHost) wallpaperKeyPress(r *Registry, key uint32) bool {
 // wallpaperMoveSel walks the four-column grid.
 func (h *PanelHost) wallpaperMoveSel(r *Registry, delta, count int) {
 	h.wallpaperSel = gridMoveSel(h.wallpaperSel, delta, count)
-	if count > 0 {
-		r.rebuildPanel(h)
+	if count == 0 {
+		return
 	}
+	// Enter goes to a focused button, so the arrows take focus off it: what
+	// they select is what Enter applies.
+	h.focusByName(wallpaperSearchName)
+	r.rebuildPanel(h)
+	list := keyedScroll(h.root, wallpaperGridKey(h))
+	if list == nil || list.Bounds.H <= 0 {
+		return
+	}
+	row := h.wallpaperSel / wallpaperColumns
+	top := list.Bounds.Y + row*list.ItemHeight - list.ScrollOffset
+	if scrollNodeIntoView(list, &ui.Node{Bounds: ui.Rect{Y: top, H: list.ItemHeight}}) {
+		_ = h.configure(h.logicalW, h.logicalH, h.scale120)
+	}
+}
+
+// wallpaperGridKey names the tiles' scroll. A thumbnail arriving rebuilds the
+// panel and must not send the grid to the top; another folder or search does.
+func wallpaperGridKey(h *PanelHost) string {
+	return fmt.Sprint("wallpaper-grid:", h.wallpaperDir, "\x00", h.wallpaperFilter, "\x00", wallpaperSearch(h))
 }
 
 // gridMoveSel moves a grid selection, clamped at each end rather than
