@@ -3564,3 +3564,30 @@ func TestIconOnlyButtonRestsWithoutContainer(t *testing.T) {
 		})
 	}
 }
+
+// A field's inset can leave less height than a line of text. The text is
+// centred in the well then, not cut to what the inset leaves.
+func TestPaintTextFieldKeepsDescendersInATightWell(t *testing.T) {
+	t.Parallel()
+	const w, h = 120, 40
+	inkedRows := func(padding int) int {
+		c := newTestCanvas(t, w, h)
+		style := capsuleStyle()
+		style.Body = ui.Rect{W: w, H: h}
+		if err := Paint(c, &ui.Node{Kind: ui.KindRow, Children: []*ui.Node{{
+			Kind: ui.KindTextField, Text: "yyyyyyyyyyyy", Padding: padding, Bounds: ui.Rect{W: w, H: h},
+		}}}, NewTextRenderer(mustTestFace(t)), style); err != nil {
+			t.Fatal(err)
+		}
+		rows := 0
+		for y := 4; y < h-4; y++ {
+			if inked(t, c, ui.Rect{X: 20, Y: y, W: w - 40, H: 1}, style.Capsule) > 0 {
+				rows++
+			}
+		}
+		return rows
+	}
+	if roomy, tight := inkedRows(4), inkedRows(15); tight != roomy {
+		t.Errorf("text is %d rows tall in a tight well, %d in a roomy one", tight, roomy)
+	}
+}
