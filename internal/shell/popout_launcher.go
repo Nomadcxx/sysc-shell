@@ -658,6 +658,9 @@ func launcherFooter(h *PanelHost, count int, l launcherLayout) *ui.Node {
 	text := fmt.Sprintf("%d %s \u2022 %s", count, h.trn(nounKey, count, one, other), hints)
 	if count == 0 {
 		text = h.tr("launcher.no_results", "No results") + " \u2022 " + hints
+		if len(h.launcherResults) == 0 {
+			text = hints // the body already says it
+		}
 	}
 	return &ui.Node{Kind: ui.KindText, CenterX: true, TextRole: theme.RoleCaption, Text: text}
 }
@@ -710,7 +713,7 @@ func launcherTree(r *Registry, h *PanelHost) *ui.Node {
 	results := h.launcherResults
 	if len(results) == 0 {
 		head = append(head,
-			&ui.Node{Kind: ui.KindText, Text: "No results"},
+			&ui.Node{Kind: ui.KindText, Text: h.tr("launcher.no_results", "No results")},
 			launcherFooter(h, 0, launcherLayoutFor(r, h)))
 		return &ui.Node{Kind: ui.KindColumn, Gap: theme.MarginM, Padding: theme.MarginL, Children: head}
 	}

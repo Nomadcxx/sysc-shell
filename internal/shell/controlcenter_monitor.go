@@ -55,7 +55,7 @@ func ccMonitor(r *Registry, h *PanelHost) *ui.Node {
 	})
 	rows.Height = ccMonRowsH
 	rows.Children[0].Gap = theme.MarginS
-	return &ui.Node{Kind: ui.KindColumn, Height: ccPageH, Gap: theme.MarginL, Children: []*ui.Node{heroes, rows}}
+	return h.sayTree(&ui.Node{Kind: ui.KindColumn, Height: ccPageH, Gap: theme.MarginL, Children: []*ui.Node{heroes, rows}})
 }
 
 // ccMonValue is one tabular reading. name labels it for assistive tech and
@@ -150,10 +150,17 @@ func ccMonRow(iconID, label string, value, caption *ui.Node, mark *ui.Node) *ui.
 	if icon := render.MetricIconRune(iconID); icon != 0 {
 		text = string(icon) + " " + label
 	}
+	// An empty caption still took a line, which lifted the value off its label.
+	reading := []*ui.Node{value}
+	if caption != nil && caption.Text != "" {
+		reading = append(reading, caption)
+	}
 	return &ui.Node{Kind: ui.KindRow, Height: ccMonRowH, Gap: theme.MarginM, CenterY: true, PinEnd: true, Children: []*ui.Node{
 		{Kind: ui.KindRow, Gap: theme.MarginM, CenterY: true, Children: []*ui.Node{
 			{Kind: ui.KindText, Name: name, Text: text, MinWidthText: ccMonLabelFloor()},
-			{Kind: ui.KindColumn, Gap: theme.MarginXXS, Children: []*ui.Node{value, caption}},
+			{Kind: ui.KindColumn, Height: ccMonRowH, Children: []*ui.Node{
+				{Kind: ui.KindColumn, CenterY: true, Gap: theme.MarginXXS, Children: reading},
+			}},
 		}},
 		mark,
 	}}

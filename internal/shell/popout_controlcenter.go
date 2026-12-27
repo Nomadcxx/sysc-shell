@@ -95,7 +95,7 @@ var ccSections = []ccSection{
 	{ID: "audio", Label: "Audio", Icon: "volume_up", Enabled: true},
 	{ID: "privacy", Label: "Privacy", Icon: "security", Enabled: true},
 	{ID: "monitor", Label: "Monitor", Icon: "desktop_windows", Enabled: true},
-	{ID: "power", Label: "Power", Icon: "power_settings_new", Enabled: true},
+	{ID: "power", Label: "Power", Icon: "bolt", Enabled: true},
 	{ID: "network", Label: "Network", Icon: "wifi", Enabled: true},
 	{ID: "bluetooth", Label: "Bluetooth", Icon: "bluetooth", Enabled: true},
 	{ID: "weather", Label: "Weather", Icon: "cloud", Enabled: true},
@@ -286,8 +286,9 @@ func ccHeader(h *PanelHost) *ui.Node {
 	return &ui.Node{Kind: ui.KindRow, Height: ccHeaderSize, PinEnd: true, Children: []*ui.Node{
 		{Kind: ui.KindText, Text: label, TextRole: theme.RoleHeadline, Name: label, Role: "heading"},
 		{Kind: ui.KindRow, Gap: theme.MarginM, Children: []*ui.Node{
-			button("settings", "cc:settings", "Settings"),
-			button("power_settings_new", "cc:power", "Power"),
+			// Settings has its own place on the rail. Power stays: this opens
+			// the power menu, where the rail's page is battery and profiles.
+			button("power_settings_new", "cc:power", cardT(h.tr, "power.menu", "Power menu")),
 			button("close", "cc:close", "Close"),
 		}},
 	}}
@@ -343,7 +344,8 @@ func (h *PanelHost) activateControlCentre(r *Registry, n *ui.Node) bool {
 			return false
 		}
 		level := int(n.Value)
-		r.scheduleControl(h, func() error { return brightness.SetDisplay(id, level) })
+		r.scheduleValue(h, n.Action, level, func() error { return brightness.SetDisplay(id, level) })
+		r.rebuildPanel(h)
 		return true
 	}
 	var target PanelID
@@ -412,11 +414,16 @@ func (h *PanelHost) activateControlCentre(r *Registry, n *ui.Node) bool {
 		if audio == nil {
 			return false
 		}
-		state, ok := audio.CachedState()
+		state, ok := r.shownAudio()
 		if !ok {
 			return false
 		}
-		r.scheduleControl(h, func() error { return audio.SetMute(!state.Muted) })
+		want, value := !state.Muted, 0
+		if want {
+			value = 1
+		}
+		r.scheduleValue(h, n.Action, value, func() error { return audio.SetMute(want) })
+		r.rebuildPanel(h)
 		return true
 	case "cc:volume":
 		audio := r.audio
@@ -424,7 +431,8 @@ func (h *PanelHost) activateControlCentre(r *Registry, n *ui.Node) bool {
 			return false
 		}
 		level := int(n.Value)
-		r.scheduleControl(h, func() error { return audio.Set(level) })
+		r.scheduleValue(h, n.Action, level, func() error { return audio.Set(level) })
+		r.rebuildPanel(h)
 		return true
 	case "cc:brightness":
 		brightness := r.brightness
@@ -432,7 +440,8 @@ func (h *PanelHost) activateControlCentre(r *Registry, n *ui.Node) bool {
 			return false
 		}
 		level := int(n.Value)
-		r.scheduleControl(h, func() error { return brightness.Set(level) })
+		r.scheduleValue(h, n.Action, level, func() error { return brightness.Set(level) })
+		r.rebuildPanel(h)
 		return true
 	case "session-lock", "session-logout", "session-suspend", "session-display-off", "session-reboot", "session-poweroff":
 		r.scheduleControl(h, r.sessionActionRunnerLocked(n.Action))
@@ -443,7 +452,7 @@ func (h *PanelHost) activateControlCentre(r *Registry, n *ui.Node) bool {
 			return false
 		}
 		run := r.runArgv
-		r.scheduleControl(h, func() error {
+		r.scheduleLatest(h, "cc:profile", func() error {
 			if err := run(powerProfileSetArgv(name)); err != nil {
 				return err
 			}

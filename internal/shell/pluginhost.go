@@ -1103,7 +1103,7 @@ func (h *pluginHost) applyPluginImage(key icons.Key, image *ui.Image) {
 	}
 	h.r.mu.Lock()
 	storePanel := h.r.panelHosts[PanelPluginStore]
-	storeImage := storePanel != nil && fillPluginImages(storePanel.root, key, image, h.decodeScale())
+	storeImage := storePanel != nil && h.r.pluginStoreMediaLocked(key.Name)
 	var storeOutput uint32
 	if storeImage {
 		storeOutput = storePanel.output
@@ -1412,22 +1412,6 @@ func (h *pluginHost) frames(output string) map[string]pluginFrame {
 		}
 	}
 	return out
-}
-
-func (h *pluginHost) failPlugin(id, reason string) {
-	h.mu.Lock()
-	for _, v := range h.views {
-		if v.Plugin == id {
-			v.Failed = true
-			v.Root = nil
-			v.Label = reason
-			v.Revision++
-		}
-	}
-	h.mu.Unlock()
-	h.r.refreshPluginBars()
-	h.refreshPanel()
-	h.r.dwell.leave()
 }
 
 // pluginCallTimeout bounds one host.call. A hook still running when it
@@ -2523,8 +2507,6 @@ func (h *pluginHost) retryLocked(id string) error {
 	h.r.mu.Lock()
 	return err
 }
-
-func (h *pluginHost) rescan() error { return h.syncEnabled() }
 
 // replace stops a plugin, lets the store swap its directory, and rescans. The
 // store calls it for every change to the managed tree, so no process runs from

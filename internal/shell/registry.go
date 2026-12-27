@@ -294,6 +294,8 @@ type Registry struct {
 	weatherClock func() time.Time
 	// sound plays the shell's cues; nil until the first cue with sounds on.
 	sound cuePlayer
+	// controlWrites holds the write queue of each panel control, by key.
+	controlWrites map[string]*controlWrite
 	// newSoundPlayer makes it. Tests replace it with a counting player.
 	newSoundPlayer func() cuePlayer
 	// runArgvOutput captures stdout of powerprofilesctl list. Tests replace it.
@@ -302,6 +304,12 @@ type Registry struct {
 	forceQuitRunningAppScope func(string) error
 	// readProcessCgroup reads the cgroup for a current Niri window PID.
 	readProcessCgroup func(int) (string, error)
+	// readAppProcesses snapshots the process table when a window PID belongs
+	// to the X11 bridge rather than the app. Tests replace it.
+	readAppProcesses func() ([]services.Process, error)
+	// forceQuitAppProcess kills one validated process of an app's tree
+	// outside Registry.mu.
+	forceQuitAppProcess func(services.ProcessIdentity) error
 	// startInhibit creates the process-backed caffeine hold. Tests replace it.
 	startInhibit    func() (io.Closer, error)
 	inhibit         io.Closer
@@ -594,6 +602,8 @@ func NewRegistry(cfg config.Config) *Registry {
 		runArgvOutput:            runArgvOutputDefault,
 		forceQuitRunningAppScope: forceQuitNiriAppScopeDefault,
 		readProcessCgroup:        readProcessCgroupDefault,
+		readAppProcesses:         services.ReadProcesses,
+		forceQuitAppProcess:      forceQuitAppProcessDefault,
 		newSoundPlayer:           newSystemSoundPlayer,
 		startInhibit:             startInhibitDefault,
 		autoPauseApplied:         make(map[string]wallpaper.Reasons),
@@ -1379,6 +1389,9 @@ func (r *Registry) stepAudio(action string) error {
 	if err != nil {
 		return err
 	}
+	r.mu.Lock()
+	r.forgetValues("cc:volume", "cc:mute")
+	r.mu.Unlock()
 	st := r.audio.State()
 	r.OSD().Show(OSDView{Kind: osdAudio, Level: st.Level, Muted: st.Muted})
 	return nil
@@ -1404,6 +1417,9 @@ func (r *Registry) stepBrightness(action string) error {
 	if err != nil {
 		return err
 	}
+	r.mu.Lock()
+	r.forgetValues("cc:brightness")
+	r.mu.Unlock()
 	r.OSD().Show(OSDView{Kind: osdBrightness, Level: r.brightness.Level()})
 	return nil
 }
@@ -1790,7 +1806,12 @@ func (r *Registry) relayAudioOSD(audio *services.Audio) {
 			if !ok {
 				return
 			}
-			r.OSD().Show(OSDView{Kind: osdAudio, Level: st.Level, Muted: st.Muted})
+			r.mu.Lock()
+			here := r.changedHere("cc:volume", "cc:mute")
+			r.mu.Unlock()
+			if !here {
+				r.OSD().Show(OSDView{Kind: osdAudio, Level: st.Level, Muted: st.Muted})
+			}
 			r.mu.Lock()
 			out, open := r.rebuildControlCentreLocked()
 			r.mu.Unlock()
@@ -1816,7 +1837,12 @@ func (r *Registry) relayBrightnessOSD(brightness *services.Brightness) {
 			if !ok {
 				return
 			}
-			r.OSD().Show(OSDView{Kind: osdBrightness, Level: st.Level})
+			r.mu.Lock()
+			here := r.changedHere("cc:brightness")
+			r.mu.Unlock()
+			if !here {
+				r.OSD().Show(OSDView{Kind: osdBrightness, Level: st.Level})
+			}
 			r.mu.Lock()
 			out, open := r.rebuildControlCentreLocked()
 			changed := r.repaintBarsLocked()
@@ -2515,6 +2541,11 @@ func (r *Registry) PrepareConfigWithGeneration(cfg config.Config, identities []w
 							}
 							clear(r.settingsWriteReloads[len(retained):])
 							r.settingsWriteReloads = retained
+						}
+						for id, h := range r.panelHosts {
+							if id != PanelSettings && id != PanelTerminalArt && id != PanelOnboarding {
+								h.draft.Session.Language = cfg.Session.Language
+							}
 						}
 						for _, id := range []PanelID{PanelSettings, PanelTerminalArt} {
 							if h := r.panelHosts[id]; h != nil {

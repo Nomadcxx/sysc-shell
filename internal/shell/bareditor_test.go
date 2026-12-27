@@ -523,12 +523,12 @@ func TestInspectorShowsTheSelectedWidgetsOwnOptions(t *testing.T) {
 	}
 	var fields []string
 	walkNodes(node, func(n *ui.Node) {
-		if n.Kind == ui.KindTextField {
-			fields = append(fields, n.Name)
+		if n.Kind == ui.KindMenu {
+			fields = append(fields, n.Name+" "+n.Text)
 		}
 	})
-	if len(fields) != 1 || fields[0] != "Format" {
-		t.Errorf("inspector fields = %v, want one Format row", fields)
+	if len(fields) != 1 || fields[0] != "Format Fri 9 Oct" {
+		t.Errorf("inspector fields = %v, want one Format row with a sample", fields)
 	}
 }
 

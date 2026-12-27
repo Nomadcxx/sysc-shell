@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 	"time"
@@ -58,16 +59,20 @@ func ccHome(r *Registry, h *PanelHost) *ui.Node {
 		identity = r.controlIdentity
 		snap, now, reading = r.sample, r.now, r.reading
 		caffeine = r.inhibitWanted
-		wallsStatus = wallsServiceStatus(r.wallsSnapshot)
+		wallsStatus = wallsServiceStatus(r.wallsSnapshot, tr)
 		if r.notify != nil {
 			_, dnd = r.notify.dndState(now)
 		}
 		if r.audio != nil {
-			audio, audioOK = r.audio.CachedState()
+			audio, audioOK = r.shownAudio()
 		}
 		if r.brightness != nil {
 			brightness, brightnessOK = r.brightness.CachedState()
+			brightness.Level = r.shownValue("cc:brightness", brightness.Level)
 			displays = r.brightness.CachedDisplays()
+			for i := range displays {
+				displays[i].Level = r.shownValue("cc:brightness:"+displays[i].ID, displays[i].Level)
+			}
 		}
 		media = r.mediaState
 	}
@@ -96,7 +101,7 @@ func ccHomeIdentity(r *Registry, h *PanelHost, identity ccIdentity, width int) *
 	rows := []*ui.Node{
 		{Kind: ui.KindText, Text: ccText(identity.Name), TextRole: theme.RoleTitle},
 		{Kind: ui.KindText, Text: ccText(identity.Account), TextRole: theme.RoleCaption},
-		{Kind: ui.KindText, Text: cardT(tr, "cc.uptime", "Uptime") + " " + ccText(identity.Uptime), TextRole: theme.RoleCaption},
+		{Kind: ui.KindText, Text: cardT(tr, "cc.uptime", "Uptime") + " " + uptimeText(identity.Uptime, tr), TextRole: theme.RoleCaption},
 	}
 	if h != nil && h.errLabel != "" {
 		// The card has a fixed height, so a failure takes the lines under the
@@ -128,7 +133,7 @@ func ccHomeMediaCard(r *Registry, h *PanelHost, media services.MediaState, width
 			{Kind: ui.KindIcon, Icon: "music_note", IconSize: m.IconLarge},
 			{Kind: ui.KindColumn, Gap: theme.MarginXXS, Children: []*ui.Node{
 				{Kind: ui.KindText, Text: cardT(tr, "cc.nothing_playing", "Nothing playing"), TextRole: theme.RoleLabel},
-				{Kind: ui.KindText, Text: "Start a player to control it here", TextRole: theme.RoleCaption},
+				{Kind: ui.KindText, Text: h.say("Start a player to control it here"), TextRole: theme.RoleCaption},
 			}},
 		}}}
 		return card
@@ -163,7 +168,7 @@ func ccHomeMediaCard(r *Registry, h *PanelHost, media services.MediaState, width
 		if art := mediaArtImageLocked(r, h.output, media.ArtKey, ccHomeTopH); art != nil {
 			layers = append(layers,
 				&ui.Node{Kind: ui.KindImage, Image: art, ImageSize: ccHomeTopH, Background: true, Shape: ui.ShapeCard},
-				&ui.Node{Kind: ui.KindCapsule, Fill: ui.FillScrim, Shape: ui.ShapeCard})
+				mediaVeil())
 		}
 	}
 	card.Children = []*ui.Node{{Kind: ui.KindStack, Children: append(layers, foreground)}}
@@ -188,20 +193,21 @@ func ccHomeToggles(r *Registry, h *PanelHost, body int, caffeine bool, wallsStat
 	}
 	w := (body - (count-1)*ccHomeGap) / count
 	caffeineButton := caffeinePresetControl(r, h, w, tr)
-	screensaver := ccHomePill(w, "schedule", "Screensaver", "settings-section:Screensaver", false)
-	screensaver.Tooltip = "Screensaver: " + ccText(wallsStatus)
+	saverLabel := cardT(tr, "cc.screensaver", "Screensaver")
+	screensaver := ccHomePill(w, "schedule", saverLabel, "settings-section:Screensaver", false)
+	screensaver.Tooltip = saverLabel + ": " + ccText(wallsStatus)
 	if caffeine && r != nil && r.wallsSnapshot.Running() {
-		screensaver.Tooltip += ". Caffeine does not pause the screensaver."
+		screensaver.Tooltip += ". " + cardT(tr, "cc.screensaver.caffeine", "Caffeine does not pause the screensaver.")
 	}
 	children := []*ui.Node{
 		caffeineButton,
 		ccHomePill(w, "wallpaper", cardT(tr, "cc.wallpaper", "Wallpaper"), "cc:wallpaper", false),
-		ccHomePill(w, "terminal", "Terminal Art", "cc:terminal-art", false),
+		ccHomePill(w, "terminal", cardT(tr, "cc.terminal_art", "Terminal Art"), "cc:terminal-art", false),
 		screensaver,
 	}
 	if supported {
-		night := ccHomePill(w, "bedtime", "Night", "cc:nightlight", nightState.Active)
-		night.Tooltip = nightLightTooltip(nightState)
+		night := ccHomePill(w, "bedtime", cardT(tr, "cc.night", "Night"), "cc:nightlight", nightState.Active)
+		night.Tooltip = nightLightTooltip(nightState, tr)
 		children = append(children, night)
 	}
 	for _, action := range pluginActions {
@@ -211,57 +217,46 @@ func ccHomeToggles(r *Registry, h *PanelHost, body int, caffeine bool, wallsStat
 }
 
 func ccPluginQuickAction(h *PanelHost, width int, action pluginQuickAction) *ui.Node {
-	label, tooltip, tone := "Checking", "Waiting for the plugin to report service status.", ui.ToneSubtle
-	selected, disabled := false, false
+	tr := hostT(h)
+	checking := cardT(tr, "cc.service.checking", "Checking")
+	unavailable := cardT(tr, "cc.service.unavailable", "Unavailable")
+	label, tooltip, tone := checking, cardT(tr, "cc.service.waiting", "Waiting for the plugin to report service status."), ui.ToneSubtle
+	selected, disabled, named := false, false, false
 	switch {
 	case !action.running:
-		label, tooltip, tone, disabled = "Unavailable", action.status.Message, ui.ToneError, true
-		if tooltip == "" {
-			tooltip = "The plugin is not running."
-		}
+		label, tone, disabled = unavailable, ui.ToneError, true
+		tooltip = cmp.Or(action.status.Message, cardT(tr, "cc.service.not_running", "The plugin is not running."))
 	case action.status.Busy:
-		label, tooltip, tone, disabled = "Working", "The service is changing state.", ui.ToneAccent, true
+		label, tone, disabled = cardT(tr, "cc.service.working", "Working"), ui.ToneAccent, true
+		tooltip = cardT(tr, "cc.service.changing", "The service is changing state.")
 	case !action.hasStatus || action.status.State == v1.ServiceStateUnknown:
-		label, disabled = "Checking", true
+		disabled = true
 	case action.status.State == v1.ServiceStateActive:
-		label, selected, tone = "On", true, ui.ToneNormal
+		label, selected, named, tone = cardT(tr, "cc.on", "On"), true, true, ui.ToneNormal
+		tooltip = cardT(tr, "cc.service.toggle_off", "Activate to turn it off.")
 	case action.status.State == v1.ServiceStateInactive:
-		label = "Off"
+		label, named = cardT(tr, "cc.off", "Off"), true
+		tooltip = cardT(tr, "cc.service.toggle_on", "Activate to turn it on.")
 	case action.status.State == v1.ServiceStateUnavailable:
-		label, tooltip, tone, disabled = "Unavailable", action.status.Message, ui.ToneError, true
-		if tooltip == "" {
-			tooltip = "The service is unavailable."
-		}
+		label, tone, disabled = unavailable, ui.ToneError, true
+		tooltip = cmp.Or(action.status.Message, cardT(tr, "cc.service.service_unavailable", "The service is unavailable."))
 	case action.status.State == v1.ServiceStateError:
-		label, tone, disabled = "Error", ui.ToneError, true
-		tooltip = action.status.Message
-		if tooltip == "" {
-			tooltip = "Open details and refresh status before changing state."
-		} else {
-			tooltip += " Open details and refresh status before changing state."
-		}
+		label, tone, disabled = cardT(tr, "cc.service.error", "Error"), ui.ToneError, true
+		tooltip = strings.TrimSpace(action.status.Message + " " + cardT(tr, "cc.service.error_hint", "Open details and refresh status before changing state."))
 	default:
-		label, disabled = "Checking", true
+		disabled = true
 	}
-	if action.status.State != v1.ServiceStateError {
-		if action.status.Message != "" && tooltip != "" && action.status.Message != tooltip {
-			tooltip += " " + action.status.Message
-		} else if action.status.Message != "" {
-			tooltip = action.status.Message
-		}
+	if message := action.status.Message; message != "" && !strings.Contains(tooltip, message) {
+		tooltip += " " + message
 	}
-	if tooltip != "" {
-		tooltip = action.label + ": " + tooltip
-	} else {
-		tooltip = action.label + ": " + label + ". Activate to toggle."
-	}
+	tooltip = action.label + ": " + tooltip
 	displayLabel := label
-	if label == "On" || label == "Off" {
+	if named {
 		displayLabel = action.label + " " + label
 	}
 	actionID := "cc:plugin-service:" + action.pluginID + ":" + action.serviceID + ":" + action.action
 	n := ccHomePill(width, action.icon, displayLabel, actionID, selected)
-	if displayLabel != label {
+	if named {
 		// In a crowded row the state would be the part cut off, so the pill
 		// keeps the name alone, as Night does: its fill and tooltip say which.
 		natural := *n
@@ -326,6 +321,7 @@ func caffeinePresetControl(r *Registry, h *PanelHost, width int, tr translateFun
 		status = fmt.Sprintf("%dm", caffeineRemainingMinutes(r.inhibitUntil, now))
 	}
 	n.Text = n.Name + " " + status
+	n.TextRole, n.Tooltip = theme.RoleCaption, n.Text
 	n.Width, n.Height, n.Shape = width, ccHomeToggleH, ui.ShapeStadium
 	if active {
 		n.State |= ui.StateSelected
@@ -349,16 +345,27 @@ func caffeinePresetControl(r *Registry, h *PanelHost, width int, tr translateFun
 func ccHomePill(width int, icon, label, action string, selected bool) *ui.Node {
 	n := ccQuickAccessButton(width, icon, label, action, selected)
 	n.Height = ccHomeToggleH
+	// Five or more share the row, so the label is small and the tooltip
+	// repeats it in full for when it is still cut off.
+	n.Tooltip = label
+	for _, c := range n.Children {
+		if c.Kind == ui.KindText {
+			c.TextRole = theme.RoleCaption
+		}
+	}
 	return n
 }
 
 func ccHomeWeather(r *Registry, m theme.Metrics, now time.Time, reading services.Reading, tr translateFunc) *ui.Node {
 	summary, tone := ccWeatherSummary(reading, tr)
-	card := monitorCard(m, []*ui.Node{
-		monitorCardTitle(ccClock(now), 0),
-		{Kind: ui.KindText, Text: ccDate(now), TextRole: theme.RoleCaption},
-		{Kind: ui.KindText, Text: summary, Tone: tone},
-	})
+	// In a row, so the plate is as wide as its text and not the card.
+	card := monitorCard(m, []*ui.Node{{Kind: ui.KindRow, Children: []*ui.Node{
+		weatherPlate(&ui.Node{Kind: ui.KindColumn, Gap: theme.MarginXXS, Children: []*ui.Node{
+			monitorCardTitle(ccClock(now), 0),
+			{Kind: ui.KindText, Text: ccDate(now, tr), TextRole: theme.RoleCaption},
+			{Kind: ui.KindText, Text: summary, Tone: tone},
+		}}),
+	}}})
 	card.Height = ccHomeWeatherH
 	// The clock and date own the leading edge, so the scene sits against the
 	// trailing one and the scrim fades from the text side.
@@ -391,7 +398,14 @@ func ccHomeTiles(m theme.Metrics, h *PanelHost, snap services.Snapshot, audio se
 	if h != nil && h.profileActive != "" {
 		profile = cardT(tr, "session.profile."+h.profileActive, powerProfileLabel(h.profileActive))
 	}
-	mute := ccQuickTile(m, tileW, "volume_off", cardT(tr, "cc.mute", "Mute"), ccPercent(audio.Level, audioOK), "cc:mute", audio.Muted)
+	// The tile says what the sound is doing now; its name says what pressing
+	// it does.
+	soundIcon, soundLabel, soundAction := "volume_up", cardT(tr, "cc.sound", "Sound"), cardT(tr, "cc.mute", "Mute")
+	if audio.Muted {
+		soundIcon, soundLabel, soundAction = "volume_off", cardT(tr, "cc.muted", "Muted"), cardT(tr, "cc.unmute", "Unmute")
+	}
+	mute := ccQuickTile(m, tileW, soundIcon, soundLabel, ccPercent(audio.Level, audioOK), "cc:mute", audio.Muted)
+	mute.Name, mute.Tooltip = soundAction, soundAction
 	if !audioOK {
 		ccDisable(mute)
 	}
@@ -401,6 +415,9 @@ func ccHomeTiles(m theme.Metrics, h *PanelHost, snap services.Snapshot, audio se
 	profileTile := ccQuickTile(m, tileW, "balance", cardT(tr, "cc.profile", "Profile"), profile, "cc:profile:"+nextProfile, false)
 	profileTile.Name = cardT(tr, "session.power_profile", "Power profile")
 	if nextProfile == "" {
+		profileTile = ccQuickTile(m, tileW, "balance", cardT(tr, "cc.profile", "Profile"), h.say("Unavailable"), "", false)
+		profileTile.Name = cardT(tr, "session.power_profile", "Power profile")
+		profileTile.Tooltip = h.say("Install power-profiles-daemon to choose a profile")
 		ccDisable(profileTile)
 	}
 	// Battery is a readout in the same filled tile as its neighbours: one
@@ -429,7 +446,14 @@ func ccBrightnessRows(m theme.Metrics, single services.BrightnessState, singleOK
 	label := cardT(tr, "cc.brightness", "Brightness")
 	switch {
 	case len(displays) <= 1:
-		return []*ui.Node{ccHomeSlider(m, "brightness_high", label, "cc:brightness", single.Level, singleOK, body)}
+		row := ccHomeSlider(m, "brightness_high", label, "cc:brightness", single.Level, singleOK, body)
+		if !singleOK {
+			// Most desktop screens have no brightness the shell can set.
+			cells := row.Children[0]
+			cells.Children = append(cells.Children[:2:2], &ui.Node{
+				Kind: ui.KindText, Text: phrase(tr, "No adjustable display found"), Tone: ui.ToneSubtle})
+		}
+		return []*ui.Node{row}
 	case len(displays) == 2:
 		half := (body - ccHomeGap) / 2
 		row := &ui.Node{Kind: ui.KindRow, Height: ccHomeSliderH, Gap: ccHomeGap}

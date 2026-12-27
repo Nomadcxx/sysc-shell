@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -19,6 +21,7 @@ import (
 
 	"github.com/Nomadcxx/sysc-shell/internal/icons"
 	"github.com/Nomadcxx/sysc-shell/internal/platform/niri"
+	"github.com/Nomadcxx/sysc-shell/internal/services"
 	"github.com/Nomadcxx/sysc-shell/internal/theme"
 	"github.com/Nomadcxx/sysc-shell/internal/ui"
 )
@@ -485,6 +488,14 @@ type niriAppScopeProperties struct {
 	ControlGroup string
 }
 
+// compositorScopePrefixes name the scopes a compositor puts its spawns in. Each
+// wraps one command, whose PID ends the unit name.
+var compositorScopePrefixes = []string{"app-niri-", "app-sysc-"}
+
+func compositorScope(unit string) bool {
+	return slices.ContainsFunc(compositorScopePrefixes, func(prefix string) bool { return strings.HasPrefix(unit, prefix) })
+}
+
 func appScopeUnitMatchesAppID(escapedAppID, unit string) bool {
 	if escapedAppID == "" {
 		return false
@@ -492,7 +503,8 @@ func appScopeUnitMatchesAppID(escapedAppID, unit string) bool {
 	if !strings.HasSuffix(unit, ".scope") {
 		return false
 	}
-	for _, prefix := range []string{"app-" + escapedAppID + "-", "app-niri-" + escapedAppID + "-"} {
+	for _, base := range append([]string{"app-"}, compositorScopePrefixes...) {
+		prefix := base + escapedAppID + "-"
 		if !strings.HasPrefix(unit, prefix) {
 			continue
 		}
@@ -506,8 +518,7 @@ func appScopeUnitMatchesAppID(escapedAppID, unit string) bool {
 }
 
 func appScopeUnitMatchesWindowPID(pid int, unit string) bool {
-	const prefix = "app-niri-"
-	if pid <= 0 || !strings.HasPrefix(unit, prefix) {
+	if pid <= 0 || !compositorScope(unit) {
 		return false
 	}
 	value, ok := appScopeUnitPID(unit)
@@ -530,26 +541,38 @@ func appScopeUnitPID(unit string) (uint64, bool) {
 }
 
 func appScopeUnitFromProcCgroup(uid int, contents string) (string, bool) {
-	prefix := fmt.Sprintf("/user.slice/user-%d.slice/user@%d.service/app.slice/", uid, uid)
-	for _, line := range strings.Split(contents, "\n") {
-		fields := strings.SplitN(line, ":", 3)
-		if len(fields) != 3 || fields[0] != "0" || fields[1] != "" {
-			continue
+	return appScopeUnitFromPath(uid, processCgroupPath(contents))
+}
+
+// processCgroupPath is the unified-hierarchy path in a /proc cgroup file.
+func processCgroupPath(contents string) string {
+	for line := range strings.SplitSeq(contents, "\n") {
+		if path, ok := strings.CutPrefix(line, "0::"); ok {
+			return path
 		}
-		path := fields[2]
-		if !strings.HasPrefix(path, prefix) {
-			return "", false
-		}
-		unit := strings.TrimPrefix(path, prefix)
-		if strings.Contains(unit, "/") {
-			return "", false
-		}
-		if _, ok := appScopeUnitPID(unit); !ok {
-			return "", false
-		}
-		return unit, true
 	}
-	return "", false
+	return ""
+}
+
+// appScopeUnitFromPath is the app scope a cgroup path ends in. The scope sits
+// in the user's app.slice, or in slices below it: sysc-compositor and Steam
+// give each app one, as in app.slice/app-env.slice/app-sysc-env-528485.scope.
+func appScopeUnitFromPath(uid int, path string) (string, bool) {
+	below, ok := strings.CutPrefix(path, fmt.Sprintf("/user.slice/user-%d.slice/user@%d.service/app.slice/", uid, uid))
+	if !ok {
+		return "", false
+	}
+	parts := strings.Split(below, "/")
+	unit := parts[len(parts)-1]
+	for _, slice := range parts[:len(parts)-1] {
+		if len(slice) <= len(".slice") || !strings.HasSuffix(slice, ".slice") {
+			return "", false
+		}
+	}
+	if _, ok := appScopeUnitPID(unit); !ok {
+		return "", false
+	}
+	return unit, true
 }
 
 func readProcessCgroupDefault(pid int) (string, error) {
@@ -593,8 +616,7 @@ func validateNiriAppScopeProperties(uid int, unit string, properties niriAppScop
 	if properties.KillMode != "control-group" {
 		return fmt.Errorf("scope %q does not terminate its control group", unit)
 	}
-	expected := fmt.Sprintf("/user.slice/user-%d.slice/user@%d.service/app.slice/%s", uid, uid, unit)
-	if properties.ControlGroup != expected {
+	if found, ok := appScopeUnitFromPath(uid, properties.ControlGroup); !ok || found != unit {
 		return fmt.Errorf("scope %q is outside the current user's app.slice", unit)
 	}
 	return nil
@@ -625,19 +647,18 @@ func (r *Registry) forceQuitRunningAppScopes(appIDs []string, windowPIDs []int) 
 	pids = slices.Compact(pids)
 	processScopes := make(map[string]struct{}, len(pids))
 	var processCgroupErrors []error
-	if r.readProcessCgroup != nil {
-		for _, pid := range pids {
-			contents, err := r.readProcessCgroup(pid)
-			if err != nil {
-				processCgroupErrors = append(processCgroupErrors, fmt.Errorf("read current Niri window PID %d cgroup: %w", pid, err))
-				continue
-			}
-			if unit, ok := appScopeUnitFromProcCgroup(os.Getuid(), contents); ok {
-				processScopes[unit] = struct{}{}
-			}
+	var trees [][]services.ProcessIdentity
+	if len(pids) > 0 && r.readProcessCgroup != nil {
+		found, err := r.runningAppTargets(ids, pids)
+		if err != nil {
+			processCgroupErrors = append(processCgroupErrors, err)
 		}
+		for _, unit := range found.scopes {
+			processScopes[unit] = struct{}{}
+		}
+		trees, pids = found.trees, found.windowPIDs
 	}
-	if len(ids) == 0 && len(pids) == 0 {
+	if len(ids) == 0 && len(windowPIDs) == 0 {
 		return errors.New("no current Niri app IDs or window PIDs")
 	}
 	if r.runArgvOutput == nil {
@@ -692,11 +713,11 @@ func (r *Registry) forceQuitRunningAppScopes(appIDs []string, windowPIDs []int) 
 			}
 		}
 	}
-	if len(units) == 0 {
+	if len(units) == 0 && len(trees) == 0 {
 		if len(processCgroupErrors) > 0 {
-			return fmt.Errorf("no active app scope found for current Niri windows: %w", errors.Join(processCgroupErrors...))
+			return fmt.Errorf("no active app scope or process found for current Niri windows: %w", errors.Join(processCgroupErrors...))
 		}
-		return errors.New("no active app scope found for current Niri windows")
+		return errors.New("no active app scope or process found for current Niri windows")
 	}
 	slices.Sort(units)
 
@@ -723,7 +744,217 @@ func (r *Registry) forceQuitRunningAppScopes(appIDs []string, windowPIDs []int) 
 			stopErrors = append(stopErrors, fmt.Errorf("force quit app scope %q: %w", unit, err))
 		}
 	}
+	for _, tree := range trees {
+		if err := r.killAppProcessTree(tree); err != nil {
+			stopErrors = append(stopErrors, err)
+		}
+	}
 	return errors.Join(stopErrors...)
+}
+
+type runningAppTargetSet struct {
+	scopes []string
+	trees  [][]services.ProcessIdentity
+	// windowPIDs are the PIDs that belong to the app. An X11 window reports
+	// the bridge's instead, which every other X11 app shares.
+	windowPIDs []int
+}
+
+// runningAppTargets finds what to kill for an app's windows. A Wayland window
+// gives its own PID. An X11 window gives xwayland-satellite's, so the app is
+// found by its executable name, among app scopes and whatever else runs beside
+// the bridge: a compositor that made no scope leaves its spawns there.
+func (r *Registry) runningAppTargets(appIDs []string, pids []int) (runningAppTargetSet, error) {
+	uid := os.Getuid()
+	var out runningAppTargetSet
+	var errs []error
+	var processes []services.Process
+	if r.readAppProcesses != nil {
+		var err error
+		if processes, err = r.readAppProcesses(); err != nil {
+			errs = append(errs, fmt.Errorf("read processes: %w", err))
+		}
+	}
+	known := make(map[int]services.Process, len(processes))
+	for _, p := range processes {
+		known[p.Identity.PID] = p
+	}
+
+	// A process is grouped by its app scope, or by its cgroup outside one.
+	groups := make(map[int]string)
+	groupOf := func(pid int) string {
+		group, ok := groups[pid]
+		if !ok {
+			if contents, err := r.readProcessCgroup(pid); err == nil {
+				group = processCgroupPath(contents)
+				if unit, ok := appScopeUnitFromPath(uid, group); ok {
+					group = unit
+				}
+			}
+			groups[pid] = group
+		}
+		return group
+	}
+
+	var windows []int
+	var names []string
+	beside := make(map[string]bool)
+	for _, pid := range pids {
+		contents, err := r.readProcessCgroup(pid)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("read current window PID %d cgroup: %w", pid, err))
+			out.windowPIDs = append(out.windowPIDs, pid)
+			continue
+		}
+		p, listed := known[pid]
+		if listed && x11Bridge(p) {
+			names = appIDs
+			beside[processCgroupPath(contents)] = true
+			continue
+		}
+		out.windowPIDs = append(out.windowPIDs, pid)
+		if listed {
+			windows = append(windows, pid)
+		} else if unit, ok := appScopeUnitFromProcCgroup(uid, contents); ok {
+			out.scopes = append(out.scopes, unit)
+		}
+	}
+	named := func(pid int) bool {
+		group := groupOf(pid)
+		_, scoped := appScopeUnitPID(group)
+		return scoped || beside[group]
+	}
+	scopes, trees := appProcessTargets(uid, names, windows, processes, groupOf, named)
+	out.scopes, out.trees = append(out.scopes, scopes...), trees
+	return out, errors.Join(errs...)
+}
+
+// x11Bridge reports whether a process owns other apps' X11 windows. The
+// kernel cuts a process name to 15 bytes.
+func x11Bridge(p services.Process) bool {
+	return strings.HasPrefix(p.Name, "xwayland-satell") || strings.EqualFold(p.Name, "Xwayland")
+}
+
+// sessionProcess reports a process the whole session depends on. A nested
+// compositor's window shares its name, so only its own window may select one.
+func sessionProcess(p services.Process) bool {
+	return x11Bridge(p) || p.Name == "niri" || p.Name == "sysc-compositor"
+}
+
+// appProcessTargets picks what to kill for an app's window processes, and for
+// the processes named after it that searchable accepts. The topmost of them in
+// a group is the app's root. When the root is the scope's launch process, or a
+// direct child of the one command a compositor's spawn scope wraps (such as
+// steam.sh), the scope is the app's and goes whole. Otherwise the app was
+// started inside another app's scope, as Steam starts a game or a shell in a
+// terminal tab runs a program, or in no scope at all, and only the root's own
+// tree in that group goes, so the launcher or terminal survives.
+func appProcessTargets(uid int, appIDs []string, windows []int, processes []services.Process, scopeOf func(pid int) string, searchable func(pid int) bool) ([]string, [][]services.ProcessIdentity) {
+	byPID := make(map[int]services.Process, len(processes))
+	children := make(map[int][]int)
+	for _, p := range processes {
+		if !p.UIDValid || p.UID != uint32(uid) || p.Identity.PID <= 1 || p.Identity.PID == os.Getpid() {
+			continue
+		}
+		byPID[p.Identity.PID] = p
+		children[p.ParentPID] = append(children[p.ParentPID], p.Identity.PID)
+	}
+	named := func(p services.Process) bool {
+		if sessionProcess(p) {
+			return false
+		}
+		exe := ""
+		if p.ExecutableValid {
+			exe = filepath.Base(strings.TrimSuffix(p.Executable, " (deleted)"))
+		}
+		for _, id := range appIDs {
+			if strings.EqualFold(p.Name, id) || strings.EqualFold(exe, id) {
+				return true
+			}
+		}
+		return false
+	}
+
+	roots := make(map[int]string)
+	for pid, p := range byPID {
+		window := slices.Contains(windows, pid)
+		if !window && (!named(p) || !searchable(pid)) {
+			continue
+		}
+		scope := scopeOf(pid)
+		if scope == "" {
+			continue
+		}
+		root := p
+		// The step bound stops a parent cycle that PID reuse can leave in a snapshot.
+		for cur, steps := p, 0; steps < len(byPID); steps++ {
+			parent, ok := byPID[cur.ParentPID]
+			if !ok || scopeOf(parent.Identity.PID) != scope {
+				break
+			}
+			if named(parent) || (window && parent.Name == p.Name && !sessionProcess(parent)) {
+				root = parent
+			}
+			cur = parent
+		}
+		roots[root.Identity.PID] = scope
+	}
+	rootPIDs := slices.Sorted(maps.Keys(roots))
+
+	owned := make(map[string]bool)
+	for _, pid := range rootPIDs {
+		scope := roots[pid]
+		leader, ok := appScopeUnitPID(scope)
+		wrapped := compositorScope(scope) && uint64(byPID[pid].ParentPID) == leader
+		if ok && (uint64(pid) == leader || wrapped) {
+			owned[scope] = true
+		}
+	}
+	var trees [][]services.ProcessIdentity
+	for _, pid := range rootPIDs {
+		scope := roots[pid]
+		if owned[scope] {
+			continue
+		}
+		var tree []services.ProcessIdentity
+		seen := map[int]bool{pid: true}
+		for queue := []int{pid}; len(queue) > 0; queue = queue[1:] {
+			tree = append(tree, byPID[queue[0]].Identity)
+			for _, child := range children[queue[0]] {
+				if !seen[child] && scopeOf(child) == scope {
+					seen[child] = true
+					queue = append(queue, child)
+				}
+			}
+		}
+		trees = append(trees, tree)
+	}
+	return slices.Sorted(maps.Keys(owned)), trees
+}
+
+// killAppProcessTree sends SIGKILL root first, so the root cannot restart a
+// child already signalled. A process that exited meanwhile has already stopped.
+func (r *Registry) killAppProcessTree(tree []services.ProcessIdentity) error {
+	if r.forceQuitAppProcess == nil {
+		return errors.New("app process force-quit command is unavailable")
+	}
+	var errs []error
+	for _, identity := range tree {
+		err := r.forceQuitAppProcess(identity)
+		if err == nil || errors.Is(err, fs.ErrNotExist) || errors.Is(err, os.ErrProcessDone) ||
+			errors.Is(err, services.ErrProcessIdentityChanged) {
+			continue
+		}
+		errs = append(errs, fmt.Errorf("force quit process %d: %w", identity.PID, err))
+	}
+	return errors.Join(errs...)
+}
+
+func forceQuitAppProcessDefault(identity services.ProcessIdentity) error {
+	if testing.Testing() {
+		return errors.New("refusing to force-quit a user process from a test binary")
+	}
+	return signalProcessDefault(identity, syscall.SIGKILL)
 }
 
 func forceQuitNiriAppScopeDefault(unit string) error {

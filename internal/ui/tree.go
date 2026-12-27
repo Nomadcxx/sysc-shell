@@ -143,6 +143,10 @@ type Image struct {
 	Height int
 	Stride int
 	Pix    []byte
+	// Ink marks, one byte per pixel, where a symbolic icon was drawn in its
+	// theme's text colour. Those pixels paint in the surface's own text colour,
+	// at Pix's alpha. It is nil for a picture.
+	Ink []byte
 }
 
 // Rect is a logical-pixel rectangle.

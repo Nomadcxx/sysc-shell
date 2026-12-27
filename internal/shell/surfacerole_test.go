@@ -91,11 +91,11 @@ func TestMediaCardStacksContentOverItsBackground(t *testing.T) {
 	if stack.Children[0].Kind != ui.KindImage || !stack.Children[0].Background {
 		t.Fatalf("stack background = %+v, want a background image", stack.Children[0])
 	}
-	if stack.Children[1].Kind != ui.KindCapsule || stack.Children[1].Fill != ui.FillScrim {
-		t.Fatalf("stack scrim = %+v, want a scrim child", stack.Children[1])
+	if stack.Children[1].Kind != ui.KindCapsule || stack.Children[1].Fill != ui.FillContainerHigh || stack.Children[1].Opacity != 80 {
+		t.Fatalf("stack veil = %+v, want the card colour over the art", stack.Children[1])
 	}
-	if stack.Children[2].Kind != ui.KindColumn || stack.Children[2].Opacity != 80 {
-		t.Fatalf("stack foreground = %+v, want one 80%% opacity group", stack.Children[2])
+	if stack.Children[2].Kind != ui.KindColumn || stack.Children[2].Opacity != 0 {
+		t.Fatalf("stack foreground = %+v, want its text at full strength", stack.Children[2])
 	}
 }
 

@@ -45,10 +45,54 @@ func lockToggle(label, action string, on, disabled bool) *ui.Node {
 		node.State |= ui.StateDisabled
 		node.AriaDisabled, node.Focusable = true, false
 	}
-	return &ui.Node{Kind: ui.KindRow, Gap: theme.MarginM, Children: []*ui.Node{{Kind: ui.KindText, Text: label}, node}}
+	return node
+}
+
+// lockRow is a setting laid out as the other pages lay one out: its name and
+// what it does on the left, its control at the card's edge.
+func lockRow(h *PanelHost, label, describe string, control *ui.Node, controlW int) *ui.Node {
+	width := settingsBodyWidth(h) - 2*h.metrics().CardPadding
+	text := &ui.Node{Kind: ui.KindColumn, Gap: theme.MarginXXS, Width: max(width-controlW-theme.MarginL, 0),
+		Children: []*ui.Node{{Kind: ui.KindText, Text: label}}}
+	if describe != "" {
+		text.Children = append(text.Children, &ui.Node{Kind: ui.KindText, Text: describe, TextRole: theme.RoleCaption, Tone: ui.ToneSubtle})
+	}
+	row := &ui.Node{Kind: ui.KindRow, PinEnd: true, Width: width, Children: []*ui.Node{text, control}}
+	if describe == "" {
+		row.Height = h.metrics().StandardControl
+		text.Height, text.Children[0].CenterY = row.Height, true
+	}
+	return row
+}
+
+// lockOptionLabel is a locker id as a person reads it.
+func lockOptionLabel(key, id string) string {
+	switch id {
+	case "":
+		return ""
+	case "auto":
+		return "Automatic"
+	case "cpu", "gpu":
+		return strings.ToUpper(id)
+	}
+	switch key {
+	case "header":
+		return "Header " + strings.TrimPrefix(id, "ascii_")
+	case "clockstyle":
+		if label := map[string]string{
+			lockconfig.DefaultClockStyle: "Block", "phm_blocky_reverse": "Block, reversed", "phmvga": "VGA", "phm_slanted": "Slanted",
+		}[id]; label != "" {
+			return label
+		}
+	}
+	return settingsOptionLabel(id)
 }
 
 func lockScreenSettingsTree(r *Registry, h *PanelHost) *ui.Node {
+	return h.sayTree(lockScreenSettingsPageIn(r, h))
+}
+
+func lockScreenSettingsPageIn(r *Registry, h *PanelHost) *ui.Node {
 	s := &h.lockScreen
 	if !s.loaded {
 		s.config, s.loaded = lockconfig.Default(), true
@@ -66,54 +110,65 @@ func lockScreenSettingsTree(r *Registry, h *PanelHost) *ui.Node {
 	}
 	saving := r != nil && r.lockSettingsSaving
 	rows := []*ui.Node{
-		{Kind: ui.KindText, Text: "Presentation changes apply to the next lock."},
-		{Kind: ui.KindText, Text: "Idle and display power policy are in Session."},
+		{Kind: ui.KindText, Text: "Presentation changes apply to the next lock.", TextRole: theme.RoleCaption, Tone: ui.ToneSubtle},
+		{Kind: ui.KindText, Text: "Idle and display power policy are in Session.", TextRole: theme.RoleCaption, Tone: ui.ToneSubtle},
 	}
-	for _, choice := range []struct {
-		key, label, value string
-		values            []string
-	}{
-		{"effect", "Background", s.config.Effect, lockconfig.Effects()},
-		{"header", "Header", s.config.Header, s.headers},
-		{"texteffect", "Text effect", s.config.TextEffect, lockconfig.TextEffects()},
-		{"palette", "Palette", s.config.WithShellTheme().Palette, renderer.Palettes()},
-		{"clockstyle", "Clock style", s.config.ClockStyle, lockconfig.ClockStyles()},
-		{"backend", "Effect engine", s.config.Backend(), []string{"auto", "cpu", "gpu"}},
-		{"fps", "Effect FPS", strconv.Itoa(s.config.EffectFPS), []string{"10", "20", "30", "60"}},
-	} {
-		combo := wallpaperCombo(h, "lockscreen-"+choice.key, choice.value, min(settingsDropdownFixedWidth, settingsBodyWidth(h)/2))
-		combo.Action = "lockscreen-menu:" + choice.key
+	type lockChoice struct {
+		key, label, describe, value string
+		values                      []string
+	}
+	choice := func(c lockChoice) []*ui.Node {
+		combo := wallpaperCombo(h, "lockscreen-"+c.key, h.say(lockOptionLabel(c.key, c.value)), min(settingsDropdownFixedWidth, settingsBodyWidth(h)/2))
+		combo.Action = "lockscreen-menu:" + c.key
+		combo.Name = h.say(c.label)
 		if saving {
 			combo.State |= ui.StateDisabled
 			combo.AriaDisabled, combo.Focusable = true, false
 		}
-		if s.menu == choice.key {
-			combo.State |= ui.StateSelected
+		out := []*ui.Node{lockRow(h, c.label, c.describe, combo, combo.Width)}
+		if s.menu != c.key {
+			return out
 		}
-		rows = append(rows, &ui.Node{Kind: ui.KindRow, Gap: theme.MarginM, Children: []*ui.Node{{Kind: ui.KindText, Text: choice.label}, combo}})
-		if s.menu == choice.key {
-			if choice.key == "header" && s.headerMessage != "" {
-				rows = append(rows, &ui.Node{Kind: ui.KindText, Role: "status", Text: s.headerMessage})
-			}
-			opts := make([]wallpaperOption, 0, len(choice.values))
-			for _, value := range choice.values {
-				opts = append(opts, wallpaperOption{action: "lockscreen-" + choice.key + ":" + value, label: value, selected: value == choice.value})
-			}
-			rows = append(rows, wallpaperOptionList(h, opts))
+		combo.State |= ui.StateSelected
+		if c.key == "header" && s.headerMessage != "" {
+			out = append(out, &ui.Node{Kind: ui.KindText, Role: "status", Text: s.headerMessage})
 		}
+		opts := make([]wallpaperOption, 0, len(c.values))
+		for _, value := range c.values {
+			opts = append(opts, wallpaperOption{action: "lockscreen-" + c.key + ":" + value, label: h.say(lockOptionLabel(c.key, value)), selected: value == c.value})
+		}
+		return append(out, wallpaperOptionList(h, opts))
+	}
+	toggle := func(label, describe, action string, on bool) *ui.Node {
+		return lockRow(h, label, describe, lockToggle(label, action, on, saving), theme.MarginXL*2)
 	}
 	rows = append(rows,
-		lockToggle("Follow shell theme", "lockscreen-follow-shell", s.config.FollowsShell(), saving),
-		lockToggle("Reduced motion", "lockscreen-reduced", s.config.ReducedMotion, saving),
-		lockToggle("24-hour clock", "lockscreen-clock24", s.config.Clock24h, saving),
-		lockToggle("Blur backdrop", "lockscreen-blur", s.config.BlurBackdrop(), saving),
-		lockToggle("GPU power save", "lockscreen-gpu-save", s.config.GpuPowerSave(), saving),
+		settingsGroupCard(h, "Appearance", slices.Concat(
+			choice(lockChoice{"effect", "Background", "The animation behind the lock screen.", s.config.Effect, lockconfig.Effects()}),
+			choice(lockChoice{"header", "Header", "The large lettering above the clock.", s.config.Header, s.headers}),
+			choice(lockChoice{"texteffect", "Text effect", "How the header is animated.", s.config.TextEffect, lockconfig.TextEffects()}),
+			[]*ui.Node{toggle("Follow shell theme", "Use the shell's colours in place of the palette below.", "lockscreen-follow-shell", s.config.FollowsShell())},
+			choice(lockChoice{"palette", "Palette", "Colours used when not following the shell.", s.config.WithShellTheme().Palette, renderer.Palettes()}),
+			choice(lockChoice{"clockstyle", "Clock style", "The lettering of the clock.", s.config.ClockStyle, lockconfig.ClockStyles()}),
+			[]*ui.Node{
+				toggle("24-hour clock", "", "lockscreen-clock24", s.config.Clock24h),
+				toggle("Blur backdrop", "Soften the picture behind the password box.", "lockscreen-blur", s.config.BlurBackdrop()),
+			},
+		)),
+		settingsGroupCard(h, "Performance", slices.Concat(
+			choice(lockChoice{"backend", "Effect engine", "What draws the animation. Automatic suits most computers.", s.config.Backend(), []string{"auto", "cpu", "gpu"}}),
+			choice(lockChoice{"fps", "Frames per second", "Higher is smoother and uses more power.", strconv.Itoa(s.config.EffectFPS), []string{"10", "20", "30", "60"}}),
+			[]*ui.Node{
+				toggle("Reduced motion", "Shorten or remove animation.", "lockscreen-reduced", s.config.ReducedMotion),
+				toggle("GPU power save", "Let the graphics card slow down while locked.", "lockscreen-gpu-save", s.config.GpuPowerSave()),
+			},
+		)),
 	)
 	protected := "Unavailable"
 	if r != nil && r.managedState.Known && r.managedState.SleepProtected {
 		protected = "Protected"
 	}
-	rows = append(rows, &ui.Node{Kind: ui.KindText, Role: "status", Text: "Lock before sleep: " + protected})
+	rows = append(rows, &ui.Node{Kind: ui.KindText, Role: "status", Text: h.sayf("Lock before sleep: %s", h.say(protected))})
 	if r != nil && r.managedState.Known && r.managedState.SleepError != "" {
 		rows = append(rows, &ui.Node{Kind: ui.KindText, Tone: ui.ToneError, Text: "The session owner could not protect sleep."})
 	}

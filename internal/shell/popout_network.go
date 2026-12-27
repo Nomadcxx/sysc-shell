@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/Nomadcxx/sysc-shell/internal/services"
 	"github.com/Nomadcxx/sysc-shell/internal/theme"
@@ -62,7 +64,13 @@ func networkTree(r *Registry, h *PanelHost) *ui.Node {
 	if panelH <= 0 {
 		panelH = panelTargetSize(PanelNetwork).H
 	}
-	viewportH := max(panelH-2*m.PanelPadding-networkHeaderHeight(m)-m.StandardControl-2*theme.MarginL, 0)
+	// A dashboard page sits in the dashboard's own inset.
+	padding := m.PanelPadding
+	if h.id == PanelControlCenter {
+		padding = 0
+		panelH = ccPageH
+	}
+	viewportH := max(panelH-2*padding-networkHeaderHeight(m)-m.StandardControl-2*theme.MarginL, 0)
 
 	children := []*ui.Node{
 		networkHeaderCard(h, st, snap, m),
@@ -75,7 +83,7 @@ func networkTree(r *Registry, h *PanelHost) *ui.Node {
 			TextRole: theme.RoleCaption,
 		})
 	}
-	return &ui.Node{Kind: ui.KindColumn, Height: ccPageH, Gap: theme.MarginL, Padding: m.PanelPadding, Children: children}
+	return &ui.Node{Kind: ui.KindColumn, Height: ccPageH, Gap: theme.MarginL, Padding: padding, Children: children}
 }
 
 func networkHeaderHeight(m theme.Metrics) int {
@@ -93,6 +101,47 @@ func hostT(h *PanelHost) translateFunc {
 		return h.tr
 	}
 	return nil
+}
+
+// say is an interface phrase in the panel's language. Phrases are keyed by
+// their English, so one sentence is translated once however many controls use
+// it, and one that a catalog lacks reads in English. Never pass it anything
+// that came from a file, a device or a person.
+func (h *PanelHost) say(english string) string { return phrase(hostT(h), english) }
+
+// phrase is say where there is a language but no panel.
+func phrase(tr translateFunc, english string) string {
+	if english == "" {
+		return ""
+	}
+	return cardT(tr, "phrase."+english, english)
+}
+
+// sayTree puts a finished card in the panel's language: every text in it that
+// is a known phrase. It is for cards whose words are the shell's own, and
+// must run before anything measures them. Names stay as they are, because
+// focus is restored by name.
+func (h *PanelHost) sayTree(n *ui.Node) *ui.Node {
+	if n == nil || hostT(h) == nil {
+		return n
+	}
+	text := n.Text
+	// A card title may carry its symbol in front of the words.
+	if symbol, size := utf8.DecodeRuneInString(text); unicode.Is(unicode.Co, symbol) && len(text) > size+1 {
+		n.Text = text[:size+1] + h.say(text[size+1:])
+	} else {
+		n.Text = h.say(text)
+	}
+	n.Tooltip, n.Placeholder = h.say(n.Tooltip), h.say(n.Placeholder)
+	for _, child := range n.Children {
+		h.sayTree(child)
+	}
+	return n
+}
+
+// sayf is say for a phrase with values in it.
+func (h *PanelHost) sayf(format string, args ...any) string {
+	return fmt.Sprintf(h.say(format), args...)
 }
 
 func networkHeaderCard(h *PanelHost, st services.NetworkState, snap services.Snapshot, m theme.Metrics) *ui.Node {
@@ -131,7 +180,10 @@ func networkHeaderCard(h *PanelHost, st services.NetworkState, snap services.Sna
 			Action: "network-radio", Name: cardT(tr, "net.tab.wifi", "Wi-Fi"), Role: "switch", Focusable: true,
 		})
 	}
-	trailing.Children = append(trailing.Children, closeBtn)
+	if h == nil || h.id != PanelControlCenter {
+		// The dashboard has a close button of its own.
+		trailing.Children = append(trailing.Children, closeBtn)
+	}
 
 	top := &ui.Node{Kind: ui.KindRow, Gap: theme.MarginL, Height: well, PinEnd: true, Children: []*ui.Node{
 		{Kind: ui.KindRow, Gap: theme.MarginL, Height: well, Children: []*ui.Node{icon, title}},
@@ -208,7 +260,9 @@ func networkWifiTree(aps []services.AccessPoint, st services.NetworkState, h *Pa
 	default:
 		rows := make([]*ui.Node, 0, len(aps))
 		for _, ap := range aps {
-			rows = append(rows, networkAPRow(ap, m, tr))
+			row := networkAPRow(ap, m, tr)
+			row.Height = h.twoLineRowHeight(theme.RoleBody, m.ButtonPadding)
+			rows = append(rows, row)
 		}
 		body = &ui.Node{Kind: ui.KindCapsule, Padding: m.CardPadding,
 			Fill: ui.FillContainerHigh, Shape: ui.ShapeCard,
@@ -311,10 +365,10 @@ func networkPasswordCard(h *PanelHost) *ui.Node {
 func networkAPRow(ap services.AccessPoint, m theme.Metrics, tr translateFunc) *ui.Node {
 	leading := &ui.Node{Kind: ui.KindRow, Gap: theme.MarginL, Children: []*ui.Node{
 		{Kind: ui.KindIcon, Icon: wifiBandGlyph(ap.Strength), IconSize: m.IconNormal},
-		{Kind: ui.KindColumn, Gap: theme.MarginXXS, Children: []*ui.Node{
+		{Kind: ui.KindColumn, Children: []*ui.Node{{Kind: ui.KindColumn, CenterY: true, Gap: theme.MarginXXS, Children: []*ui.Node{
 			{Kind: ui.KindText, Text: ap.SSID},
 			{Kind: ui.KindText, Text: apDetail(ap, tr), TextRole: theme.RoleCaption, Tabular: true},
-		}},
+		}}}},
 	}}
 	trailing := &ui.Node{Kind: ui.KindRow, Gap: theme.MarginM}
 	if ap.Secured {
@@ -569,7 +623,7 @@ func (h *PanelHost) applyNetworkControl(r *Registry, n *ui.Node) bool {
 			return true
 		}
 		want := !svc.CachedState().WirelessEnabled
-		r.scheduleControl(h, func() error { return svc.SetWirelessEnabled(want) })
+		r.scheduleLatest(h, n.Action, func() error { return svc.SetWirelessEnabled(want) })
 		return true
 	}
 	if security, ok := strings.CutPrefix(n.Action, "network-manual-security:"); ok {
@@ -702,7 +756,7 @@ func headerDetail(st services.NetworkState, wired bool, tr translateFunc) string
 	}
 	iface := orAbsent(st.Interface)
 	if st.Connected {
-		return iface + " · " + strings.Replace(cardT(tr, "net.signal", "%d signal"), "%d", itoa(int(st.Strength)), 1)
+		return iface + " · " + strings.Replace(cardT(tr, "net.signal", "%d signal"), "%d", itoa(int(st.Strength))+"%", 1)
 	}
 	return iface
 }

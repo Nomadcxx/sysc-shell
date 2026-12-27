@@ -3,6 +3,7 @@ package shell
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -174,8 +175,8 @@ func TestMergedListPinsLiveAboveClosed(t *testing.T) {
 	r.applyNotify(delta(1, 2, protocol.Delta{Kind: protocol.DeltaHistoryAdded,
 		History: ptrH(historyEntry(2, "mail", "Mail", "old", now.Add(-2*time.Hour), true))}))
 
-	if got := sectionLabels(r.centerTreeFor(nil)); len(got) != 2 || got[0] != "LIVE" || got[1] != "EARLIER" {
-		t.Fatalf("labels = %v, want [LIVE EARLIER]", got)
+	if got := sectionLabels(r.centerTreeFor(nil)); len(got) != 2 || got[0] != "LIVE" || got[1] != "TODAY" {
+		t.Fatalf("labels = %v, want [LIVE TODAY]", got)
 	}
 }
 
@@ -187,8 +188,23 @@ func TestEmptySectionEmitsNoLabel(t *testing.T) {
 	r.applyNotify(delta(1, 2, protocol.Delta{Kind: protocol.DeltaHistoryAdded,
 		History: ptrH(historyEntry(2, "mail", "Mail", "old", now.Add(-2*time.Hour), true))}))
 
-	if got := sectionLabels(r.centerTreeFor(nil)); len(got) != 1 || got[0] != "EARLIER" {
-		t.Fatalf("labels = %v, want [EARLIER] only", got)
+	if got := sectionLabels(r.centerTreeFor(nil)); len(got) != 1 || got[0] != "TODAY" {
+		t.Fatalf("labels = %v, want [TODAY] only", got)
+	}
+}
+
+func TestClosedNotificationsSitUnderTheirDay(t *testing.T) {
+	now := time.Date(2026, 9, 7, 15, 0, 0, 0, time.Local)
+	r := NewRegistry(config.Default())
+	r.now = now
+	r.applyNotify(snap(1))
+	for i, age := range []time.Duration{2 * time.Hour, 26 * time.Hour, 80 * time.Hour} {
+		seq := uint64(i + 1)
+		r.applyNotify(delta(1, seq+1, protocol.Delta{Kind: protocol.DeltaHistoryAdded,
+			History: ptrH(historyEntry(uint32(i+2), "mail", "Mail", "old", now.Add(-age), true))}))
+	}
+	if got := sectionLabels(r.centerTreeFor(nil)); !slices.Equal(got, []string{"TODAY", "YESTERDAY", "EARLIER"}) {
+		t.Fatalf("labels = %v, want one heading a day bucket", got)
 	}
 }
 
@@ -611,15 +627,6 @@ func TestFilterRowIsOneSegmentedControl(t *testing.T) {
 	}
 }
 
-func buttonByAction(tree *ui.Node, action string) *ui.Node {
-	for _, b := range buttons(tree) {
-		if b.Action == action {
-			return b
-		}
-	}
-	return nil
-}
-
 func sectionLabels(n *ui.Node) []string {
 	var out []string
 	var walk func(*ui.Node)
@@ -627,7 +634,7 @@ func sectionLabels(n *ui.Node) []string {
 		if n == nil {
 			return
 		}
-		if n.Kind == ui.KindText && (n.Text == "LIVE" || n.Text == "EARLIER") {
+		if n.Kind == ui.KindText && slices.Contains([]string{"LIVE", "TODAY", "YESTERDAY", "EARLIER"}, n.Text) {
 			out = append(out, n.Text)
 		}
 		for _, c := range n.Children {

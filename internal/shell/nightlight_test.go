@@ -65,7 +65,7 @@ func TestControlCentreHidesNightLightWithoutGamma(t *testing.T) {
 
 func TestNightLightStatusTextShowsUnavailableReason(t *testing.T) {
 	state := services.NightLightState{Reason: "Your compositor does not offer gamma control (wlr-gamma-control)."}
-	if got := nightLightStatusText(state); !strings.Contains(got, state.Reason) {
+	if got := nightLightStatusText(state, plainWords); !strings.Contains(got, state.Reason) {
 		t.Fatalf("status = %q, want %q", got, state.Reason)
 	}
 }
@@ -73,7 +73,7 @@ func TestNightLightStatusTextShowsUnavailableReason(t *testing.T) {
 func TestNightLightTooltipShowsPartialOutputFailure(t *testing.T) {
 	state := services.NightLightState{Available: true, Kelvin: 4000, Target: 4000,
 		Reason: "Some outputs cannot adjust colour (DP-1); other outputs remain active."}
-	if got := nightLightTooltip(state); !strings.Contains(got, state.Reason) {
+	if got := nightLightTooltip(state, nil); !strings.Contains(got, state.Reason) {
 		t.Fatalf("tooltip = %q, want partial failure reason %q", got, state.Reason)
 	}
 }

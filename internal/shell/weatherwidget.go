@@ -148,7 +148,7 @@ func weatherTooltipTree(reading services.Reading) *ui.Node {
 		{Kind: ui.KindText, Text: render.WeatherCondition(reading.Code), TextRole: theme.RoleLabel},
 	}
 	if len(reading.Daily) > 0 {
-		lines = append(lines, &ui.Node{Kind: ui.KindText, Tabular: true, Text: weatherDayRange(reading)})
+		lines = append(lines, &ui.Node{Kind: ui.KindText, Tabular: true, Text: weatherDayRange(reading, nil)})
 	}
 	if reading.WindSpeed != nil {
 		wind := fmt.Sprintf("Wind %.1f km/h", *reading.WindSpeed)

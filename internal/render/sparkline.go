@@ -129,17 +129,6 @@ func needsRoundJoin(prev, at, next fpt) bool {
 	return turn >= 0.08715574 // sin(5°)
 }
 
-// areaContour closes the line down to floor, the box's lower edge.
-func areaContour(line []fpt, floor float32) []fpt {
-	if len(line) < 2 {
-		return nil
-	}
-	out := make([]fpt, 0, len(line)+2)
-	out = append(out, line...)
-	out = append(out, fpt{line[len(line)-1].X, floor}, fpt{line[0].X, floor})
-	return oriented(out)
-}
-
 func circleContour(c fpt, r float32, segments int) []fpt {
 	out := make([]fpt, segments)
 	for i := range out {

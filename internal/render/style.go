@@ -90,6 +90,15 @@ type Style struct {
 	// outside the viewed month. It is the theme's muted foreground (Material's
 	// on_surface_variant), which carries text at full contrast.
 	Subtle Color
+	// AccentText and ErrorText are the accent and error roles moved just far
+	// enough to read as text on the lightest and darkest panel grounds. A fill
+	// keeps the palette's own colour. Zero falls back to that colour.
+	AccentText, ErrorText Color
+	// Selected and OnSelected paint a selected control. The palette's
+	// secondary container can sit within a shade of a resting control, so the
+	// theme moves it toward the accent until the two are told apart. Zero
+	// falls back to the secondary container pair.
+	Selected, OnSelected Color
 	// Rim strokes the floating panel's own edge. It is deliberately separate
 	// from Outline: every surface carries the outline token for its controls,
 	// but only a panel draws a rim, so a bar or a toast leaves this zero.

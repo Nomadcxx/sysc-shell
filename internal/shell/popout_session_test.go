@@ -371,23 +371,6 @@ func waitSessionSurfaceInvalidation(t *testing.T, reg *Registry) {
 	}
 }
 
-func waitSessionPanelClosed(t *testing.T, reg *Registry) {
-	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		reg.mu.Lock()
-		_, open := reg.panelHosts[PanelSession]
-		reg.mu.Unlock()
-		if !open {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the successful session action never closed the panel")
-		}
-		time.Sleep(time.Millisecond)
-	}
-}
-
 func newSessionHost(t *testing.T, locker string) (*Registry, *PanelHost) {
 	t.Helper()
 	cfg := config.Default()
@@ -728,6 +711,8 @@ func TestSessionPanelHoldsTheBatteryAndProfileCards(t *testing.T) {
 	// The registry's relays read the sample under reg.mu from the moment
 	// NewRegistry returns, so the test writes it under the same lock.
 	reg.mu.Lock()
+	reg.lookPath = func(name string) (string, error) { return "/usr/bin/" + name, nil }
+	reg.runArgvOutput = func([]string) (string, error) { return "", errors.New("not ready") }
 	reg.sample.Battery = &metrics.BatterySnapshot{
 		Present: true, ChargeValid: true, Charge: 0.24, State: metrics.BatteryDischarging,
 		TimeRemaining: 52 * time.Minute, RateWatts: 16.2,
@@ -815,4 +800,20 @@ func TestRunSessionActionLaunchesOffTheRegistryLock(t *testing.T) {
 		t.Fatal("Registry.mu stayed locked across runArgv")
 	}
 	close(release)
+}
+
+// The battery reading can arrive after the panel opens. The surface has to
+// grow with it, or the panel is cut off below the heading.
+func TestSessionPanelGrowsWhenTheBatteryArrives(t *testing.T) {
+	reg, h := newSessionHost(t, "swaylock")
+	before := h.place.Panel.H
+	reg.UpdateMetrics(services.Snapshot{Battery: &metrics.BatterySnapshot{
+		Present: true, Charge: 0.84, ChargeValid: true, State: metrics.BatteryDischarging,
+	}})
+	reg.mu.Lock()
+	defer reg.mu.Unlock()
+	reg.rebuildPanel(h)
+	if h.place.Panel.H <= before || h.rect.H != h.place.Panel.H {
+		t.Fatalf("panel height = %d (surface %d) after the battery arrived, was %d", h.place.Panel.H, h.rect.H, before)
+	}
 }

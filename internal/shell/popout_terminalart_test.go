@@ -290,7 +290,7 @@ func TestTerminalArtUnavailableExplains(t *testing.T) {
 	defer reg.mu.Unlock()
 	found := false
 	for _, text := range artTexts(h.root) {
-		if strings.Contains(text, "sysc-terminal") && strings.Contains(text, "/usr/local/bin") {
+		if text == artNotInstalled {
 			found = true
 		}
 	}
@@ -765,7 +765,7 @@ func TestWallpaperAllSummaryCountsEffects(t *testing.T) {
 			"DP-3": {Kind: wallpaper.KindEffect, Effect: "fire"},
 		},
 	}
-	if got := wallpaperSummary(snap, wallpaper.AllOutputs, 0); got != "2 outputs \u00b7 0 video \u00b7 1 image \u00b7 1 effect" {
+	if got := wallpaperSummary(plainWords, snap, wallpaper.AllOutputs, 0); got != "2 outputs \u00b7 0 video \u00b7 1 image \u00b7 1 effect" {
 		t.Fatalf("summary = %q; an effect is not an image", got)
 	}
 }
@@ -831,7 +831,7 @@ func TestTerminalArtSettingsShowsEngineAndDefault(t *testing.T) {
 	h = openArtSettings(t, reg)
 	reg.mu.Lock()
 	defer reg.mu.Unlock()
-	if !slices.Contains(artTexts(h.root), "sysc-terminal is not installed. Install it to /usr/local/bin") ||
+	if !slices.Contains(artTexts(h.root), artNotInstalled) ||
 		findAction(h.root, "art-menu:default") != nil {
 		t.Fatalf("without sysc-terminal: %q", artTexts(h.root))
 	}

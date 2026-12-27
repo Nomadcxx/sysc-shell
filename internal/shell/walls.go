@@ -386,61 +386,61 @@ func activateWallsAction(r *Registry, h *PanelHost, n *ui.Node) bool {
 	}
 }
 
-func wallsUnitEnabledState(snapshot walls.Snapshot) string {
+func wallsUnitEnabledState(snapshot walls.Snapshot, tr translateFunc) string {
 	if !snapshot.UnitKnown || snapshot.UnitStale {
-		return "Enablement unavailable"
+		return cardT(tr, "walls.state.enablement_unknown", "Enablement unavailable")
 	}
 	switch snapshot.UnitFileState {
 	case "enabled":
-		return "Enabled at login"
+		return cardT(tr, "walls.state.enabled", "Enabled at login")
 	case "enabled-runtime":
-		return "Enabled this session"
+		return cardT(tr, "walls.state.enabled_session", "Enabled this session")
 	case "disabled":
-		return "Disabled"
+		return cardT(tr, "walls.state.disabled", "Disabled")
 	case "not-found":
-		return "Service not installed"
+		return cardT(tr, "walls.state.not_installed", "Service not installed")
 	case "":
-		return "Enablement unavailable"
+		return cardT(tr, "walls.state.enablement_unknown", "Enablement unavailable")
 	default:
-		return "Service state: " + snapshot.UnitFileState
+		return cardT(tr, "walls.state.service_state", "Service state: ") + snapshot.UnitFileState
 	}
 }
 
-func wallsUnitRunningState(snapshot walls.Snapshot) string {
+func wallsUnitRunningState(snapshot walls.Snapshot, tr translateFunc) string {
 	if !snapshot.UnitKnown || snapshot.UnitStale {
-		return "Runtime state unavailable"
+		return cardT(tr, "walls.state.runtime_unknown", "Runtime state unavailable")
 	}
 	switch {
 	case snapshot.ActiveState == "active" && snapshot.SubState == "running":
-		return "Running"
+		return cardT(tr, "walls.state.running", "Running")
 	case snapshot.ActiveState == "active":
-		return "Active (" + snapshot.SubState + ")"
+		return cardT(tr, "walls.state.active", "Active") + " (" + snapshot.SubState + ")"
 	case snapshot.ActiveState == "activating":
-		return "Starting"
+		return cardT(tr, "walls.state.starting", "Starting")
 	case snapshot.ActiveState == "deactivating":
-		return "Stopping"
+		return cardT(tr, "walls.state.stopping", "Stopping")
 	case snapshot.ActiveState == "failed":
-		return "Failed"
+		return cardT(tr, "walls.state.failed", "Failed")
 	case snapshot.ActiveState == "inactive":
-		return "Stopped"
+		return cardT(tr, "walls.state.stopped", "Stopped")
 	case snapshot.ActiveState != "":
-		return "Runtime state: " + snapshot.ActiveState + "/" + snapshot.SubState
+		return cardT(tr, "walls.state.runtime_state", "Runtime state: ") + snapshot.ActiveState + "/" + snapshot.SubState
 	default:
-		return "Runtime state unavailable"
+		return cardT(tr, "walls.state.runtime_unknown", "Runtime state unavailable")
 	}
 }
 
-func wallsServiceStatus(snapshot walls.Snapshot) string {
+func wallsServiceStatus(snapshot walls.Snapshot, tr translateFunc) string {
 	if snapshot.UnitKnown && !snapshot.UnitStale && snapshot.LoadState == "not-found" {
-		return "Screensaver service is not installed"
+		return cardT(tr, "walls.state.service_missing", "Screensaver service is not installed")
 	}
 	if !snapshot.UnitKnown || snapshot.UnitStale {
 		if snapshot.StateError != "" {
-			return "Service state unavailable: " + snapshot.StateError
+			return cardT(tr, "walls.state.unavailable_detail", "Service state unavailable: ") + snapshot.StateError
 		}
-		return "Service state unavailable"
+		return cardT(tr, "walls.state.unavailable", "Service state unavailable")
 	}
-	return wallsUnitEnabledState(snapshot) + " · " + wallsUnitRunningState(snapshot)
+	return wallsUnitEnabledState(snapshot, tr) + " · " + wallsUnitRunningState(snapshot, tr)
 }
 
 func wallsConfigStatus(snapshot walls.Snapshot) string {

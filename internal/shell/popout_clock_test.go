@@ -51,7 +51,7 @@ func TestCalendarMarksToday(t *testing.T) {
 
 func TestCalendarNavigatesWithCompactChevronButtons(t *testing.T) {
 	t.Parallel()
-	tree := clockTree(time.Date(2026, 9, 3, 14, 30, 0, 0, time.UTC), 0, DefaultTheme())
+	tree := clockTree(time.Date(2026, 9, 3, 14, 30, 0, 0, time.UTC), 0, DefaultTheme(), nil)
 
 	for _, tc := range []struct{ action, name, icon string }{
 		{"cal-prev", "Previous month", "chevron_left"},
@@ -138,13 +138,13 @@ func TestCalendarGridMarksTodayOnlyInTheCurrentMonth(t *testing.T) {
 func TestClockPopoutStepsFromEndOfJanuaryIntoFebruary(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 1, 31, 12, 0, 0, 0, time.UTC)
-	if got := renderText(clockTree(now, 1, DefaultTheme())); !strings.Contains(got, "February 2026") {
+	if got := renderText(clockTree(now, 1, DefaultTheme(), nil)); !strings.Contains(got, "February 2026") {
 		t.Fatalf("next month from 31 Jan reads %q, want February 2026", got)
 	}
-	if got := renderText(clockTree(now, 2, DefaultTheme())); !strings.Contains(got, "March 2026") {
+	if got := renderText(clockTree(now, 2, DefaultTheme(), nil)); !strings.Contains(got, "March 2026") {
 		t.Fatalf("two months on from 31 Jan reads %q, want March 2026", got)
 	}
-	if got := renderText(clockTree(now, -1, DefaultTheme())); !strings.Contains(got, "December 2025") {
+	if got := renderText(clockTree(now, -1, DefaultTheme(), nil)); !strings.Contains(got, "December 2025") {
 		t.Fatalf("previous month from 31 Jan reads %q, want December 2025", got)
 	}
 }

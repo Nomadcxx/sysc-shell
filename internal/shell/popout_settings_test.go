@@ -1680,7 +1680,7 @@ func TestSettingsDropdownsAndSegmentsMatchAppearance(t *testing.T) {
 	if err := ui.LayoutColumn(h.root, h.place.Panel, settingsMeasure(h)); err != nil {
 		t.Fatalf("layout Wallpaper: %v", err)
 	}
-	for _, name := range []string{"Scaling", "Frame cap", "When occluded"} {
+	for _, name := range []string{"Scaling", "Frame rate limit", "Video when covered"} {
 		var seg *ui.Node
 		for _, n := range walk(h.root) {
 			if n.Kind == ui.KindSegmented && n.Name == name {
@@ -2857,7 +2857,7 @@ func TestTheDensityPickerShowsTheLegacyStandardRow(t *testing.T) {
 		control := settingsControl(h, e, settingsDropdownFixedWidth)
 		return textOf(findNode(control, func(n *ui.Node) bool { return n.Kind == ui.KindMenu }))
 	}
-	if got := selected(h); got != raw {
+	if got := selected(h); got != "Standard" {
 		t.Fatalf("density picker shows %q for density %q", got, raw)
 	}
 	if err := e.Set(&h.draft, raw); err != nil {
@@ -2868,10 +2868,10 @@ func TestTheDensityPickerShowsTheLegacyStandardRow(t *testing.T) {
 	if err := e.Set(&chosen.draft, string(theme.DensityComfortable)); err != nil {
 		t.Fatal(err)
 	}
-	if got := selected(chosen); got != string(theme.DensityComfortable) {
+	if got := selected(chosen); got != "Comfortable" {
 		t.Errorf("density picker shows %q after choosing comfortable", got)
 	}
-	if options, _ := settingsPickerOptions(settingsShownEntry(e, string(theme.DensityComfortable))); slices.Contains(options, raw) {
+	if options, _ := settingsPickerOptions(settingsShownEntry(e, string(theme.DensityComfortable))); slices.Contains(options, "Standard") {
 		t.Errorf("picker offers the legacy row %q while comfortable is chosen: %v", raw, options)
 	}
 }

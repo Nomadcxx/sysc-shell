@@ -277,13 +277,7 @@ func TestLockSettingsReducedMotionIsASplitRowToggle(t *testing.T) {
 	if row == nil {
 		t.Fatal("reduced motion is a full-width button, not a toggle in a split row")
 	}
-	labelled := false
-	for _, c := range row.Children {
-		if c.Kind == ui.KindText && c.Text == "Reduced motion" {
-			labelled = true
-		}
-	}
-	if !labelled {
+	if !treeHasText(row, "Reduced motion") {
 		t.Fatal("split row has no Reduced motion label beside the toggle")
 	}
 	if findNode(h.root, func(n *ui.Node) bool { return n.Text == "Reduced motion: Off" }) != nil {
@@ -314,15 +308,12 @@ func TestLockSettingsShowsNewPresentationRows(t *testing.T) {
 		if row == nil {
 			t.Fatalf("missing toggle row %s", action)
 		}
-		labelled := false
-		for _, c := range row.Children {
-			if c.Kind == ui.KindText && c.Text == label {
-				labelled = true
-			}
-		}
-		if !labelled {
+		if !treeHasText(row, label) {
 			t.Fatalf("row for %s lacks label %q", action, label)
 		}
+	}
+	if n := findAction(h.root, "lockscreen-menu:clockstyle"); n == nil || !strings.HasPrefix(n.Children[0].Text, "Block ") {
+		t.Fatalf("clock style = %+v, want a readable name", n)
 	}
 	for _, action := range []string{"lockscreen-menu:backend", "lockscreen-menu:fps", "lockscreen-menu:clockstyle"} {
 		if findAction(h.root, action) == nil {

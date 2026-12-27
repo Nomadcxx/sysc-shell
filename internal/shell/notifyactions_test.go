@@ -11,7 +11,6 @@ import (
 // resolverHarness captures the commands and lifecycle calls a resolver makes.
 type resolverHarness struct {
 	commands []resolvedCommand
-	focused  []uint32
 	opened   []string
 	expanded []uint32
 }

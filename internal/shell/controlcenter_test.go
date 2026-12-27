@@ -399,9 +399,8 @@ func TestControlCentreHeaderAndBodyComposition(t *testing.T) {
 		t.Fatalf("header = %+v, want a 40px Audio header", header)
 	}
 	want := map[string]string{
-		"Settings": "cc:settings",
-		"Power":    "cc:power",
-		"Close":    "cc:close",
+		"Power menu": "cc:power",
+		"Close":      "cc:close",
 	}
 	var walk func(*ui.Node)
 	walk = func(n *ui.Node) {
@@ -879,7 +878,7 @@ func TestControlCentreHomeMarksInvalidThermalAndGPUUnavailable(t *testing.T) {
 
 func TestHomeUsesTheRegistryIdentitySnapshot(t *testing.T) {
 	r := &Registry{controlIdentity: ccIdentity{
-		Name: "Nomad", Account: "nomadx@pony", Uptime: "2 hours",
+		Name: "Nomad", Account: "nomadx@pony", Uptime: 2 * time.Hour,
 	}}
 	h := &PanelHost{id: PanelControlCenter, section: "home", theme: DefaultTheme()}
 	got := renderText(ccHome(r, h))
@@ -966,11 +965,14 @@ func TestFailedProfileImageIsRemembered(t *testing.T) {
 func TestHomeUnavailableControlsAreDisabledAndBatteryIsAReadout(t *testing.T) {
 	h := &PanelHost{id: PanelControlCenter, section: "home", theme: DefaultTheme()}
 	home := ccHome(&Registry{}, h)
-	for _, name := range []string{"Mute", "Power profile", "Volume", "Brightness"} {
+	for _, name := range []string{"Mute", "Power profile", "Volume"} {
 		n := findByName(home, name)
 		if n == nil || !n.State.Has(ui.StateDisabled) {
 			t.Errorf("unavailable %s = %+v, want disabled", name, n)
 		}
+	}
+	if findByName(home, "Brightness") != nil || !treeHasText(home, "No adjustable display found") {
+		t.Error("Brightness with no adjustable display should say so in place of its slider")
 	}
 	battery := findNode(home, func(n *ui.Node) bool {
 		return n.Kind == ui.KindCapsule && strings.Contains(renderText(n), "Battery")
@@ -1170,6 +1172,10 @@ func TestControlCentreNativePagesFillTheBody(t *testing.T) {
 func TestControlCentreNotificationsClearAllUsesServiceScopes(t *testing.T) {
 	r := &Registry{notify: newNotifyState(), notifySender: &fakeNotifySender{}}
 	h := &PanelHost{id: PanelControlCenter, section: "notifications", theme: DefaultTheme()}
+	if n := findByName(ccNotifications(r, h), "Clear all"); n == nil || n.Action != "" || !n.State.Has(ui.StateDisabled) {
+		t.Fatalf("Clear all with nothing to clear = %+v, want it disabled", n)
+	}
+	r.notify.history = append(r.notify.history, protocol.HistoryEntry{ID: 1, Summary: "Hello"})
 	h.root = ccNotifications(r, h)
 	h.focus = ui.Focusables(h.root)
 	h.roving.Count = len(h.focus)
@@ -1394,7 +1400,6 @@ func TestControlCentreHeaderRoutesPanelsAndClose(t *testing.T) {
 		want   PanelID
 		closed bool
 	}{
-		{name: "settings", action: "cc:settings", want: PanelSettings},
 		{name: "power", action: "cc:power", want: PanelPower},
 		{name: "close", action: "cc:close", closed: true},
 	} {
@@ -2617,6 +2622,10 @@ func TestCalendarPageGridColumnsAlign(t *testing.T) {
 							ri, ci, cell.Bounds.X, cell.Bounds.W, header[ci].Bounds.X, cellW)
 					}
 					label := cell.Children[0].Children[0]
+					// Today's number sits in a filled pill.
+					if label.Kind == ui.KindCapsule {
+						label = findNode(label, func(n *ui.Node) bool { return n.Kind == ui.KindText })
+					}
 					if label.Kind != ui.KindText {
 						t.Fatalf("row %d cell %d leads with %s, want its label", ri, ci, label.Kind)
 					}

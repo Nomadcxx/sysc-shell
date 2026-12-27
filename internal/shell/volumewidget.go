@@ -29,11 +29,3 @@ func refreshVolumeWidget(n *ui.Node, v barView) bool {
 	n.Icon = icon
 	return true
 }
-
-func (b *Bar) actionCenterX(action string) int {
-	r := b.actionBounds(action)
-	if r.W == 0 {
-		return 0
-	}
-	return r.X + r.W/2
-}

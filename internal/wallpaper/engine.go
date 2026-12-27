@@ -756,6 +756,9 @@ func (e *gslapperEngine) waitForQuery(proc Process, socket, processName string) 
 		case <-ctx.Done():
 			return errEngineClosed
 		case <-exited:
+			if said := processSaid(proc); said != "" {
+				return fmt.Errorf("wallpaper: %s exited before it was ready: %s", processName, said)
+			}
 			return fmt.Errorf("wallpaper: %s exited before it was ready", processName)
 		case <-deadline:
 			return fmt.Errorf("wallpaper: %s did not answer within %s", processName, e.readyWait)
@@ -1216,7 +1219,52 @@ func (e *gslapperEngine) Close() {
 }
 
 // osProcess adapts exec.Cmd to Process.
-type osProcess struct{ cmd *exec.Cmd }
+type osProcess struct {
+	cmd *exec.Cmd
+	// said holds the start of the process's error output, for engines that
+	// explain their own failure.
+	said *headBuffer
+}
+
+// Said is the last line of the error output kept, or empty.
+func (p *osProcess) Said() string { return p.said.lastLine() }
+
+// headBuffer keeps the first bytes written and discards the rest, so a
+// process that never stops talking costs nothing.
+type headBuffer struct {
+	mu  sync.Mutex
+	buf []byte
+}
+
+const headBufferMax = 2048
+
+func (b *headBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.buf = append(b.buf, p[:min(len(p), headBufferMax-len(b.buf))]...)
+	return len(p), nil
+}
+
+func (b *headBuffer) lastLine() string {
+	if b == nil {
+		return ""
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	lines := strings.Split(strings.TrimSpace(string(b.buf)), "\n")
+	return strings.TrimSpace(lines[len(lines)-1])
+}
+
+// processSaid is why a process says it stopped, when it left word.
+func processSaid(proc Process) string {
+	if w, ok := proc.(*processWatch); ok {
+		proc = w.Process
+	}
+	if s, ok := proc.(interface{ Said() string }); ok {
+		return s.Said()
+	}
+	return ""
+}
 
 func (p *osProcess) Wait() error { return p.cmd.Wait() }
 
@@ -1254,7 +1302,8 @@ func (p *osProcess) ForceStop() error {
 
 // spawnDetached starts one engine in its own process group with no streams
 // attached, so it neither writes into the shell's output nor dies with a
-// terminal.
+// terminal. sysc-terminal is the exception: it prints one line saying why it
+// could not start, and the shell keeps that to show.
 func spawnDetached(argv []string) (Process, error) {
 	if len(argv) == 0 {
 		return nil, errors.New("wallpaper: empty argv")
@@ -1263,10 +1312,18 @@ func spawnDetached(argv []string) (Process, error) {
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, nil, nil
+	proc := &osProcess{cmd: cmd}
+	if filepath.Base(argv[0]) == "sysc-terminal" {
+		proc.said = &headBuffer{}
+		cmd.Stderr = proc.said
+		// Wait also waits for the stream to close; a child that inherited it
+		// must not keep an exit from being seen.
+		cmd.WaitDelay = time.Second
+	}
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	return &osProcess{cmd: cmd}, nil
+	return proc, nil
 }
 
 // fallbackProcess returns the persistent fallback we started for one output,

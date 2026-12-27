@@ -1,12 +1,14 @@
 package shell
 
 import (
+	"fmt"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/Nomadcxx/sysc-shell/internal/i18n"
 	"github.com/Nomadcxx/sysc-shell/internal/plugin"
 	"github.com/Nomadcxx/sysc-shell/internal/plugin/store"
 	"github.com/Nomadcxx/sysc-shell/internal/settings"
@@ -306,6 +308,7 @@ type Detail struct {
 }
 
 func detailFor(listing store.Listing, enabled bool, media map[string]store.MediaState, readme string, locale string) Detail {
+	say := func(english string) string { return i18n.T(locale, "phrase."+english, english) }
 	card := cardFor(listing, media, locale)
 	release := listing.Resolution.Release
 	if release == nil {
@@ -350,42 +353,42 @@ func detailFor(listing store.Listing, enabled bool, media map[string]store.Media
 		detail.InstalledVersion = listing.Installed.Version
 	}
 	if action == ActionInstall || action == ActionUpdate {
-		versionLine := "Version: " + version
+		versionLine := say("Version") + ": " + version
 		if action == ActionUpdate && listing.Installed != nil {
-			versionLine = "Version: " + listing.Installed.Version + " → " + version
+			versionLine = say("Version") + ": " + listing.Installed.Version + " → " + version
 		}
 		detail.ConsentLines = []string{
-			"Source: " + detail.SourceBadge,
+			say("Source") + ": " + detail.SourceBadge,
 			versionLine,
-			"Catalog commit: " + listing.CatalogCommit,
+			say("Catalog commit") + ": " + listing.CatalogCommit,
 			"SHA-256: " + sha,
-			"Capabilities: " + joinOrNone(describeCapabilities(detail.Capabilities)),
-			"Required commands: " + joinOrNone(markMissing(detail.RequiredCommands, detail.MissingCommands)),
+			say("Capabilities") + ": " + say(joinOrNone(describeCapabilities(detail.Capabilities, say))),
+			say("Required commands") + ": " + say(joinOrNone(markMissing(detail.RequiredCommands, detail.MissingCommands, say))),
 		}
 		if len(detail.MissingCommands) > 0 {
-			detail.ConsentLines = append(detail.ConsentLines, "It won't start until "+strings.Join(detail.MissingCommands, ", ")+" is installed.")
+			detail.ConsentLines = append(detail.ConsentLines, fmt.Sprintf(say("It won't start until %s is installed."), strings.Join(detail.MissingCommands, ", ")))
 		}
 		if action == ActionUpdate && listing.Installed != nil {
 			if !plugin.SameGrants(listing.Installed.Capabilities, detail.Capabilities) {
-				detail.ConsentLines = append(detail.ConsentLines, changeLines("Capabilities", listing.Installed.Capabilities, detail.Capabilities)...)
+				detail.ConsentLines = append(detail.ConsentLines, changeLines(say, "Capabilities", listing.Installed.Capabilities, detail.Capabilities)...)
 			}
-			detail.ConsentLines = append(detail.ConsentLines, changeLines("Required commands", listing.Installed.Requires, detail.RequiredCommands)...)
+			detail.ConsentLines = append(detail.ConsentLines, changeLines(say, "Required commands", listing.Installed.Requires, detail.RequiredCommands)...)
 		}
-		detail.ConsentLines = append(detail.ConsentLines, boundaryLine(release.Filesystem, plugin.LandlockABI()))
+		detail.ConsentLines = append(detail.ConsentLines, boundaryLine(release.Filesystem, plugin.LandlockABI(), say))
 		if enabled && len(detail.MissingCommands) == 0 {
-			detail.ConsentLines = append(detail.ConsentLines, "It is still enabled, so it will start immediately.")
+			detail.ConsentLines = append(detail.ConsentLines, say("It is still enabled, so it will start immediately."))
 		}
 	}
 	return detail
 }
 
 // markMissing labels each command in missing as not found.
-func markMissing(commands, missing []string) []string {
+func markMissing(commands, missing []string, say func(string) string) []string {
 	out := make([]string, len(commands))
 	for i, c := range commands {
 		out[i] = c
 		if slices.Contains(missing, c) {
-			out[i] = c + " (not found)"
+			out[i] = c + " (" + say("not found") + ")"
 		}
 	}
 	return out
@@ -394,7 +397,7 @@ func markMissing(commands, missing []string) []string {
 // changeLines names what an update adds to and removes from one list of
 // asks, so a consent to changed asks reads as the change, not as a list to
 // compare by eye.
-func changeLines(what string, from, to []string) []string {
+func changeLines(say func(string) string, what string, from, to []string) []string {
 	var added, removed []string
 	for _, v := range to {
 		if !slices.Contains(from, v) {
@@ -408,10 +411,10 @@ func changeLines(what string, from, to []string) []string {
 	}
 	var lines []string
 	if len(added) > 0 {
-		lines = append(lines, what+" added: "+strings.Join(added, ", "))
+		lines = append(lines, say(what+" added")+": "+strings.Join(added, ", "))
 	}
 	if len(removed) > 0 {
-		lines = append(lines, what+" removed: "+strings.Join(removed, ", "))
+		lines = append(lines, say(what+" removed")+": "+strings.Join(removed, ", "))
 	}
 	return lines
 }
@@ -426,40 +429,40 @@ const unconfinedLine = "It runs as your user with full file and network access."
 // can start; below the scopes (ABI 6), and when declared, so do signals to
 // other programs; and the network, which no boundary restricts, is always
 // said to be open.
-func boundaryLine(fs *catalog.Filesystem, abi int) string {
+func boundaryLine(fs *catalog.Filesystem, abi int, say func(string) string) string {
 	switch {
 	case fs == nil:
-		return unconfinedLine
+		return say(unconfinedLine)
 	case abi < 1:
-		return "This kernel provides no filesystem confinement. " + unconfinedLine
+		return say("This kernel provides no filesystem confinement.") + " " + say(unconfinedLine)
 	}
 	var reach []string
 	if len(fs.Read) > 0 {
-		reach = append(reach, "read "+strings.Join(fs.Read, ", "))
+		reach = append(reach, fmt.Sprintf(say("It can read %s."), strings.Join(fs.Read, ", ")))
 	}
 	if len(fs.ReadWrite) > 0 {
-		reach = append(reach, "change "+strings.Join(fs.ReadWrite, ", "))
+		reach = append(reach, fmt.Sprintf(say("It can change %s."), strings.Join(fs.ReadWrite, ", ")))
 	}
-	line := "It can reach only its own files."
+	line := say("It can reach only its own files.")
 	if len(reach) > 0 {
-		line = "It can " + strings.Join(reach, " and ") + ", and no other files of yours."
+		line = strings.Join(append(reach, say("It can reach no other files of yours.")), " ")
 	}
 	if len(fs.Sockets) > 0 {
-		line += " It can connect to " + strings.Join(fs.Sockets, ", ") + "."
+		line += " " + fmt.Sprintf(say("It can connect to %s."), strings.Join(fs.Sockets, ", "))
 	}
 	if !plugin.EnforcesSockets(abi) {
-		line += " This kernel cannot hold it to its declared sockets, so it can still reach your session and start programs through it."
+		line += " " + say("This kernel cannot hold it to its declared sockets, so it can still reach your session and start programs through it.")
 	}
 	if fs.SignalAny() || !plugin.EnforcesScopes(abi) {
-		line += " It can also signal your other programs."
+		line += " " + say("It can also signal your other programs.")
 	}
-	return line + " Network access is not restricted."
+	return line + " " + say("Network access is not restricted.")
 }
 
-func describeCapabilities(names []string) []string {
+func describeCapabilities(names []string, say func(string) string) []string {
 	out := make([]string, len(names))
 	for i, name := range names {
-		out[i] = plugin.DescribeCapability(name)
+		out[i] = say(plugin.DescribeCapability(name))
 	}
 	return out
 }

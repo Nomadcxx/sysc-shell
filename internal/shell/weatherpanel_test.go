@@ -431,10 +431,10 @@ func TestWeatherRangesCarryTheReadingUnit(t *testing.T) {
 		Unit:  services.UnitFahrenheit,
 		Daily: []services.Day{{Low: 10, High: 20}},
 	}
-	if got := weatherDayRange(reading); got != "Low 10°F  High 20°F" {
+	if got := weatherDayRange(reading, nil); got != "Low 10°F  High 20°F" {
 		t.Fatalf("day range = %q, want Fahrenheit on both values", got)
 	}
-	forecast := ccForecastDay(DefaultTheme().Metrics, 200, &reading.Daily[0], reading.Unit)
+	forecast := ccForecastDay(DefaultTheme().Metrics, 200, &reading.Daily[0], reading.Unit, nil)
 	if !hasLine(collectTooltipLines(forecast), "20°F / 10°F") {
 		t.Fatalf("forecast range = %q, want Fahrenheit on both values", collectTooltipLines(forecast))
 	}

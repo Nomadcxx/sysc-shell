@@ -1,6 +1,8 @@
 package services
 
 import (
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -75,7 +77,7 @@ func TestAudioSourceKindRecognizesPipeWireCanonicalFormFactors(t *testing.T) {
 		{formFactor: "headphone", want: privacyNotMicrophone},
 	} {
 		t.Run(tc.formFactor, func(t *testing.T) {
-			if got := audioSourceKind(tc.formFactor); got != tc.want {
+			if got := audioSourceKind(tc.formFactor, ""); got != tc.want {
 				t.Fatalf("audioSourceKind(%q) = %v, want %v", tc.formFactor, got, tc.want)
 			}
 		})
@@ -304,4 +306,59 @@ func waitPrivacy(t *testing.T, p *Privacy, match func(PrivacySnapshot) bool) {
 		time.Sleep(time.Millisecond)
 	}
 	t.Fatalf("privacy snapshot did not reach expected state; latest=%+v", p.Snapshot())
+}
+
+func parsePrivacyDump(data []byte) (PrivacySnapshot, error) {
+	var entries []pipeWireObject
+	if err := json.Unmarshal(data, &entries); err != nil {
+		return PrivacySnapshot{}, err
+	}
+	if entries == nil {
+		return PrivacySnapshot{}, errors.New("expected a complete object array")
+	}
+	graph := make(privacyGraph)
+	if _, err := graph.apply(entries, true); err != nil {
+		return PrivacySnapshot{}, err
+	}
+	return graph.snapshot()
+}
+
+// PipeWire labels a built-in microphone "internal" and a webcam's "webcam", and
+// many USB microphones carry no form factor at all. A capture from any of them
+// is a microphone in use, not an unknown.
+func TestParsePrivacyDumpClassifiesCaptureSources(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name        string
+		source      string
+		device      string
+		wantActive  bool
+		wantUnknown bool
+	}{
+		{name: "built-in", source: `"media.class":"Audio/Source"`, device: `"device.api":"alsa","device.form-factor":"internal"`, wantActive: true},
+		{name: "webcam", source: `"media.class":"Audio/Source"`, device: `"device.api":"alsa","device.form-factor":"webcam"`, wantActive: true},
+		{name: "usb without a form factor", source: `"media.class":"Audio/Source"`, device: `"device.api":"alsa"`, wantActive: true},
+		{name: "bluetooth without a form factor", source: `"media.class":"Audio/Source"`, device: `"device.api":"bluez5"`, wantActive: true},
+		{name: "line input", source: `"media.class":"Audio/Source"`, device: `"device.api":"alsa","device.form-factor":"line"`},
+		{name: "virtual source", source: `"media.class":"Audio/Source"`, device: ``, wantUnknown: true},
+		{name: "output monitor", source: `"media.class":"Audio/Sink"`, device: `"device.api":"alsa","device.form-factor":"internal"`},
+		{name: "another application's output", source: `"media.class":"Stream/Output/Audio"`, device: ``},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			snapshot, err := parsePrivacyDump([]byte(`[
+				{"id":100,"type":"PipeWire:Interface:Device","info":{"props":{` + tc.device + `}}},
+				{"id":1,"type":"PipeWire:Interface:Node","info":{"state":"running","props":{"device.id":100,` + tc.source + `}}},
+				{"id":2,"type":"PipeWire:Interface:Node","info":{"state":"running","props":{"media.class":"Stream/Input/Audio","application.name":"Recorder"}}},
+				{"id":3,"type":"PipeWire:Interface:Link","info":{"state":"active","output-node-id":1,"input-node-id":2}}
+			]`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if snapshot.MicrophoneActive != tc.wantActive || snapshot.MicrophoneUnknown != tc.wantUnknown {
+				t.Fatalf("active %v unknown %v, want active %v unknown %v",
+					snapshot.MicrophoneActive, snapshot.MicrophoneUnknown, tc.wantActive, tc.wantUnknown)
+			}
+		})
+	}
 }

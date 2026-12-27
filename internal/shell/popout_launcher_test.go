@@ -2813,7 +2813,7 @@ func TestLauncherEmptyGridLeavesTheHorizontalArrows(t *testing.T) {
 	if h.launcherKeyPress(reg, keyLeft) || h.launcherKeyPress(reg, keyRight) {
 		t.Fatal("an empty grid took the horizontal arrows")
 	}
-	if footer := launcherFooter(h, 0, launcherLayoutFor(reg, h)); !treeHasText(footer, "No results • "+launcherHints) {
+	if footer := launcherFooter(h, 0, launcherLayoutFor(reg, h)); !treeHasText(footer, launcherHints) {
 		t.Fatal("an empty grid's footer does not show the list hints")
 	}
 }

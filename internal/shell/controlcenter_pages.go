@@ -65,7 +65,8 @@ const (
 )
 
 type ccIdentity struct {
-	Name, Account, Uptime, ImagePath string
+	Name, Account, ImagePath string
+	Uptime                   time.Duration // zero when unknown
 }
 
 func readCCIdentity() ccIdentity {
@@ -158,11 +159,11 @@ func ccClock(now time.Time) string {
 	return now.Format("15:04")
 }
 
-func ccDate(now time.Time) string {
+func ccDate(now time.Time, tr translateFunc) string {
 	if now.IsZero() {
 		return ccDash
 	}
-	return now.Format("Monday, 2 January")
+	return dateText(tr, now, "full", "Monday, 2 January")
 }
 
 func ccWeatherSummary(reading services.Reading, tr translateFunc) (string, ui.Tone) {
@@ -360,13 +361,13 @@ func ccWeather(r *Registry, h *PanelHost) *ui.Node {
 		if i+1 < len(reading.Daily) {
 			day = &reading.Daily[i+1]
 		}
-		forecast.Children = append(forecast.Children, ccForecastDay(m, slotW, day, reading.Unit))
+		forecast.Children = append(forecast.Children, ccForecastDay(m, slotW, day, reading.Unit, tr))
 	}
 	return &ui.Node{Kind: ui.KindColumn, Height: ccPageH, Gap: theme.MarginL, Children: []*ui.Node{today, forecast}}
 }
 
-func ccForecastDay(m theme.Metrics, width int, day *services.Day, unit services.Unit) *ui.Node {
-	return weatherForecastSlot(m, width, ccForecastH, day, unit)
+func ccForecastDay(m theme.Metrics, width int, day *services.Day, unit services.Unit, tr translateFunc) *ui.Node {
+	return weatherForecastSlot(m, width, ccForecastH, day, unit, tr)
 }
 
 // ccAudioMixerAction hands the Control Centre over to the Audio panel, which
@@ -377,7 +378,7 @@ func ccAudio(r *Registry, h *PanelHost) *ui.Node {
 	state, ok := services.AudioState{}, false
 	snap, ready := services.AudioSnapshot{}, false
 	if r != nil && r.audio != nil {
-		state, ok = r.audio.CachedState()
+		state, ok = r.shownAudio()
 		snap, ready = r.audio.Mixer(), r.audio.MixerReady()
 	}
 	return ccAudioPage(h, ccT(h, r), state, ok, snap, ready)
@@ -405,7 +406,7 @@ func ccAudioPage(h *PanelHost, tr translateFunc, state services.AudioState, ok b
 	if source.ID != 0 {
 		inName = cmp.Or(source.Description, source.Name)
 	} else if ready {
-		inName = cardT(tr, "cc.unavailable", "unavailable")
+		inName = phrase(tr, "No microphone found")
 	}
 	input := ccLevel{
 		icon: audioRoleIcon("Input", source.Muted), label: inName,
@@ -493,7 +494,8 @@ func ccLevelRow(m theme.Metrics, tr translateFunc, width int, l ccLevel) *ui.Nod
 	labelW := rest * 2 / 5
 	slider.Width = rest - labelW
 	return &ui.Node{
-		Kind: ui.KindCapsule, Height: ccSliderCapsuleH, Padding: m.CardPadding,
+		// The mute button outgrows the shared capsule at the roomier densities.
+		Kind: ui.KindCapsule, Height: max(ccSliderCapsuleH, m.CompactControl+2*m.CardPadding), Padding: m.CardPadding,
 		Fill: ui.FillContainerHighest, Shape: ui.ShapeCard,
 		Children: []*ui.Node{{Kind: ui.KindRow, Gap: theme.MarginM, Children: []*ui.Node{
 			mute,
@@ -514,10 +516,10 @@ func ccPrivacy(r *Registry, h *PanelHost) *ui.Node {
 		}
 	}
 	rows := []*ui.Node{
-		monitorCardTitle("Capture activity", 0),
-		privacyStatusSection("Microphone", state.microphone, privacySignalDetail(state, privacyMicrophone)),
-		privacyStatusSection("Camera", state.camera, privacySignalDetail(state, privacyCamera)),
-		privacyStatusSection("Screen sharing", state.screenShare, privacySignalDetail(state, privacyScreenShare)),
+		monitorCardTitle(h.say("Capture activity"), 0),
+		h.sayTree(privacyStatusSection("Microphone", state.microphone, privacySignalDetail(state, privacyMicrophone, h.tr))),
+		h.sayTree(privacyStatusSection("Camera", state.camera, privacySignalDetail(state, privacyCamera, h.tr))),
+		h.sayTree(privacyStatusSection("Screen sharing", state.screenShare, privacySignalDetail(state, privacyScreenShare, h.tr))),
 	}
 	m := h.metrics()
 	errLabel := ""
@@ -527,7 +529,7 @@ func ccPrivacy(r *Registry, h *PanelHost) *ui.Node {
 	snapshot, snapshotErr := ccPrivacySnapshotFor(r)
 	return &ui.Node{Kind: ui.KindColumn, Gap: theme.MarginM, Children: []*ui.Node{
 		monitorCard(m, rows),
-		ccPrivacyAuditCard(m, snapshot, now, errLabel, snapshotErr != nil),
+		h.sayTree(ccPrivacyAuditCard(m, snapshot, now, errLabel, snapshotErr != nil)),
 	}}
 }
 
@@ -886,13 +888,23 @@ func privacyStatusSection(label string, activity privacyActivity, detail string)
 			Kind: ui.KindText, Text: detail, Name: label + " details", TextRole: theme.RoleCaption, Tone: ui.ToneSubtle,
 		})
 	}
+	if activity == privacyUnknown {
+		reason := "The sound and video service (PipeWire) is not reporting it."
+		if label == "Screen sharing" {
+			reason = "The compositor is not reporting it."
+		}
+		children = append(children, &ui.Node{
+			Kind: ui.KindText, Text: reason, Name: label + " details", TextRole: theme.RoleCaption, Tone: ui.ToneSubtle,
+		})
+	}
 	return &ui.Node{Kind: ui.KindColumn, Gap: theme.MarginXS, Children: children}
 }
 
 func privacyStatusRow(label string, activity privacyActivity) *ui.Node {
 	status := &ui.Node{Kind: ui.KindText, Text: privacyStatus(activity), Name: privacyStatus(activity)}
 	if activity == privacyUnknown {
-		status.Tone = ui.ToneError
+		// Not knowing is not a danger, which is what red would say.
+		status.Tone = ui.ToneWarning
 	}
 	return &ui.Node{Kind: ui.KindRow, Gap: theme.MarginS, Children: []*ui.Node{
 		{Kind: ui.KindText, Text: label, Name: label},
@@ -943,7 +955,7 @@ func ccPowerProfiles(m theme.Metrics, h *PanelHost) *ui.Node {
 	tr := ccT(h, nil)
 	rows := []*ui.Node{monitorCardTitle(cardT(tr, "session.power_profile", "Power profile"), 0)}
 	if h == nil || !h.profilesOK || len(h.profiles) == 0 {
-		rows = append(rows, &ui.Node{Kind: ui.KindText, Text: cardT(tr, "cc.profiles_unavailable", "powerprofilesctl unavailable"), TextRole: theme.RoleCaption})
+		rows = append(rows, &ui.Node{Kind: ui.KindText, Text: cardT(tr, "cc.profiles_unavailable", "Install power-profiles-daemon to choose a profile"), TextRole: theme.RoleCaption})
 	} else {
 		segments := &ui.Node{Kind: ui.KindSegmented, Key: "cc-power-profiles", Gap: sessionSegmentGap}
 		for _, name := range h.profiles {
@@ -1054,12 +1066,12 @@ func ccCalendar(r *Registry, h *PanelHost) *ui.Node {
 	rows := []*ui.Node{{
 		Kind: ui.KindRow, Gap: theme.MarginS, Children: []*ui.Node{
 			calendarArrow("chevron_left", "cal-prev", cardT(tr, "cc.prev_month", "Previous month"), h.theme),
-			{Kind: ui.KindText, Text: view.Format("January 2006"), TextRole: theme.RoleTitle},
+			{Kind: ui.KindText, Text: dateText(tr, view, "month", "January 2006"), TextRole: theme.RoleTitle},
 			calendarArrow("chevron_right", "cal-next", cardT(tr, "cc.next_month", "Next month"), h.theme),
 		},
 	}}
 	weekdays := &ui.Node{Kind: ui.KindRow, Height: ccCalendarWeekdayH, Gap: theme.MarginXS}
-	for _, day := range []string{"S", "M", "T", "W", "T", "F", "S"} {
+	for _, day := range weekdayInitials(tr) {
 		weekdays.Children = append(weekdays.Children, calendarCell(cellW,
 			&ui.Node{Kind: ui.KindText, Text: day, TextRole: theme.RoleLabel, Tone: ui.ToneSubtle, CenterX: true}))
 	}
@@ -1081,7 +1093,7 @@ func ccCalendar(r *Registry, h *PanelHost) *ui.Node {
 			day := &ui.Node{Kind: ui.KindText, Text: fmt.Sprintf("%d", cell.Day), CenterX: true, Tabular: true}
 			switch {
 			case cell.Today:
-				day.Tone = ui.ToneAccent
+				day = calendarToday(day, cellW)
 			case !cell.InMonth:
 				day.Tone = ui.ToneSubtle
 			}
@@ -1098,7 +1110,7 @@ func ccCalendar(r *Registry, h *PanelHost) *ui.Node {
 			rows = append(rows, &ui.Node{Kind: ui.KindText, Text: cardT(tr, "cc.calendar_empty", "No upcoming events"), TextRole: theme.RoleLabel, Tone: ui.ToneSubtle, CenterX: true})
 		}
 		for _, occ := range snapshot.Upcoming[:min(len(snapshot.Upcoming), 3)] {
-			label := ccCalendarOccurrenceLabel(occ, now)
+			label := ccCalendarOccurrenceLabel(occ, now, tr)
 			rows = append(rows, &ui.Node{
 				Kind: ui.KindButton, Action: "plugin-calendar:open", Name: label, Role: "button", Focusable: true,
 				Height: m.CompactControl, Gap: theme.MarginM, Padding: m.CardPadding,
@@ -1119,17 +1131,17 @@ func ccCalendar(r *Registry, h *PanelHost) *ui.Node {
 	return &ui.Node{Kind: ui.KindColumn, Height: ccPageH, Children: []*ui.Node{card}}
 }
 
-func ccCalendarOccurrenceLabel(occ ccCalOccurrence, now time.Time) string {
+func ccCalendarOccurrenceLabel(occ ccCalOccurrence, now time.Time, tr translateFunc) string {
 	when := ""
 	if occ.AllDay {
 		if day, err := time.Parse("2006-01-02", occ.Start); err == nil {
-			when = day.Format("Mon 2 Jan")
+			when = dateText(tr, day, "day", "Mon 2 Jan")
 		}
 	} else if at, err := time.Parse(time.RFC3339, occ.Start); err == nil {
 		if at.Format("2006-01-02") == now.Format("2006-01-02") {
 			when = at.Format("15:04")
 		} else {
-			when = at.Format("Mon 15:04")
+			when = dateText(tr, at, "time", "Mon 15:04")
 		}
 	}
 	label := when + "  " + occ.Summary
@@ -1177,6 +1189,7 @@ func ccNotifications(r *Registry, h *PanelHost) *ui.Node {
 		cards = append(cards, historyCardWithMetrics(entry, now, raster, false, tr, m))
 	}
 	if len(cards) == 0 {
+		ccDisable(controls.Children[0].Children[1])
 		empty := monitorCard(m, []*ui.Node{
 			{Kind: ui.KindIcon, Icon: "notifications", IconSize: m.IconLarge, Tone: ui.ToneSubtle},
 			{Kind: ui.KindText, Text: cardT(tr, "notify.empty", "No notifications"), TextRole: theme.RoleLabel, Tone: ui.ToneSubtle, CenterX: true},
@@ -1205,10 +1218,10 @@ func ccSettings(h *PanelHost) *ui.Node {
 	for _, name := range settingsSections {
 		rows = append(rows, &ui.Node{
 			Kind: ui.KindRow, Gap: theme.MarginM, Height: h.metrics().StandardControl,
-			Action: "settings-section:" + name, Name: cardT(tr, "section."+name, name), Role: "button", Focusable: true,
+			Action: "settings-section:" + name, Name: cardT(tr, "section."+name, phrase(tr, name)), Role: "button", Focusable: true,
 			Children: []*ui.Node{
 				{Kind: ui.KindIcon, Icon: settingsSectionIcons[name]},
-				{Kind: ui.KindText, Text: cardT(tr, "section."+name, name)},
+				{Kind: ui.KindText, Text: cardT(tr, "section."+name, phrase(tr, name))},
 			},
 		})
 	}

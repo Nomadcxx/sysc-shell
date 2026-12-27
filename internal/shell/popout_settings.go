@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -259,7 +260,7 @@ func settingsRail(h *PanelHost, section string, head []*ui.Node) *ui.Node {
 	search := h.search.Node("Search")
 	search.Width = settingsRailWidth - 2*render.FocusOutset
 	settingsFieldInset(h, search)
-	search.Placeholder = "Search settings…"
+	search.Placeholder = h.say("Search settings…")
 	if section == "Applications" {
 		search.Placeholder = h.tr("applications.search", "Search applications…")
 	}
@@ -271,7 +272,7 @@ func settingsRail(h *PanelHost, section string, head []*ui.Node) *ui.Node {
 	locale := settingsLocale(h)
 	for _, c := range settings.SectionClusters() {
 		rail.Children = append(rail.Children, &ui.Node{
-			Kind: ui.KindText, Text: i18n.T(locale, "cluster."+c.Name, c.Name), TextRole: theme.RoleCaption,
+			Kind: ui.KindText, Text: i18n.T(locale, "cluster."+c.Name, h.say(c.Name)), TextRole: theme.RoleCaption,
 			Tone: ui.ToneSubtle, Role: "heading",
 		})
 		for _, name := range c.Sections {
@@ -283,12 +284,12 @@ func settingsRail(h *PanelHost, section string, head []*ui.Node) *ui.Node {
 				// A rail tab is a list row, not a push button: the button
 				// padding (18 at spacious) would make twelve of them overrun
 				// a short pane.
-				Tooltip: i18n.T(locale, "section."+name, name), Shape: ui.ShapeMedium, Padding: itemPad,
+				Tooltip: i18n.T(locale, "section."+name, h.say(name)), Shape: ui.ShapeMedium, Padding: itemPad,
 				// One row child: layoutButtonContent lays a single row out in
 				// full, where several children would get no box (barChip).
 				Children: []*ui.Node{{Kind: ui.KindRow, Gap: theme.MarginM, Children: []*ui.Node{
 					{Kind: ui.KindIcon, Icon: settingsSectionIcons[name]},
-					{Kind: ui.KindText, Text: i18n.T(locale, "section."+name, name)},
+					{Kind: ui.KindText, Text: i18n.T(locale, "section."+name, h.say(name))},
 				}}},
 			}
 			if name == section {
@@ -362,7 +363,7 @@ func settingsPageTabs(h *PanelHost, pages []string, page string) *ui.Node {
 		b := &ui.Node{
 			Kind: ui.KindButton, Action: "page:" + p, Name: p, Role: "radio",
 			Focusable: true, Height: m.CompactControl,
-			Children: []*ui.Node{{Kind: ui.KindText, Text: i18n.T(locale, "page."+p, p)}},
+			Children: []*ui.Node{{Kind: ui.KindText, Text: i18n.T(locale, "page."+p, h.say(p))}},
 		}
 		if p == page {
 			b.State |= ui.StateSelected
@@ -419,7 +420,7 @@ func settingsTree(r *Registry, h *PanelHost) *ui.Node {
 
 	body := func(content *ui.Node) *ui.Node {
 		settingsDimIdle(r, h, content)
-		settingsDimTerminalBlur(r, content)
+		settingsDimTerminalBlur(h, r, content)
 		if content.Kind == ui.KindScroll {
 			content.Height = settingsContentHeight(h, head)
 		}
@@ -439,7 +440,7 @@ func settingsTree(r *Registry, h *PanelHost) *ui.Node {
 		}
 		// The display entries are not in the config registry, so search adds
 		// them itself: a search for an output name must find its page.
-		hits = append(hits, displaysSearchEntries(r, h.query)...)
+		hits = append(hits, sayDisplayEntries(h, displaysSearchEntries(r, h.query))...)
 		return body(settingsSearchColumn(h, hits, settingsSearchPlaces(r, h)...))
 	}
 
@@ -863,7 +864,7 @@ func settingsSectionHeading(h *PanelHost, section string) *ui.Node {
 	return &ui.Node{Kind: ui.KindRow, Gap: theme.MarginM, Padding: h.metrics().CardPadding, Children: []*ui.Node{
 		slashes(),
 		{
-			Kind: ui.KindText, Text: strings.ToLower(i18n.T(settingsLocale(h), "section."+section, section)), Name: section, Role: "heading",
+			Kind: ui.KindText, Text: strings.ToLower(i18n.T(settingsLocale(h), "section."+section, h.say(section))), Name: section, Role: "heading",
 			TextRole: theme.RolePage, Tone: ui.ToneAccent,
 		},
 		slashes(),
@@ -934,6 +935,7 @@ func settingsBarPage(r *Registry, h *PanelHost, page string) *ui.Node {
 		if e.Present == settings.PresentCards {
 			cardRows := []*ui.Node{settingsCardsFor(r, h, e)}
 			if reason := settingsBarDimReason(h, e.Path); reason != "" {
+				reason = h.say(reason)
 				settingsDimRow(&ui.Node{Kind: ui.KindRow, PinEnd: true, Children: []*ui.Node{{Kind: ui.KindColumn}, cardRows[0]}}, reason)
 				cardRows = append(cardRows, &ui.Node{Kind: ui.KindText, Text: reason, TextRole: theme.RoleCaption, Tone: ui.ToneSubtle})
 			}
@@ -1013,7 +1015,7 @@ func settingsDimBarRows(h *PanelHost, root *ui.Node) {
 		}
 		if path := settingsRowPath(n); path != "" {
 			if reason := settingsBarDimReason(h, path); reason != "" {
-				settingsDimRow(n, reason)
+				settingsDimRow(n, h.say(reason))
 			}
 			return
 		}
@@ -1116,11 +1118,12 @@ var settingsEmptySection = map[string]string{
 	"Widgets":  "The bar carries no widgets, so there is nothing to configure here.",
 }
 
-func settingsEmptyNote(section string) *ui.Node {
+func settingsEmptyNote(h *PanelHost, section string) *ui.Node {
 	text := settingsEmptySection[section]
 	if text == "" {
 		text = "Nothing to configure in this section yet."
 	}
+	text = h.say(text)
 	return &ui.Node{
 		Kind: ui.KindText, Text: text,
 		TextRole: theme.RoleCaption, Tone: ui.ToneSubtle,
@@ -1222,7 +1225,7 @@ func settingsSearchPlaces(r *Registry, h *PanelHost) []*ui.Node {
 // row count, which is what keeps laying the whole thing out cheap.
 func settingsSectionColumn(r *Registry, h *PanelHost, section string, entries []settings.Entry) *ui.Node {
 	if len(entries) == 0 {
-		return settingsBody(h, theme.MarginXL, settingsEmptyNote(section))
+		return settingsBody(h, theme.MarginXL, settingsEmptyNote(h, section))
 	}
 	if section == "Appearance" {
 		return settingsPageColumn(h, entries, settingsAppearanceIntro(h))
@@ -1230,7 +1233,7 @@ func settingsSectionColumn(r *Registry, h *PanelHost, section string, entries []
 	if section == "Night Light" && r != nil && r.nightLight != nil {
 		status := &ui.Node{
 			Kind: ui.KindText, Name: "Night Light status", Role: "status",
-			Text: nightLightStatusText(r.nightLight.State()), TextRole: theme.RoleCaption,
+			Text: nightLightStatusText(r.nightLight.State(), h.say), TextRole: theme.RoleCaption,
 		}
 		return settingsPageColumn(h, entries, settingsGroupCard(h, "Status", []*ui.Node{status}))
 	}
@@ -1259,7 +1262,7 @@ func polkitStatusCard(r *Registry, h *PanelHost) *ui.Node {
 	}
 	return settingsGroupCard(h, "Authentication status", []*ui.Node{{
 		Kind: ui.KindRow, PinEnd: true, Children: []*ui.Node{
-			{Kind: ui.KindText, Text: "Status", TextRole: theme.RoleLabel},
+			{Kind: ui.KindText, Text: h.say("Status"), TextRole: theme.RoleLabel},
 			{Kind: ui.KindText, Text: label, TextRole: theme.RoleBody, Tone: ui.ToneSubtle},
 		},
 	}})
@@ -1269,17 +1272,33 @@ func settingsAppearanceIntro(h *PanelHost) *ui.Node {
 	return &ui.Node{
 		Kind: ui.KindColumn, Width: settingsBodyWidth(h), Gap: theme.MarginXS,
 		Children: []*ui.Node{
-			{Kind: ui.KindText, Text: "theme and interface", Name: "Theme and interface", Role: "heading", TextRole: theme.RoleHeadline},
-			{Kind: ui.KindText, Text: "Choose a palette, then adjust type, surfaces, transparency, and motion.",
+			{Kind: ui.KindText, Text: h.say("theme and interface"), Name: "Theme and interface", Role: "heading", TextRole: theme.RoleHeadline},
+			{Kind: ui.KindText, Text: h.say("Choose a palette, then adjust type, surfaces, transparency, and motion."),
 				TextRole: theme.RoleCaption, Tone: ui.ToneSubtle},
 		},
 	}
 }
 
+var settingsWidgetGroup = regexp.MustCompile(`^(.+) \((left|center|right) (\d+)(?:, item (\d+))?\)$`)
+
+// settingsGroupTitle is a group's title in the panel's language. A widget's
+// group also says where on the bar it sits, so its parts are said apart.
+func settingsGroupTitle(h *PanelHost, group string) string {
+	parts := settingsWidgetGroup.FindStringSubmatch(group)
+	if parts == nil {
+		return h.say(group)
+	}
+	place := h.say(parts[2]) + " " + parts[3]
+	if parts[4] != "" {
+		place += ", " + h.sayf("item %s", parts[4])
+	}
+	return h.say(parts[1]) + " (" + place + ")"
+}
+
 // settingsGroupCard is one group as a titled card (settings redesign D3,
 // reversing the foundation design's plain columns).
 func settingsGroupCard(h *PanelHost, title string, rows []*ui.Node) *ui.Node {
-	return settingsGroupCardTitled(h, title, false, rows)
+	return settingsGroupCardTitled(h, h.say(title), false, rows)
 }
 
 // settingsGroupCardLiteral is settingsGroupCard for a group whose title is an
@@ -1347,7 +1366,7 @@ func settingsPageColumn(h *PanelHost, entries []settings.Entry, lead ...*ui.Node
 			children = append(children, settingsGroupCardLiteral(h, g, rows))
 			continue
 		}
-		children = append(children, settingsGroupCard(h, i18n.T(locale, "group."+g, g), rows))
+		children = append(children, settingsGroupCard(h, i18n.T(locale, "group."+g, settingsGroupTitle(h, g)), rows))
 	}
 	gap := theme.MarginL
 	if section == "Appearance" {
@@ -1466,6 +1485,7 @@ func settingsEntryRow(h *PanelHost, e settings.Entry, width int) *ui.Node {
 				row.Height = max(row.Height, tall)
 			}
 		}
+		label.Height, label.Children[0].CenterY = row.Height, true
 	}
 	return row
 }
@@ -1512,7 +1532,7 @@ func settingsResetButton(h *PanelHost, e settings.Entry) *ui.Node {
 		name += " on " + e.Group + " to shared"
 	}
 	return &ui.Node{
-		Kind: ui.KindButton, Text: "Reset", Action: "reset:" + e.Path,
+		Kind: ui.KindButton, Text: h.say("Reset"), Action: "reset:" + e.Path,
 		Name: name, Role: "button", Focusable: true,
 		Width: settingsResetWidth(h), Height: m.CompactControl,
 		Fill: ui.FillOutline, Shape: ui.ShapeMedium,
@@ -1541,7 +1561,7 @@ func settingsControl(h *PanelHost, e settings.Entry, width int) *ui.Node {
 		// that: a 0..32 track is a handful of pixels per step. A wide one —
 		// an opacity, a scale — is easier to sweep than to click.
 		if settingsSteps(e) {
-			return settingsStepper(e, n)
+			return settingsStepper(e, n, h.metrics().CompactControl)
 		}
 		// The value sits beside the track in a cell measured for the widest
 		// value the range holds, unit included (design D4; a fixed cell
@@ -1639,11 +1659,7 @@ func settingsEntryOptionLabel(e settings.Entry, i int) string {
 }
 
 func settingsOptionLabel(opt string) string {
-	s := strings.NewReplacer("-", " ", "_", " ").Replace(opt)
-	if s == "" {
-		return s
-	}
-	return strings.ToUpper(s[:1]) + s[1:]
+	return settings.OptionLabel(opt)
 }
 
 // settingsStepperSpan is the widest range that reads better one step at a
@@ -1652,10 +1668,11 @@ const settingsStepperSpan = 32
 
 // settingsStepper composes from existing kinds rather than adding one: two
 // buttons and the value between them.
-func settingsStepper(e settings.Entry, value int) *ui.Node {
+func settingsStepper(e settings.Entry, value, size int) *ui.Node {
 	step := func(icon, dir, name string, enabled bool) *ui.Node {
 		n := &ui.Node{
 			Kind: ui.KindButton, Name: name + " " + e.Label, Role: "button",
+			Width: size, Height: size,
 			Shape: ui.ShapeMedium, Children: []*ui.Node{{Kind: ui.KindIcon, Icon: icon}},
 		}
 		if enabled {
@@ -1740,10 +1757,17 @@ func settingsShownEntry(e settings.Entry, raw string) settings.Entry {
 	if !slices.Contains(e.Legacy, raw) || slices.Contains(e.Options, raw) {
 		return e
 	}
-	e.Options = append(slices.Clone(e.Options), raw)
-	if len(e.OptionLabels) > 0 {
-		e.OptionLabels = append(slices.Clone(e.OptionLabels), raw)
+	if len(e.OptionLabels) == 0 {
+		for _, option := range e.Options {
+			e.OptionLabels = append(e.OptionLabels, settingsOptionLabel(option))
+		}
 	}
+	label := settingsOptionLabel(raw)
+	if raw == "" {
+		label = "Not set"
+	}
+	e.Options = append(slices.Clone(e.Options), raw)
+	e.OptionLabels = append(slices.Clone(e.OptionLabels), label)
 	return e
 }
 
@@ -1843,6 +1867,9 @@ func settingsField(h *PanelHost, e settings.Entry, raw string, width int) *ui.No
 		h.fields[e.Path] = f
 	}
 	n := f.Node(e.Label)
+	if e.Example != "" {
+		n.Placeholder = "e.g. " + e.Example
+	}
 	n.Action = "set:" + e.Path
 	n.Width = width
 	n.Padding = h.metrics().ButtonPadding

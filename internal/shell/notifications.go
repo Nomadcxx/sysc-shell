@@ -379,9 +379,13 @@ func (r *Registry) sendNotify(c protocol.Command) error {
 }
 
 // invokeNotifyAction sends a click on notification id to the service, which
-// closes the toast, and to the plugin that posted it, if one did.
+// closes the toast, and to the plugin that posted it, if one did. Opening the
+// notification also focuses the app that sent it; its other actions, such as
+// marking a message read, leave focus alone. Caller holds r.mu.
 func (r *Registry) invokeNotifyAction(id uint32, key string) {
-	r.sendNotify(protocol.Command{Kind: protocol.CommandAction, ID: id, ActionKey: key})
+	if err := r.sendNotify(protocol.Command{Kind: protocol.CommandAction, ID: id, ActionKey: key}); err == nil && key == "default" {
+		r.focusSenderLocked(id)
+	}
 	r.pluginToasts.route(id, key)
 }
 

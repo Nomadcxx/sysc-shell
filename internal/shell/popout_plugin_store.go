@@ -1,7 +1,6 @@
 package shell
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 
@@ -67,24 +66,24 @@ func pluginStoreTree(r *Registry, h *PanelHost) *ui.Node {
 	loading := strings.Contains(strings.ToLower(state.Busy), "refresh") || (hasEnabledSource && !sourceAttempted)
 	switch {
 	case h.pluginStoreRefreshErr != "":
-		children = append(children, pluginStoreBanner(h, "Refresh failed", h.pluginStoreRefreshErr, true, pluginStoreButton("store-retry", "Retry", metrics), inner, metrics))
+		children = append(children, pluginStoreBanner(h, h.say("Refresh failed"), h.pluginStoreRefreshErr, true, pluginStoreButton("store-retry", h.say("Retry"), metrics), inner, metrics))
 	case !hasEnabledSource:
-		children = append(children, pluginStoreBanner(h, "No plugin sources enabled", "Turn a source on to browse plugins.", false, pluginStoreButton("store-sources", "Open sources", metrics), inner, metrics))
+		children = append(children, pluginStoreBanner(h, h.say("No plugin sources enabled"), h.say("Turn a source on to browse plugins."), false, pluginStoreButton("store-sources", h.say("Open sources"), metrics), inner, metrics))
 	case loading:
-		children = append(children, pluginStoreBanner(h, "Loading plugins…", "", false, nil, inner, metrics))
+		children = append(children, pluginStoreBanner(h, h.say("Loading plugins…"), "", false, nil, inner, metrics))
 	case allFailed:
-		children = append(children, pluginStoreBanner(h, "All sources failed", firstSourceError(state.Sources), true, pluginStoreButton("store-retry", "Retry", metrics), inner, metrics))
+		children = append(children, pluginStoreBanner(h, h.say("All sources failed"), firstSourceError(state.Sources), true, pluginStoreButton("store-retry", h.say("Retry"), metrics), inner, metrics))
 	}
 	if len(stale) > 0 {
-		children = append(children, pluginStoreBanner(h, "Stale sources", strings.Join(stale, ", "), false, nil, inner, metrics))
+		children = append(children, pluginStoreBanner(h, h.say("Stale sources"), strings.Join(stale, ", "), false, nil, inner, metrics))
 	}
 
 	if len(listings) == 0 {
 		if hasEnabledSource && !loading && !allFailed && h.pluginStoreRefreshErr == "" {
 			children = append(children, &ui.Node{Kind: ui.KindColumn, Gap: theme.MarginM, Children: []*ui.Node{
-				{Kind: ui.KindText, Text: "No plugins match", TextRole: theme.RoleTitle},
-				{Kind: ui.KindText, Text: "Try another search, source or category.", TextRole: theme.RoleCaption, Tone: ui.ToneSubtle},
-				pluginStoreButton("store-clear", "Clear filters", metrics),
+				{Kind: ui.KindText, Text: h.say("No plugins match"), TextRole: theme.RoleTitle},
+				{Kind: ui.KindText, Text: h.say("Try another search, source or category."), TextRole: theme.RoleCaption, Tone: ui.ToneSubtle},
+				pluginStoreButton("store-clear", h.say("Clear filters"), metrics),
 			}})
 		}
 		if r.pluginStore != nil {
@@ -133,23 +132,23 @@ func pluginStoreRoot(children []*ui.Node) *ui.Node {
 
 func pluginStoreHeader(h *PanelHost, count int, busy string) *ui.Node {
 	metrics := h.theme.Metrics
-	countText := fmt.Sprintf("%d plugins", count)
+	countText := h.sayf("%d plugins", count)
 	if count == 1 {
-		countText = "1 plugin"
+		countText = h.say("1 plugin")
 	}
 	if strings.Contains(strings.ToLower(busy), "refresh") {
-		countText = "Checking sources…"
+		countText = h.say("Checking sources…")
 	}
 	left := &ui.Node{Kind: ui.KindRow, Gap: theme.MarginM, Children: []*ui.Node{
 		{Kind: ui.KindIcon, Icon: "extension", IconSize: metrics.IconNormal},
 		{Kind: ui.KindColumn, Gap: theme.MarginXXS, Children: []*ui.Node{
-			{Kind: ui.KindText, Text: "Plugin store", Name: "Plugin store", Role: "heading", TextRole: theme.RoleTitle},
-			{Kind: ui.KindText, Text: "Install plugins from your enabled sources · " + countText, TextRole: theme.RoleCaption, Tone: ui.ToneSubtle},
+			{Kind: ui.KindText, Text: h.say("Plugin store"), Name: "Plugin store", Role: "heading", TextRole: theme.RoleTitle},
+			{Kind: ui.KindText, Text: h.say("Install plugins from your enabled sources") + " · " + countText, TextRole: theme.RoleCaption, Tone: ui.ToneSubtle},
 		}},
 	}}
 	right := &ui.Node{Kind: ui.KindRow, Gap: theme.MarginXS, Children: []*ui.Node{
-		pluginStoreIconButton("store-refresh", "Refresh", "refresh", metrics),
-		pluginStoreIconButton("store-close", "Close", "close", metrics),
+		pluginStoreIconButton("store-refresh", h.say("Refresh"), "refresh", metrics),
+		pluginStoreIconButton("store-close", h.say("Close"), "close", metrics),
 	}}
 	return &ui.Node{Kind: ui.KindRow, PinEnd: true, Children: []*ui.Node{left, right}}
 }
@@ -157,7 +156,7 @@ func pluginStoreHeader(h *PanelHost, count int, busy string) *ui.Node {
 func pluginStoreSearch(h *PanelHost, width int, metrics theme.Metrics) *ui.Node {
 	field := h.search.Node("Search")
 	field.Key = "plugin-store-search"
-	field.Placeholder = "Search plugins…"
+	field.Placeholder = h.say("Search plugins…")
 	field.Width = width
 	field.Height = metrics.StandardControl
 	field.Padding = metrics.ButtonPadding
@@ -175,13 +174,13 @@ func pluginStoreChips(h *PanelHost, state store.State, width int, metrics theme.
 			sources = append(sources, source.Name)
 		}
 	}
-	chips := []*ui.Node{pluginStoreChip("store-source:", "All sources", "", h.pluginStoreQuery.Source == "", metrics)}
+	chips := []*ui.Node{pluginStoreChip("store-source:", h.say("All sources"), "", h.pluginStoreQuery.Source == "", metrics)}
 	for _, source := range sources {
-		chips = append(chips, pluginStoreChip("store-source:"+source, pluginSourceLabel(source), "", h.pluginStoreQuery.Source == source, metrics))
+		chips = append(chips, pluginStoreChip("store-source:"+source, h.say(pluginSourceLabel(source)), "", h.pluginStoreQuery.Source == source, metrics))
 	}
-	categoryLabelText := "Categories"
+	categoryLabelText := h.say("Categories")
 	if h.pluginStoreQuery.Category != "" {
-		categoryLabelText = categoryLabel(h.pluginStoreQuery.Category)
+		categoryLabelText = h.say(categoryLabel(h.pluginStoreQuery.Category))
 	}
 	chevron := "chevron_right"
 	if h.pluginStoreCategoriesOpen {
@@ -189,14 +188,14 @@ func pluginStoreChips(h *PanelHost, state store.State, width int, metrics theme.
 	}
 	chips = append(chips,
 		pluginStoreChip("store-categories", categoryLabelText, chevron, h.pluginStoreQuery.Category != "", metrics),
-		pluginStoreChip("store-hide-installed", "Hide installed", "", h.pluginStoreQuery.HideInstalled, metrics),
-		pluginStoreChip("store-sort", "Sort: "+pluginStoreSortLabel(h.pluginStoreQuery.Sort), "swap_vert", false, metrics),
+		pluginStoreChip("store-hide-installed", h.say("Hide installed"), "", h.pluginStoreQuery.HideInstalled, metrics),
+		pluginStoreChip("store-sort", h.say("Sort:")+" "+h.say(pluginStoreSortLabel(h.pluginStoreQuery.Sort)), "swap_vert", false, metrics),
 	)
 	out := []*ui.Node{h.flowRows(chips, width, theme.MarginXS)}
 	if h.pluginStoreCategoriesOpen {
-		cats := []*ui.Node{pluginStoreChip("store-category:", "All categories", "", h.pluginStoreQuery.Category == "", metrics)}
+		cats := []*ui.Node{pluginStoreChip("store-category:", h.say("All categories"), "", h.pluginStoreQuery.Category == "", metrics)}
 		for _, category := range pluginStoreCategories(h, state) {
-			cats = append(cats, pluginStoreChip("store-category:"+category, categoryLabel(category), "", h.pluginStoreQuery.Category == category, metrics))
+			cats = append(cats, pluginStoreChip("store-category:"+category, h.say(categoryLabel(category)), "", h.pluginStoreQuery.Category == category, metrics))
 		}
 		out = append(out, h.flowRows(cats, width, theme.MarginXS))
 	}
@@ -379,7 +378,7 @@ func (h *PanelHost) pluginStoreLineHeight(role theme.TextRole) int {
 }
 
 func pluginStoreImageHeight(cardWidth int) int {
-	return max(cardWidth-2*pluginStoreCardPadding, 1) * 2 / 5
+	return max(cardWidth-2*pluginStoreCardPadding, 1) * 9 / 16
 }
 
 // pluginStoreCardHeight is a card sized to what it holds: the preview, the
@@ -440,7 +439,7 @@ func pluginStoreCardNode(r *Registry, h *PanelHost, listing store.Listing, width
 		room := max(inner-2*theme.MarginXS, 1)
 		var badges []*ui.Node
 		for _, badge := range card.Badges {
-			badges = append(badges, pluginStoreTag(badge.Label, pluginStoreBadgeFill(badge.Tone), room))
+			badges = append(badges, pluginStoreTag(badgeText(h, badge), pluginStoreBadgeFill(badge.Tone), room))
 		}
 		stack.Children = append(stack.Children, &ui.Node{Kind: ui.KindColumn, Padding: theme.MarginXS, Children: []*ui.Node{
 			h.flowRows(badges, room, theme.MarginXXS),
@@ -448,9 +447,9 @@ func pluginStoreCardNode(r *Registry, h *PanelHost, listing store.Listing, width
 	}
 	description := card.Description
 	if description == "" {
-		description = "No description provided"
+		description = h.say("No description provided")
 	}
-	status := pluginStoreCardStatus(card, m)
+	status := h.sayTree(pluginStoreCardStatus(card, m))
 	statusRow := status.Children[0].Children
 	statusLabel := statusRow[len(statusRow)-1]
 	labelW, _ := h.measureText()(statusLabel.Text, ui.TextAttrsOf(statusLabel))
@@ -532,6 +531,18 @@ func pluginStoreCardStatus(card Card, m theme.Metrics) *ui.Node {
 	return &ui.Node{Kind: kind, Fill: fill, Shape: ui.ShapeSmall, Padding: theme.MarginXS, Children: []*ui.Node{
 		{Kind: ui.KindRow, Gap: theme.MarginXXS, Children: content},
 	}}
+}
+
+// pluginStoreMediaLocked reports whether path is a preview the store page is
+// showing. The grid builds its cards as it paints, so a finished decode cannot
+// be matched against the retained tree. Assumes Registry.mu is held.
+func (r *Registry) pluginStoreMediaLocked(path string) bool {
+	for _, media := range r.pluginStoreSnapshot.Media {
+		if media.Path != "" && media.Path == path {
+			return true
+		}
+	}
+	return false
 }
 
 func pluginStoreVisibleMedia(listings []store.Listing, media map[string]store.MediaState, columns, startRow, visibleRows int) []store.MediaKey {
