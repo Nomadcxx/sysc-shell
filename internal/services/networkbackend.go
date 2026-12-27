@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -15,6 +16,8 @@ const networkActivationReasonGracePeriod = 100 * time.Millisecond
 type nmBackend struct {
 	nm       gnm.NetworkManager
 	settings gnm.Settings
+	// importOpenVPN is replaced by tests: the real one runs nmcli.
+	importOpenVPN func(ctx context.Context, path string) (uuid string, err error)
 }
 
 func newNMBackend() (backend, error) {

@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -178,6 +179,9 @@ type backend interface {
 	DisconnectVPN(uuid string) error
 	// SaveWireGuard adds a WireGuard profile, or replaces it by UUID.
 	SaveWireGuard(p WireGuardProfile) error
+	// AddVPN saves a VPN from a file, and RemoveVPN deletes a saved one.
+	AddVPN(ctx context.Context, f VPNFile, login VPNLogin) error
+	RemoveVPN(uuid string) error
 	// PrepareTunnel readies a full WireGuard tunnel to come up beside another.
 	PrepareTunnel(uuid string, metric int64) error
 	// Watch reports readiness to re-read by sending on wake, until stop closes.
@@ -556,16 +560,20 @@ type unavailableBackend struct{}
 func (unavailableBackend) State() (NetworkState, error) {
 	return NetworkState{Kind: ConnUnknown, Tier: TierNone, ReadOnly: true}, nil
 }
-func (unavailableBackend) AccessPoints() ([]AccessPoint, error)         { return nil, nil }
-func (unavailableBackend) Scan() error                                  { return errNoNetworkManager }
-func (unavailableBackend) SetWirelessEnabled(bool) error                { return errNoNetworkManager }
-func (unavailableBackend) Activate(AccessPoint) error                   { return errNoNetworkManager }
-func (unavailableBackend) ConnectManual(ManualNetworkRequest) error     { return errNoNetworkManager }
-func (unavailableBackend) Forget(string) error                          { return errNoNetworkManager }
-func (unavailableBackend) VPNProfiles() ([]VPNProfile, error)           { return nil, errNoNetworkManager }
-func (unavailableBackend) ConnectVPN(string) error                      { return errNoNetworkManager }
-func (unavailableBackend) DisconnectVPN(string) error                   { return errNoNetworkManager }
-func (unavailableBackend) SaveWireGuard(WireGuardProfile) error         { return errNoNetworkManager }
+func (unavailableBackend) AccessPoints() ([]AccessPoint, error)     { return nil, nil }
+func (unavailableBackend) Scan() error                              { return errNoNetworkManager }
+func (unavailableBackend) SetWirelessEnabled(bool) error            { return errNoNetworkManager }
+func (unavailableBackend) Activate(AccessPoint) error               { return errNoNetworkManager }
+func (unavailableBackend) ConnectManual(ManualNetworkRequest) error { return errNoNetworkManager }
+func (unavailableBackend) Forget(string) error                      { return errNoNetworkManager }
+func (unavailableBackend) VPNProfiles() ([]VPNProfile, error)       { return nil, errNoNetworkManager }
+func (unavailableBackend) ConnectVPN(string) error                  { return errNoNetworkManager }
+func (unavailableBackend) DisconnectVPN(string) error               { return errNoNetworkManager }
+func (unavailableBackend) SaveWireGuard(WireGuardProfile) error     { return errNoNetworkManager }
+func (unavailableBackend) AddVPN(context.Context, VPNFile, VPNLogin) error {
+	return errNoNetworkManager
+}
+func (unavailableBackend) RemoveVPN(string) error                       { return errNoNetworkManager }
 func (unavailableBackend) PrepareTunnel(string, int64) error            { return errNoNetworkManager }
 func (unavailableBackend) Watch(chan<- struct{}, <-chan struct{}) error { return nil }
 func (unavailableBackend) Close() error                                 { return nil }

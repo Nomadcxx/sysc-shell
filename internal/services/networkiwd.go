@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -236,11 +237,13 @@ func (b *iwdBackend) Forget(ssid string) error {
 	return fmt.Errorf("services: iwd knows no network %q", ssid)
 }
 
-func (b *iwdBackend) VPNProfiles() ([]VPNProfile, error)   { return nil, errVPNUnsupported }
-func (b *iwdBackend) ConnectVPN(string) error              { return errVPNUnsupported }
-func (b *iwdBackend) DisconnectVPN(string) error           { return errVPNUnsupported }
-func (b *iwdBackend) SaveWireGuard(WireGuardProfile) error { return errVPNUnsupported }
-func (b *iwdBackend) PrepareTunnel(string, int64) error    { return errVPNUnsupported }
+func (b *iwdBackend) VPNProfiles() ([]VPNProfile, error)              { return nil, errVPNUnsupported }
+func (b *iwdBackend) ConnectVPN(string) error                         { return errVPNUnsupported }
+func (b *iwdBackend) DisconnectVPN(string) error                      { return errVPNUnsupported }
+func (b *iwdBackend) SaveWireGuard(WireGuardProfile) error            { return errVPNUnsupported }
+func (b *iwdBackend) AddVPN(context.Context, VPNFile, VPNLogin) error { return errVPNUnsupported }
+func (b *iwdBackend) RemoveVPN(string) error                          { return errVPNUnsupported }
+func (b *iwdBackend) PrepareTunnel(string, int64) error               { return errVPNUnsupported }
 
 func (b *iwdBackend) Watch(wake chan<- struct{}, stop <-chan struct{}) error {
 	return b.bus.Watch(wake, stop)
