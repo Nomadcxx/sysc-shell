@@ -288,11 +288,22 @@ sets the same value. Results that are not applications, such as a calculator ans
 always show as a list. Right-click an application to see its desktop actions; Esc goes back to the
 results.
 
-### VPN locations
+### VPNs
 
 The network panel's VPN tab switches WireGuard and other VPN profiles that NetworkManager holds, and
-can connect to PrivadoVPN locations. It needs NetworkManager; under iwd or the kernel view the tab says
-so.
+adds more. It needs NetworkManager; under iwd or the kernel view the tab says so.
+
+- **Add a VPN** takes a WireGuard `.conf` or an OpenVPN `.ovpn` file from any provider. OpenVPN needs
+  NetworkManager's add-on (`networkmanager-openvpn` on Arch). Commands in the file, such as `PostUp`, are
+  left out. Nothing connects until you turn it on, and each added VPN has a remove button.
+- **VPN services** are off until you switch them on in Settings → Network. PrivadoVPN is the first; the
+  PrivadoVPN plugin offers the same locations from the bar.
+
+```json
+{ "network": { "vpn-services": { "privado": true } } }
+```
+
+With PrivadoVPN on, the tab lists its locations:
 
 - **Locations.** Search by country or city, or press **Least busy**. The list comes from Privado's public
   server file, which the shell downloads when you open the tab, at most once an hour.
@@ -306,11 +317,11 @@ so.
   of leaving unprotected. Turn the VPN off to use your own connection.
 - **IPv6.** Privado locations carry IPv4 only, so IPv6 traffic to the internet is blocked while one is
   up. Your local network still works.
-- **Other connections** lists private networks, which run beside the main VPN, and any other profile you
-  imported with `nmcli connection import type wireguard file my.conf`. If something other than this panel
+- **Other connections** lists private networks, which run beside the main VPN, and any VPN you
+  added. If something other than this panel
   brought up a full WireGuard tunnel, turn it off before you connect to a location.
 
-Privado does not document the key request. If it changes, saved locations and imported profiles keep
+Privado does not document the key request. If it changes, saved locations and added VPNs keep
 working.
 
 To show whether a SOCKS5 proxy answers, add its address. The program that uses the proxy keeps the
