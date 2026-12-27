@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,8 +20,24 @@ const (
 	locationListMaxAge  = time.Hour
 )
 
-// ErrSignInNeeded means a location needs a key and no login is stored.
-var ErrSignInNeeded = errors.New("services: sign in to PrivadoVPN first")
+var (
+	// ErrSignInNeeded means a location needs a key and no login is stored.
+	ErrSignInNeeded = errors.New("services: sign in to PrivadoVPN first")
+	// ErrLoginNotSaved means a login worked but the keyring did not keep it.
+	ErrLoginNotSaved = errors.New("services: the PrivadoVPN login was not saved")
+)
+
+// SignInError is ErrSignInNeeded with the server that asked for it, so that
+// signing in continues to the same place.
+type SignInError struct{ Server privado.Server }
+
+func (e *SignInError) Error() string { return ErrSignInNeeded.Error() }
+func (e *SignInError) Unwrap() error { return ErrSignInNeeded }
+
+type locationFailure struct {
+	server privado.Server
+	err    error
+}
 
 type privadoAPI interface {
 	Servers(ctx context.Context) ([]byte, []privado.Server, error)
@@ -53,9 +70,10 @@ type Locations struct {
 	loaded    bool
 	servers   []privado.Server
 	countries []privado.Country
+	byProfile map[string]privado.Server
 	fetchedAt time.Time
 	listErr   error
-	failures  map[string]error
+	failures  map[string]locationFailure
 	pending   *privado.Server
 	cancel    context.CancelFunc
 	// refused stops a login that Privado turned down from being sent again.
@@ -74,7 +92,7 @@ func NewLocations(n *Network) *Locations {
 			return store, nil
 		},
 		now:      time.Now,
-		failures: make(map[string]error),
+		failures: make(map[string]locationFailure),
 	}
 }
 
@@ -105,8 +123,25 @@ func (l *Locations) load() {
 		return
 	}
 	if servers, err := privado.ParseServers(raw); err == nil {
-		l.servers, l.countries, l.fetchedAt = servers, privado.Group(servers), info.ModTime()
+		l.setServers(servers, info.ModTime())
 	}
+}
+
+// setServers must run under mu.
+func (l *Locations) setServers(servers []privado.Server, at time.Time) {
+	l.servers, l.countries, l.fetchedAt = servers, privado.Group(servers), at
+	l.byProfile = make(map[string]privado.Server, len(servers))
+	for _, s := range servers {
+		l.byProfile[privado.ProfileUUID(s.Hostname)] = s
+	}
+}
+
+// Server finds the listed server a profile is for.
+func (l *Locations) Server(uuid string) (privado.Server, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	s, ok := l.byProfile[uuid]
+	return s, ok
 }
 
 // Refresh fetches the server list when the last one is over an hour old. A
@@ -126,7 +161,7 @@ func (l *Locations) Refresh(ctx context.Context) error {
 	l.mu.Lock()
 	l.listErr = err
 	if err == nil {
-		l.servers, l.countries, l.fetchedAt = servers, privado.Group(servers), l.now()
+		l.setServers(servers, l.now())
 	}
 	l.mu.Unlock()
 	if err == nil {
@@ -145,11 +180,12 @@ func (l *Locations) Cached() ([]privado.Country, error) {
 	return l.countries, l.listErr
 }
 
-// Failure is why the last attempt at a country failed.
-func (l *Locations) Failure(country string) error {
+// Failure is the last attempt at a country, if it failed.
+func (l *Locations) Failure(country string) (privado.Server, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.failures[country]
+	f := l.failures[country]
+	return f.server, f.err
 }
 
 // Pending is the server being connected to, from the choice until it answers.
@@ -188,13 +224,18 @@ func (l *Locations) SignIn(ctx context.Context, login privado.Login, servers []p
 	if !ok {
 		return errors.New("services: no VPN server to connect to")
 	}
-	return l.try(ctx, server, func(ctx context.Context) error {
+	var stored error
+	err := l.try(ctx, server, func(ctx context.Context) error {
 		if err := l.issue(ctx, server, login); err != nil {
 			return err
 		}
-		stored := l.store(ctx, login)
-		return errors.Join(l.network.connectVPN(ctx, privado.ProfileUUID(server.Hostname)), stored)
+		stored = l.store(ctx, login)
+		return l.network.connectVPN(ctx, privado.ProfileUUID(server.Hostname))
 	})
+	if err == nil && stored != nil {
+		return fmt.Errorf("%w: %w", ErrLoginNotSaved, stored)
+	}
+	return err
 }
 
 // TurnOn is the main switch: the tunnel used last, or the least busy location
@@ -205,10 +246,8 @@ func (l *Locations) TurnOn(ctx context.Context) error {
 	servers := l.servers
 	l.mu.Unlock()
 	last := l.network.LastVPN()
-	for _, s := range servers {
-		if last == privado.ProfileUUID(s.Hostname) {
-			return l.Connect(ctx, []privado.Server{s})
-		}
+	if s, ok := l.Server(last); ok {
+		return l.Connect(ctx, []privado.Server{s})
 	}
 	for _, p := range l.network.CachedVPNProfiles() {
 		if p.UUID == last {
@@ -244,7 +283,7 @@ func (l *Locations) try(ctx context.Context, server privado.Server, run func(con
 	l.mu.Lock()
 	l.pending, l.cancel = nil, nil
 	if err != nil && !errors.Is(err, ErrSignInNeeded) && !errors.Is(err, ErrVPNBusy) {
-		l.failures[server.Country] = err
+		l.failures[server.Country] = locationFailure{server, err}
 	}
 	l.mu.Unlock()
 	l.network.poke()
@@ -263,6 +302,9 @@ func (l *Locations) connect(ctx context.Context, server privado.Server) error {
 		unanswered = err
 	}
 	login, err := l.login(ctx)
+	if errors.Is(err, ErrSignInNeeded) {
+		err = &SignInError{Server: server}
+	}
 	if err == nil {
 		err = l.issue(ctx, server, login)
 	}

@@ -115,6 +115,29 @@ func savedProfile(s privado.Server) VPNProfile {
 	return VPNProfile{UUID: privado.ProfileUUID(s.Hostname), Name: s.City, FullTunnel: true, Metric: -1}
 }
 
+func failure(f *locationFixture, country string) error {
+	_, err := f.Failure(country)
+	return err
+}
+
+func failedAt(f *locationFixture, country string) privado.Server {
+	server, _ := f.Failure(country)
+	return server
+}
+
+func TestLocationsServerByProfile(t *testing.T) {
+	f := locationsWith(t)
+	if err := f.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := f.Server(privado.ProfileUUID(stockholm.Hostname)); !ok || got != stockholm {
+		t.Fatalf("server = %+v %v, want Stockholm", got, ok)
+	}
+	if _, ok := f.Server(newTunnel); ok {
+		t.Fatal("an imported profile was taken for a listed server")
+	}
+}
+
 func TestLocationsSavedServerNeedsNoLogin(t *testing.T) {
 	f := locationsWith(t, savedProfile(amsterdam))
 	f.backend.answer(privado.ProfileUUID(amsterdam.Hostname))
@@ -154,6 +177,11 @@ func TestLocationsWithoutALoginAskForOne(t *testing.T) {
 		if err := f.Connect(context.Background(), []privado.Server{amsterdam}); !errors.Is(err, tc.want) {
 			t.Errorf("%s: error = %v, want %v", name, err, tc.want)
 		}
+		var needed *SignInError
+		if err := f.Connect(context.Background(), []privado.Server{amsterdam}); errors.Is(tc.want, ErrSignInNeeded) &&
+			(!errors.As(err, &needed) || needed.Server != amsterdam) {
+			t.Errorf("%s: error does not name the server to sign in for", name)
+		}
 		if len(f.backend.log())+len(f.privado.keyHosts) != 0 {
 			t.Errorf("%s: something was changed or requested", name)
 		}
@@ -171,7 +199,7 @@ func TestLocationsStaleKeyIsReplacedOnce(t *testing.T) {
 	if len(f.privado.keyHosts) != 1 {
 		t.Fatalf("requested %d keys, want 1", len(f.privado.keyHosts))
 	}
-	if !errors.Is(f.Failure("Netherlands"), ErrNoAnswer) || f.Failure("Sweden") != nil {
+	if failedAt(f, "Netherlands") != amsterdam || !errors.Is(failure(f, "Netherlands"), ErrNoAnswer) || failure(f, "Sweden") != nil {
 		t.Fatal("the failure is not recorded against its country alone")
 	}
 }
@@ -193,7 +221,7 @@ func TestLocationsRefusedLoginIsNotRetried(t *testing.T) {
 	if err := f.SignIn(context.Background(), fresh, []privado.Server{amsterdam}); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(f.logins.saved, []privado.Login{fresh}) || f.Failure("Netherlands") != nil {
+	if !slices.Equal(f.logins.saved, []privado.Login{fresh}) || failure(f, "Netherlands") != nil {
 		t.Fatal("the accepted login was not stored, or the failure was not cleared")
 	}
 }
@@ -230,7 +258,7 @@ func TestLocationsCancelDuringTheKeyRequest(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("cancel did not end the key request")
 	}
-	if _, ok := f.Pending(); ok || f.Failure("Netherlands") != nil || len(f.backend.log()) != 0 {
+	if _, ok := f.Pending(); ok || failure(f, "Netherlands") != nil || len(f.backend.log()) != 0 {
 		t.Fatal("a cancelled connect left something behind")
 	}
 }
@@ -358,8 +386,11 @@ func TestLocationErrorsNeverCarryTheLogin(t *testing.T) {
 	f.logins.saveErr = keyring.ErrLocked
 	f.backend.answer(privado.ProfileUUID(amsterdam.Hostname))
 	err := f.SignIn(context.Background(), privado.Login{Username: "user-x", Password: "pass-x"}, []privado.Server{amsterdam})
-	if !errors.Is(err, keyring.ErrLocked) || strings.Contains(err.Error(), "-x") {
+	if !errors.Is(err, ErrLoginNotSaved) || strings.Contains(err.Error(), "-x") {
 		t.Fatalf("error = %v", err)
+	}
+	if failure(f, "Netherlands") != nil {
+		t.Fatal("a location that connected is shown as failed")
 	}
 	// The key was good, so the connection goes ahead without a stored login.
 	if calls := f.backend.log(); !strings.HasPrefix(calls[len(calls)-1], "connect ") {

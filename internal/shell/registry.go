@@ -244,7 +244,7 @@ type Registry struct {
 	// service stays while one of them wants the state.
 	lockKeysBars         int
 	network              *services.Network
-	locations            *services.Locations
+	locations            vpnLocations
 	media                *services.Media
 	mediaRelayCancel     chan struct{}
 	bluetooth            *services.Bluetooth
@@ -1075,7 +1075,7 @@ func (r *Registry) setNetwork(n *services.Network) {
 		r.network.Close()
 	}
 	r.network = n
-	if n != nil {
+	if n != nil && !runningAsTest() {
 		r.locations = services.NewLocations(n)
 	}
 	if n != nil && n.Available() {

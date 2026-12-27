@@ -25,6 +25,7 @@ import (
 	"github.com/Nomadcxx/sysc-shell/internal/onboarding"
 	"github.com/Nomadcxx/sysc-shell/internal/platform/wayland"
 	"github.com/Nomadcxx/sysc-shell/internal/platform/wayland/layershell"
+	"github.com/Nomadcxx/sysc-shell/internal/privado"
 	"github.com/Nomadcxx/sysc-shell/internal/render"
 	"github.com/Nomadcxx/sysc-shell/internal/services"
 	"github.com/Nomadcxx/sysc-shell/internal/settings"
@@ -329,6 +330,10 @@ type PanelHost struct {
 	layoutUnavailable  bool
 	networkTab         string
 	manualEntry        bool
+	vpnExpanded        string          // the country whose cities are shown
+	vpnOther           bool            // the Other connections page is open
+	vpnSignIn          *privado.Server // the location the sign-in form is for
+	vpnUser, vpnPass   *ui.Field
 	manualSSID         *ui.Field
 	manualSecurity     services.ManualSecurity
 	weatherView        string
@@ -3981,7 +3986,8 @@ func (h *PanelHost) fieldChanged(r *Registry, n *ui.Node, f *ui.Field) bool {
 		r.rebuildPanel(h)
 		return true
 	}
-	if n.Action == "network-manual-ssid" {
+	switch n.Action {
+	case "network-manual-ssid", "network-vpn-username", "network-vpn-password":
 		r.rebuildPanel(h)
 		return true
 	}
@@ -3992,6 +3998,9 @@ func (h *PanelHost) fieldChanged(r *Registry, n *ui.Node, f *ui.Field) bool {
 		return true
 	}
 	if n.Name == "Search" {
+		if n.Action == "network-vpn-search" {
+			h.scrollNetworkToTop()
+		}
 		if h.id == PanelSettings {
 			h.invalidateSettingsBrowse()
 			h.settingsSearchScrollTop = strings.TrimSpace(f.Text) != ""
@@ -4047,6 +4056,12 @@ func (h *PanelHost) fieldFor(n *ui.Node) *ui.Field {
 		}
 		h.bluetoothInput.SyncFrom(n)
 		f = h.bluetoothInput
+	} else if n.Action == "network-vpn-username" {
+		h.vpnUser.SyncFrom(n)
+		f = h.vpnUser
+	} else if n.Action == "network-vpn-password" {
+		h.vpnPass.SyncFrom(n)
+		f = h.vpnPass
 	} else if h.id == PanelNetwork && n.Name == "Password" {
 		if h.password == nil {
 			h.password = ui.NewField("")
@@ -4197,7 +4212,7 @@ func (h *PanelHost) leaveTextField() bool {
 
 // escapeCancels are the buttons that back out of a prompt drawn in a panel.
 var escapeCancels = []string{
-	"network-password-cancel", "network-manual-cancel", "bluetooth-prompt-cancel", "bluetooth-forget-cancel",
+	"network-password-cancel", "network-manual-cancel", "network-vpn-login-cancel", "network-vpn-back", "bluetooth-prompt-cancel", "bluetooth-forget-cancel",
 	"clipboard:cancel-delete", "clipboard:cancel-delete-many", "clipboard:cancel-clear", "palette-delete-cancel",
 	"plugins-remove-cancel", "plugins-source-remove-cancel", "plugins-source-cancel", "store-cancel-confirmation",
 }
@@ -5772,6 +5787,7 @@ func (r *Registry) teardownPanelLocked(id PanelID) {
 		h.clearNetworkSecret()
 		h.clearManualEntry()
 	}
+	h.clearVPNLogin()
 	if id == PanelMonitor {
 		// Owners are resolved for the panel's lifetime (D10).
 		r.usernames = nil
