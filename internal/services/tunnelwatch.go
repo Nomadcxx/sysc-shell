@@ -155,10 +155,7 @@ func (n *Network) sampleTunnels() {
 		case now := <-tick.C:
 			active, changed := n.observeTunnels(now)
 			if changed {
-				select {
-				case n.changes <- n.CachedState():
-				default:
-				}
+				n.poke()
 			}
 			if !active {
 				n.mu.Lock()

@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -33,6 +34,12 @@ var (
 // DisconnectVPN on the same profile cancels the wait, which is why the two use
 // separate locks. A cancelled connect is not an error.
 func (n *Network) ConnectVPN(uuid string) error {
+	return n.connectVPN(context.Background(), uuid)
+}
+
+// connectVPN is ConnectVPN with a second way to cancel: ending ctx also stops a
+// connect that NetworkManager has not started yet.
+func (n *Network) connectVPN(ctx context.Context, uuid string) error {
 	if !validVPNUUID(uuid) {
 		return errors.New("services: invalid VPN profile identity")
 	}
@@ -61,6 +68,9 @@ func (n *Network) ConnectVPN(uuid string) error {
 			return err
 		}
 	}
+	if ctx.Err() != nil {
+		return nil
+	}
 	if err := n.be.ConnectVPN(uuid); err != nil {
 		return err
 	}
@@ -69,7 +79,7 @@ func (n *Network) ConnectVPN(uuid string) error {
 		return nil
 	}
 	if profile.Kind == VPNWireGuard {
-		up, err := n.awaitAnswer(uuid)
+		up, err := n.awaitAnswer(ctx, uuid)
 		if err != nil || !up {
 			return err
 		}
@@ -103,14 +113,23 @@ func (n *Network) vpnReplacement(uuid string) (profile VPNProfile, replaced []VP
 }
 
 // awaitAnswer waits for the server's first reply. It reports false without an
-// error when the tunnel was taken down meanwhile, which is how a connect is
-// cancelled.
-func (n *Network) awaitAnswer(uuid string) (up bool, err error) {
+// error when the connect was cancelled.
+func (n *Network) awaitAnswer(ctx context.Context, uuid string) (up bool, err error) {
 	poll := time.NewTicker(tunnelAnswerPoll)
 	defer poll.Stop()
 	deadline := time.NewTimer(n.answerTimeout)
 	defer deadline.Stop()
+	takeDown := func() error {
+		n.vpnDisconnectMu.Lock()
+		defer n.vpnDisconnectMu.Unlock()
+		err := n.be.DisconnectVPN(uuid)
+		_ = n.RefreshVPNProfiles()
+		return err
+	}
 	for {
+		if ctx.Err() != nil {
+			return false, takeDown()
+		}
 		n.observeTunnels(time.Now())
 		switch status, _ := n.cachedVPNStatus(uuid); status {
 		case VPNConnected:
@@ -122,12 +141,9 @@ func (n *Network) awaitAnswer(uuid string) (up bool, err error) {
 		case <-poll.C:
 		case <-n.tunnelStop:
 			return false, nil
+		case <-ctx.Done():
 		case <-deadline.C:
-			n.vpnDisconnectMu.Lock()
-			defer n.vpnDisconnectMu.Unlock()
-			err := n.be.DisconnectVPN(uuid)
-			_ = n.RefreshVPNProfiles()
-			return false, errors.Join(ErrNoAnswer, err)
+			return false, errors.Join(ErrNoAnswer, takeDown())
 		}
 	}
 }

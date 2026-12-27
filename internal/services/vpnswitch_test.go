@@ -26,6 +26,14 @@ type switchBackend struct {
 	profiles []VPNProfile
 	answers  map[string]bool
 	calls    []string
+	// during runs inside the named call, before it takes effect.
+	during map[string]func()
+}
+
+func (b *switchBackend) hook(call string) {
+	if f := b.during[call]; f != nil {
+		f()
+	}
 }
 
 func newSwitchBackend(profiles ...VPNProfile) *switchBackend {
@@ -59,6 +67,7 @@ func (b *switchBackend) set(uuid string, change func(*VPNProfile)) {
 }
 
 func (b *switchBackend) PrepareTunnel(uuid string, metric int64) error {
+	b.hook("prepare")
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.calls = append(b.calls, fmt.Sprintf("prepare %s %d", uuid[:4], metric))
@@ -67,6 +76,7 @@ func (b *switchBackend) PrepareTunnel(uuid string, metric int64) error {
 }
 
 func (b *switchBackend) ConnectVPN(uuid string) error {
+	b.hook("connect")
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.calls = append(b.calls, "connect "+uuid[:4])

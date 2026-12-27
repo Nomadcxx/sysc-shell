@@ -565,6 +565,17 @@ func (n *Network) ConnectManual(req ManualNetworkRequest) error {
 	}
 	return n.be.ConnectManual(req)
 }
+func (n *Network) SaveWireGuard(p WireGuardProfile) error { return n.be.SaveWireGuard(p) }
+
+// poke tells readers that cached state changed without a signal from the
+// backend.
+func (n *Network) poke() {
+	select {
+	case n.changes <- n.CachedState():
+	default:
+	}
+}
+
 func (n *Network) DisconnectVPN(uuid string) error {
 	if !validVPNUUID(uuid) {
 		return errors.New("services: invalid VPN profile identity")
