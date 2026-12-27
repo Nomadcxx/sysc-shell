@@ -47,7 +47,7 @@ func TestVerifyBuildIdentity(t *testing.T) {
 		{"accepted combined gate", buildInfo(clientPackage, previewGateRevision, false), clientPackage, []string{configGateRevision, previewGateRevision}, ""},
 		{"dirty", buildInfo(clientPackage, configGateRevision, true), clientPackage, []string{configGateRevision}, "modified"},
 		{"wrong package", buildInfo(daemonPackage, configGateRevision, false), clientPackage, []string{configGateRevision}, "package"},
-		{"unaccepted revision", buildInfo(clientPackage, "old-revision", false), clientPackage, []string{configGateRevision}, "revision"},
+		{"unaccepted revision", buildInfo(clientPackage, "old-revision", false), clientPackage, []string{configGateRevision}, "too old"},
 		{"later release", releaseInfo("v1.4.1"), clientPackage, []string{configGateRevision}, ""},
 		{"build after a release", releaseInfo("v1.4.2-0.20261127012316-b7736903dc7a"), clientPackage, []string{configGateRevision}, ""},
 		{"first supported release", releaseInfo("v1.1.1"), clientPackage, nil, ""},
@@ -59,7 +59,7 @@ func TestVerifyBuildIdentity(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := verifyBuildIdentity(tt.info, tt.pkg, tt.revisions, true)
+			err := verifyBuildIdentity(tt.info, tt.pkg, tt.revisions, minPreviewRelease)
 			if tt.wantErr == "" && err != nil {
 				t.Fatalf("verifyBuildIdentity() error = %v", err)
 			}
@@ -1378,13 +1378,22 @@ func releaseInfo(version string) *debug.BuildInfo {
 	return info
 }
 
-// A published client saves only the first setting of a batch, so no release
-// opens Apply.
-func TestNoPublishedClientOpensApply(t *testing.T) {
+// Clients before the batch change save only the first setting of a batch, so
+// they must not open Apply.
+func TestApplyNeedsAClientThatSavesEverySetting(t *testing.T) {
+	gates := []string{configGate, previewGate, batchGate}
 	for _, version := range []string{"v1.1.1", "v1.4.1", "v1.4.2-0.20261127012316-b7736903dc7a"} {
-		err := verifyBuildIdentity(releaseInfo(version), clientPackage, []string{configGate, previewGate}, false)
-		if err == nil || !strings.Contains(err.Error(), version) {
-			t.Errorf("client %s: error = %v, want a refusal naming it", version, err)
+		err := verifyBuildIdentity(releaseInfo(version), clientPackage, gates, minClientRelease)
+		if err == nil || !strings.Contains(err.Error(), version) || !strings.Contains(err.Error(), minClientRelease) {
+			t.Errorf("client %s: error = %v, want a refusal naming it and the release to install", version, err)
 		}
+	}
+	for _, version := range []string{"v1.4.2", "v1.5.0"} {
+		if err := verifyBuildIdentity(releaseInfo(version), clientPackage, gates, minClientRelease); err != nil {
+			t.Errorf("client %s: %v", version, err)
+		}
+	}
+	if err := verifyBuildIdentity(buildInfo(clientPackage, batchGate, false), clientPackage, gates, minClientRelease); err != nil {
+		t.Errorf("client at the batch change: %v", err)
 	}
 }
