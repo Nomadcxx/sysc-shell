@@ -64,6 +64,15 @@ const (
 	ccNotifyListH    = 416
 )
 
+// ccLeftW is the left column of a two-column page. At larger text it keeps its
+// share of the body, which the output may have bounded.
+func ccLeftW(m theme.Metrics, body int) int {
+	if m.TextScale <= 100 {
+		return ccLeftColumnW
+	}
+	return body * ccLeftColumnW / (ccLeftColumnW + ccRightColumnW + theme.MarginL)
+}
+
 type ccIdentity struct {
 	Name, Account, ImagePath string
 	Uptime                   time.Duration // zero when unknown
@@ -281,7 +290,7 @@ func ccSegment(icon, label, action string, selected bool) *ui.Node {
 // ladder when the ladder moves.
 func ccQuickTile(m theme.Metrics, width int, icon, label, value, action string, selected bool) *ui.Node {
 	n := &ui.Node{
-		Kind: ui.KindCapsule, Width: width, Height: ccCardH, Padding: m.CardPadding,
+		Kind: ui.KindCapsule, Width: width, Height: m.Text(ccCardH), Padding: m.CardPadding,
 		Fill: ui.FillContainerHigh, Shape: ui.ShapeCard,
 		Action: action, Name: label, Role: "button", Focusable: true,
 		Children: []*ui.Node{{Kind: ui.KindColumn, Gap: theme.MarginXS, Children: []*ui.Node{
@@ -315,13 +324,13 @@ func ccSlider(m theme.Metrics, icon, label, action string, value int, ok bool) *
 		control.State |= ui.StateDisabled
 	}
 	return &ui.Node{
-		Kind: ui.KindCapsule, Height: ccSliderCapsuleH, Padding: m.CardPadding,
+		Kind: ui.KindCapsule, Height: m.Text(ccSliderCapsuleH), Padding: m.CardPadding,
 		Fill: ui.FillContainerHigh, Shape: ui.ShapeCard,
 		Children: []*ui.Node{{Kind: ui.KindRow, Gap: theme.MarginM, Children: []*ui.Node{
 			{Kind: ui.KindIcon, Icon: icon},
 			{Kind: ui.KindText, Text: label, TextRole: theme.RoleLabel},
 			control,
-			{Kind: ui.KindText, Text: ccPercent(value, ok), Width: ccValueW, MinWidthText: "100%", Tabular: true},
+			{Kind: ui.KindText, Text: ccPercent(value, ok), Width: m.Text(ccValueW), MinWidthText: "100%", Tabular: true},
 		}}},
 	}
 }
@@ -348,14 +357,14 @@ func ccWeather(r *Registry, h *PanelHost) *ui.Node {
 		location = weatherLocation(r.cfg.Weather, reading)
 	}
 	today := weatherHeroCard(reading, location, m,
-		max(ccBodyWidth(h)-2*m.CardPadding, 0), ccTodayH, weatherTodayEffectKey, tr, r.weatherNow())
+		max(ccBodyWidth(h)-2*m.CardPadding, 0), m.Text(ccTodayH), weatherTodayEffectKey, tr, r.weatherNow())
 
 	// Four slots share the body width and the three gaps between them. The
 	// width is derived rather than written down: it was 143 for a gap of 8,
 	// and a literal would overflow the row the moment the ladder moved.
 	const forecastSlots = 4
 	slotW := max((ccBodyWidth(h)-(forecastSlots-1)*theme.MarginM)/forecastSlots, 0)
-	forecast := &ui.Node{Kind: ui.KindRow, Height: ccForecastH, Gap: theme.MarginM}
+	forecast := &ui.Node{Kind: ui.KindRow, Height: m.Text(ccForecastH), Gap: theme.MarginM}
 	for i := 0; i < forecastSlots; i++ {
 		var day *services.Day
 		if i+1 < len(reading.Daily) {
@@ -363,11 +372,11 @@ func ccWeather(r *Registry, h *PanelHost) *ui.Node {
 		}
 		forecast.Children = append(forecast.Children, ccForecastDay(m, slotW, day, reading.Unit, tr))
 	}
-	return &ui.Node{Kind: ui.KindColumn, Height: ccPageH, Gap: theme.MarginL, Children: []*ui.Node{today, forecast}}
+	return &ui.Node{Kind: ui.KindColumn, Height: m.Text(ccPageH), Gap: theme.MarginL, Children: []*ui.Node{today, forecast}}
 }
 
 func ccForecastDay(m theme.Metrics, width int, day *services.Day, unit services.Unit, tr translateFunc) *ui.Node {
-	return weatherForecastSlot(m, width, ccForecastH, day, unit, tr)
+	return weatherForecastSlot(m, width, m.Text(ccForecastH), day, unit, tr)
 }
 
 // ccAudioMixerAction hands the Control Centre over to the Audio panel, which
@@ -434,7 +443,7 @@ func ccAudioPage(h *PanelHost, tr translateFunc, state services.AudioState, ok b
 	if h != nil && h.errLabel != "" {
 		rows = append([]*ui.Node{{Kind: ui.KindText, Text: h.errLabel, Tone: ui.ToneError}}, rows...)
 	}
-	return &ui.Node{Kind: ui.KindColumn, Height: ccPageH, Gap: theme.MarginM, Children: rows}
+	return &ui.Node{Kind: ui.KindColumn, Height: m.Text(ccPageH), Gap: theme.MarginM, Children: rows}
 }
 
 // startAudioBodyLocked leases the mixer for the page's input row. The lease
@@ -490,18 +499,18 @@ func ccLevelRow(m theme.Metrics, tr translateFunc, width int, l ccLevel) *ui.Nod
 		mute.State |= ui.StateDisabled
 		slider.State |= ui.StateDisabled
 	}
-	rest := max(width-2*m.CardPadding-m.CompactControl-ccValueW-3*theme.MarginM, 0)
+	rest := max(width-2*m.CardPadding-m.CompactControl-m.Text(ccValueW)-3*theme.MarginM, 0)
 	labelW := rest * 2 / 5
 	slider.Width = rest - labelW
 	return &ui.Node{
 		// The mute button outgrows the shared capsule at the roomier densities.
-		Kind: ui.KindCapsule, Height: max(ccSliderCapsuleH, m.CompactControl+2*m.CardPadding), Padding: m.CardPadding,
+		Kind: ui.KindCapsule, Height: max(m.Text(ccSliderCapsuleH), m.CompactControl+2*m.CardPadding), Padding: m.CardPadding,
 		Fill: ui.FillContainerHighest, Shape: ui.ShapeCard,
 		Children: []*ui.Node{{Kind: ui.KindRow, Gap: theme.MarginM, Children: []*ui.Node{
 			mute,
 			{Kind: ui.KindText, Text: l.label, TextRole: theme.RoleLabel, MinWidth: labelW, MaxWidth: labelW},
 			slider,
-			{Kind: ui.KindText, Text: ccPercent(l.level, l.ok), Width: ccValueW, MinWidthText: "100%", Tabular: true},
+			{Kind: ui.KindText, Text: ccPercent(l.level, l.ok), Width: m.Text(ccValueW), MinWidthText: "100%", Tabular: true},
 		}}},
 	}
 }
@@ -926,7 +935,7 @@ func ccPower(r *Registry, h *PanelHost) *ui.Node {
 	battery := ccPowerBattery(m, snap, errLabel, tr)
 	profiles := ccPowerProfiles(m, h)
 	actions := monitorCard(m, []*ui.Node{{Kind: ui.KindButton, Action: "cc:power", Name: cardT(tr, "power.menu", "Power menu"), Text: cardT(tr, "power.menu", "Power menu"), Focusable: true, Height: m.StandardControl}})
-	return &ui.Node{Kind: ui.KindColumn, Height: ccPageH, Gap: theme.MarginM,
+	return &ui.Node{Kind: ui.KindColumn, Height: m.Text(ccPageH), Gap: theme.MarginM,
 		Children: []*ui.Node{battery, profiles, actions}}
 }
 
@@ -1070,7 +1079,7 @@ func ccCalendar(r *Registry, h *PanelHost) *ui.Node {
 			calendarArrow("chevron_right", "cal-next", cardT(tr, "cc.next_month", "Next month"), h.theme),
 		},
 	}}
-	weekdays := &ui.Node{Kind: ui.KindRow, Height: ccCalendarWeekdayH, Gap: theme.MarginXS}
+	weekdays := &ui.Node{Kind: ui.KindRow, Height: m.Text(ccCalendarWeekdayH), Gap: theme.MarginXS}
 	for _, day := range weekdayInitials(tr) {
 		weekdays.Children = append(weekdays.Children, calendarCell(cellW,
 			&ui.Node{Kind: ui.KindText, Text: day, TextRole: theme.RoleLabel, Tone: ui.ToneSubtle, CenterX: true}))
@@ -1084,9 +1093,9 @@ func ccCalendar(r *Registry, h *PanelHost) *ui.Node {
 	}
 	// D4: the grid is the page's principal block and grows to fill the card.
 	// The card's column puts one gap under the nav row and one above each week.
-	fixedH := 2*m.CardPadding + m.CompactControl + theme.MarginXS + ccCalendarWeekdayH + footerH
+	fixedH := 2*m.CardPadding + m.CompactControl + theme.MarginXS + m.Text(ccCalendarWeekdayH) + footerH
 	weeks := max(len(grid.Weeks), 1)
-	rowHeight := max((ccPageH-fixedH)/weeks-theme.MarginXS, ccCalendarRowMin)
+	rowHeight := max((m.Text(ccPageH)-fixedH)/weeks-theme.MarginXS, m.Text(ccCalendarRowMin))
 	for wi, week := range grid.Weeks {
 		row := &ui.Node{Kind: ui.KindRow, Height: rowHeight, Gap: theme.MarginXS}
 		for ci, cell := range week {
@@ -1127,8 +1136,8 @@ func ccCalendar(r *Registry, h *PanelHost) *ui.Node {
 		}}})
 	}
 	card := monitorCard(m, rows)
-	card.Height = ccPageH
-	return &ui.Node{Kind: ui.KindColumn, Height: ccPageH, Children: []*ui.Node{card}}
+	card.Height = m.Text(ccPageH)
+	return &ui.Node{Kind: ui.KindColumn, Height: m.Text(ccPageH), Children: []*ui.Node{card}}
 }
 
 func ccCalendarOccurrenceLabel(occ ccCalOccurrence, now time.Time, tr translateFunc) string {
@@ -1171,7 +1180,7 @@ func ccNotifications(r *Registry, h *PanelHost) *ui.Node {
 	}
 	sort.Slice(history, func(i, j int) bool { return history[i].Timestamp.After(history[j].Timestamp) })
 	controls := &ui.Node{
-		Kind: ui.KindCapsule, Height: ccSliderCapsuleH, Padding: m.CardPadding,
+		Kind: ui.KindCapsule, Height: m.Text(ccSliderCapsuleH), Padding: m.CardPadding,
 		Fill: ui.FillContainerHigh, Shape: ui.ShapeCard,
 		Children: []*ui.Node{{Kind: ui.KindRow, PinEnd: true, Children: []*ui.Node{
 			ccSegment("do_not_disturb_on", cardT(tr, "notify.dnd", "Do not disturb"), "cc:dnd", dnd),
@@ -1197,8 +1206,8 @@ func ccNotifications(r *Registry, h *PanelHost) *ui.Node {
 		empty.Height = 416
 		cards = append(cards, empty)
 	}
-	list := &ui.Node{Kind: ui.KindScroll, Key: ccNotificationsScrollKey, Height: ccNotifyListH, Gap: theme.MarginM, Children: cards}
-	return &ui.Node{Kind: ui.KindColumn, Height: ccPageH, Gap: theme.MarginL, Children: []*ui.Node{controls, list}}
+	list := &ui.Node{Kind: ui.KindScroll, Key: ccNotificationsScrollKey, Height: m.Text(ccNotifyListH), Gap: theme.MarginM, Children: cards}
+	return &ui.Node{Kind: ui.KindColumn, Height: m.Text(ccPageH), Gap: theme.MarginL, Children: []*ui.Node{controls, list}}
 }
 
 // ccSettings is the control centre's shortcut into settings, not a second

@@ -108,15 +108,15 @@ func clipboardTree(r *Registry, h *PanelHost) *ui.Node {
 		used := 2*m.PanelPadding + headerH + m.CardGap + m.StandardControl +
 			m.CardGap + clipboardFilterHeight(m) + m.CardGap + clipboardToolbarHeight(m) + m.CardGap
 		if state := clipboardStatus(view, m, tr); state != nil {
-			used += clipboardStatusHeight + m.CardGap
+			used += m.Text(clipboardStatusHeight) + m.CardGap
 		}
 		if h.errLabel != "" {
-			used += 16 + m.CardGap
+			used += m.Text(16) + m.CardGap
 		}
 		if h.clipboardConfirmScope != "" || h.clipboardDeleteConfirmID != "" || h.clipboardDeleteManyConfirm {
-			used += clipboardConfirmHeight
+			used += m.Text(clipboardConfirmHeight)
 		} else if selectedOK && !h.clipboardMultiSelect {
-			used += clipboardDetailHeight
+			used += m.Text(clipboardDetailHeight)
 		}
 		used += m.CardGap
 		list.Height = max(panelH-used, rowH)
@@ -218,7 +218,7 @@ func clipboardStatus(view clipboardProjection, m theme.Metrics, tr translateFunc
 }
 
 func clipboardNotice(title, detail string, m theme.Metrics) *ui.Node {
-	return &ui.Node{Kind: ui.KindCapsule, Height: clipboardStatusHeight, Padding: m.CardPadding,
+	return &ui.Node{Kind: ui.KindCapsule, Height: m.Text(clipboardStatusHeight), Padding: m.CardPadding,
 		Fill: ui.FillContainerHigh, Shape: ui.ShapeCard,
 		Children: []*ui.Node{{Kind: ui.KindColumn, Gap: theme.MarginXXS, Children: []*ui.Node{
 			{Kind: ui.KindText, Text: title, TextRole: theme.RoleLabel},
@@ -410,7 +410,7 @@ func clipboardDetail(r *Registry, h *PanelHost, entry clipboardprotocol.Entry, m
 		clipboardButtonWithKey("clipboard-detail-pin:"+entry.ID, "clipboard:pin:"+entry.ID, pinLabel(entry, tr), pinName(entry, tr), m),
 		clipboardButtonWithKey("clipboard-detail-delete:"+entry.ID, "clipboard:delete:"+entry.ID, cardT(tr, "clip.delete", "Delete"), cardT(tr, "clip.delete_hint", "Delete selected clipboard item"), m),
 	}})
-	return &ui.Node{Kind: ui.KindCapsule, Height: clipboardDetailHeight, Padding: m.CardPadding,
+	return &ui.Node{Kind: ui.KindCapsule, Height: m.Text(clipboardDetailHeight), Padding: m.CardPadding,
 		Fill: ui.FillContainerHigh, Shape: ui.ShapeCard, Children: []*ui.Node{{Kind: ui.KindColumn, Gap: m.CardGap, Children: children}}}
 }
 
@@ -435,7 +435,7 @@ func clipboardConfirmCard(kind, value string, m theme.Metrics, tr translateFunc)
 		confirmAction = "clipboard:confirm-delete-many"
 		confirmName = cardT(tr, "clip.confirm_delete_many_hint", "Confirm deletion of selected clipboard items")
 	}
-	return &ui.Node{Kind: ui.KindCapsule, Height: clipboardConfirmHeight, Padding: m.CardPadding,
+	return &ui.Node{Kind: ui.KindCapsule, Height: m.Text(clipboardConfirmHeight), Padding: m.CardPadding,
 		Fill: ui.FillErrorContainer, Shape: ui.ShapeCard, Children: []*ui.Node{{Kind: ui.KindColumn, Gap: m.CardGap, Children: []*ui.Node{
 			{Kind: ui.KindText, Text: title, TextRole: theme.RoleTitle},
 			{Kind: ui.KindRow, Height: m.CompactControl, Gap: m.CardGap, Children: []*ui.Node{

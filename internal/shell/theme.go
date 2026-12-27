@@ -207,7 +207,7 @@ func ResolveTheme(cfg config.Config, bar config.Bar, tok theme.Tokens) (Theme, e
 		return Theme{}, err
 	}
 
-	m := comp.Metrics()
+	m := comp.Metrics().ForText(comp.FontScale)
 	// The bar policy is already resolved -- derived, then base, then output --
 	// so its geometry wins over the density row it came from.
 	m.BarHeight = bar.Height

@@ -119,7 +119,7 @@ func controlCentreTree(r *Registry, h *PanelHost) *ui.Node {
 	if h.place.Panel.H > 0 {
 		panel.H = h.place.Panel.H
 	}
-	bodyHeight := max(panel.H-2*ccPanelPad-ccHeaderSize-ccBodyGap, 0)
+	bodyHeight := max(panel.H-2*ccPanelPad-h.metrics().Text(ccHeaderSize)-ccBodyGap, 0)
 	page := ccPage(r, h)
 	page.Key = controlCentrePageKey
 	// The page viewport clips, and a focus ring reaches render.FocusOutset past
@@ -283,7 +283,7 @@ func ccHeader(h *PanelHost) *ui.Node {
 		n.Width, n.Height = ccHeaderSize, ccHeaderSize
 		return n
 	}
-	return &ui.Node{Kind: ui.KindRow, Height: ccHeaderSize, PinEnd: true, Children: []*ui.Node{
+	return &ui.Node{Kind: ui.KindRow, Height: h.metrics().Text(ccHeaderSize), PinEnd: true, Children: []*ui.Node{
 		{Kind: ui.KindText, Text: label, TextRole: theme.RoleHeadline, Name: label, Role: "heading"},
 		{Kind: ui.KindRow, Gap: theme.MarginM, Children: []*ui.Node{
 			// Settings has its own place on the rail. Power stays: this opens

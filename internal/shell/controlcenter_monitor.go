@@ -36,26 +36,31 @@ func ccMonitor(r *Registry, h *PanelHost) *ui.Node {
 	if h != nil {
 		iface, device = h.ccIface, h.ccDevice
 	}
-	heroes := &ui.Node{Kind: ui.KindRow, Height: ccMonHeroH, Gap: theme.MarginL, Children: []*ui.Node{
-		ccMonCPUHero(m, snap, history),
-		ccMonMemoryHero(m, snap, history),
+	left := ccLeftW(m, ccBodyWidth(h))
+	right := ccRightColumnW
+	if m.TextScale > 100 {
+		right = ccBodyWidth(h) - left - theme.MarginL
+	}
+	heroes := &ui.Node{Kind: ui.KindRow, Height: m.Text(ccMonHeroH), Gap: theme.MarginL, Children: []*ui.Node{
+		ccMonCPUHero(m, left, snap, history),
+		ccMonMemoryHero(m, right, snap, history),
 	}}
 	rows := monitorCard(m, []*ui.Node{
-		ccMonTemperatureRow(snap, history),
-		ccMonGPURow(snap, history, false),
-		ccMonStorageRow("Storage", snap),
-		ccMonRateRow("network", "Network", iface, snap, history,
+		ccMonTemperatureRow(m, snap, history),
+		ccMonGPURow(m, snap, history, false),
+		ccMonStorageRow(m, "Storage", snap),
+		ccMonRateRow(m, "network", "Network", iface, snap, history,
 			services.Selector{Source: services.SourceNetwork, Subject: iface, Direction: "rx"},
 			services.Selector{Source: services.SourceNetwork, Subject: iface, Direction: "tx"},
 			"↓ ", "↑ ", networkRateFloor),
-		ccMonRateRow("filesystem", "Disk I/O", device, snap, history,
+		ccMonRateRow(m, "filesystem", "Disk I/O", device, snap, history,
 			services.Selector{Source: services.SourceBlock, Subject: device},
 			services.Selector{Source: services.SourceBlock, Subject: device, Direction: "write"},
 			"R ", "W ", diskRateFloor),
 	})
-	rows.Height = ccMonRowsH
+	rows.Height = m.Text(ccPageH) - m.Text(ccMonHeroH) - theme.MarginL
 	rows.Children[0].Gap = theme.MarginS
-	return h.sayTree(&ui.Node{Kind: ui.KindColumn, Height: ccPageH, Gap: theme.MarginL, Children: []*ui.Node{heroes, rows}})
+	return h.sayTree(&ui.Node{Kind: ui.KindColumn, Height: m.Text(ccPageH), Gap: theme.MarginL, Children: []*ui.Node{heroes, rows}})
 }
 
 // ccMonValue is one tabular reading. name labels it for assistive tech and
@@ -73,7 +78,7 @@ func ccMonGraph(width, height int, values, second []float64, tone ui.Tone) *ui.N
 		SecondValues: second, Window: services.HistorySize, Tone: tone, Absent: len(values) == 0}
 }
 
-func ccMonCPUHero(m theme.Metrics, snap services.Snapshot, history map[services.Selector][]float64) *ui.Node {
+func ccMonCPUHero(m theme.Metrics, width int, snap services.Snapshot, history map[services.Selector][]float64) *ui.Node {
 	sel := services.Selector{Source: services.SourceCPU}
 	value, tone := ccDash, ui.ToneNormal
 	var samples []float64
@@ -100,16 +105,16 @@ func ccMonCPUHero(m theme.Metrics, snap services.Snapshot, history map[services.
 	}}
 	card := monitorCard(m, []*ui.Node{
 		title,
-		ccMonGraph(ccLeftColumnW-2*m.CardPadding, ccMonCPUGraphH, samples, nil, tone),
+		ccMonGraph(width-2*m.CardPadding, ccMonCPUGraphH, samples, nil, tone),
 		ccMonCaption(ccText(caption)),
 	})
-	card.Width, card.Height = ccLeftColumnW, ccMonHeroH
+	card.Width, card.Height = width, m.Text(ccMonHeroH)
 	return card
 }
 
-func ccMonMemoryHero(m theme.Metrics, snap services.Snapshot, history map[services.Selector][]float64) *ui.Node {
+func ccMonMemoryHero(m theme.Metrics, width int, snap services.Snapshot, history map[services.Selector][]float64) *ui.Node {
 	sel := services.Selector{Source: services.SourceMemory}
-	inner := ccRightColumnW - 2*m.CardPadding
+	inner := width - 2*m.CardPadding
 	rows := []*ui.Node{}
 	value, tone, used, swap := ccDash, ui.ToneNormal, ccDash, ccDash
 	var samples []float64
@@ -138,13 +143,13 @@ func ccMonMemoryHero(m theme.Metrics, snap services.Snapshot, history map[servic
 		ccMonGraph(inner, ccMonMarkH, samples, nil, tone),
 	)
 	card := monitorCard(m, rows)
-	card.Width, card.Height = ccRightColumnW, ccMonHeroH
+	card.Width, card.Height = width, m.Text(ccMonHeroH)
 	return card
 }
 
 // ccMonRow is one line of the rows card: icon and label, a value over a
 // caption, and the mark on the trailing edge.
-func ccMonRow(iconID, label string, value, caption *ui.Node, mark *ui.Node) *ui.Node {
+func ccMonRow(m theme.Metrics, iconID, label string, value, caption *ui.Node, mark *ui.Node) *ui.Node {
 	// The glyph is painted, never named: the accessible name is the plain label.
 	name, text := label, label
 	if icon := render.MetricIconRune(iconID); icon != 0 {
@@ -155,10 +160,10 @@ func ccMonRow(iconID, label string, value, caption *ui.Node, mark *ui.Node) *ui.
 	if caption != nil && caption.Text != "" {
 		reading = append(reading, caption)
 	}
-	return &ui.Node{Kind: ui.KindRow, Height: ccMonRowH, Gap: theme.MarginM, CenterY: true, PinEnd: true, Children: []*ui.Node{
+	return &ui.Node{Kind: ui.KindRow, Height: m.Text(ccMonRowH), Gap: theme.MarginM, CenterY: true, PinEnd: true, Children: []*ui.Node{
 		{Kind: ui.KindRow, Gap: theme.MarginM, CenterY: true, Children: []*ui.Node{
 			{Kind: ui.KindText, Name: name, Text: text, MinWidthText: ccMonLabelFloor()},
-			{Kind: ui.KindColumn, Height: ccMonRowH, Children: []*ui.Node{
+			{Kind: ui.KindColumn, Height: m.Text(ccMonRowH), Children: []*ui.Node{
 				{Kind: ui.KindColumn, CenterY: true, Gap: theme.MarginXXS, Children: reading},
 			}},
 		}},
@@ -173,7 +178,7 @@ func ccMonLabelFloor() string {
 	return string(render.MetricIconRune("cpu")) + " Temperature"
 }
 
-func ccMonTemperatureRow(snap services.Snapshot, history map[services.Selector][]float64) *ui.Node {
+func ccMonTemperatureRow(m theme.Metrics, snap services.Snapshot, history map[services.Selector][]float64) *ui.Node {
 	sel := services.Selector{Source: services.SourceCPU, Subject: "temperature"}
 	parts, tone, source := []string{}, ui.ToneNormal, ""
 	var samples []float64
@@ -198,13 +203,13 @@ func ccMonTemperatureRow(snap services.Snapshot, history map[services.Selector][
 	if value == "" {
 		value = ccDash
 	}
-	return ccMonRow("cpu", "Temperature", ccMonValue("Temperature reading", value, tone, theme.RoleBody),
+	return ccMonRow(m, "cpu", "Temperature", ccMonValue("Temperature reading", value, tone, theme.RoleBody),
 		ccMonCaption(source), ccMonGraph(ccMonMarkW, ccMonMarkH, samples, nil, tone))
 }
 
 // ccMonGPURow is the GPU row. withTemp adds the GPU temperature to its
 // caption, for a surface that has no Temperature row to carry it.
-func ccMonGPURow(snap services.Snapshot, history map[services.Selector][]float64, withTemp bool) *ui.Node {
+func ccMonGPURow(m theme.Metrics, snap services.Snapshot, history map[services.Selector][]float64, withTemp bool) *ui.Node {
 	value, tone, caption := ccDash, ui.ToneNormal, ""
 	var samples []float64
 	if sel, ok := selectGPU(snap); ok {
@@ -227,11 +232,11 @@ func ccMonGPURow(snap services.Snapshot, history map[services.Selector][]float64
 			}
 		}
 	}
-	return ccMonRow("gpu", "GPU", ccMonValue("GPU usage", value, tone, theme.RoleBody),
+	return ccMonRow(m, "gpu", "GPU", ccMonValue("GPU usage", value, tone, theme.RoleBody),
 		ccMonCaption(caption), ccMonGraph(ccMonMarkW/2, ccMonMarkH, samples, nil, tone))
 }
 
-func ccMonStorageRow(label string, snap services.Snapshot) *ui.Node {
+func ccMonStorageRow(m theme.Metrics, label string, snap services.Snapshot) *ui.Node {
 	value, caption, tone, fraction, ok := ccDash, "", ui.ToneNormal, 0.0, false
 	if snap.Filesystem != nil {
 		for _, fs := range snap.Filesystem.Filesystems {
@@ -245,10 +250,10 @@ func ccMonStorageRow(label string, snap services.Snapshot) *ui.Node {
 		}
 	}
 	mark := &ui.Node{Kind: ui.KindMeter, Width: ccMonMarkW, Height: ccMonMemMeterH, Value: fraction, Max: 1, Tone: tone, Absent: !ok}
-	return ccMonRow("filesystem", label, ccMonValue("Storage used", value, tone, theme.RoleBody), ccMonCaption(caption), mark)
+	return ccMonRow(m, "filesystem", label, ccMonValue("Storage used", value, tone, theme.RoleBody), ccMonCaption(caption), mark)
 }
 
-func ccMonRateRow(iconID, label, subject string, snap services.Snapshot, history map[services.Selector][]float64,
+func ccMonRateRow(m theme.Metrics, iconID, label, subject string, snap services.Snapshot, history map[services.Selector][]float64,
 	in, out services.Selector, inPrefix, outPrefix string, floor float64) *ui.Node {
 	value, caption := ccDash, subject
 	var first, second []float64
@@ -260,7 +265,7 @@ func ccMonRateRow(iconID, label, subject string, snap services.Snapshot, history
 		first, second = scaleSeries(history[in], ceiling), scaleSeries(history[out], ceiling)
 		caption = joinCaption(subject, peakCaption(history[in], history[out]))
 	}
-	return ccMonRow(iconID, label, ccMonValue(label+" rate", value, ui.ToneNormal, theme.RoleBody),
+	return ccMonRow(m, iconID, label, ccMonValue(label+" rate", value, ui.ToneNormal, theme.RoleBody),
 		ccMonCaption(caption), ccMonGraph(ccMonMarkW, ccMonMarkH, first, second, ui.ToneNormal))
 }
 

@@ -65,9 +65,6 @@ const (
 	processIndent       = 20
 	processFooterHeight = 20
 	processRowPadding   = 2
-	// processHeaderRowH is the header cells plus the insets that line them
-	// up with the list rows below.
-	processHeaderRowH = processHeaderHeight + 2*(processTablePadding+processRowPadding)
 )
 
 // processColumn is one table column after Name. Widths are the reference's
@@ -82,12 +79,18 @@ var processColumnsAfterName = []processColumn{
 	{"io", "DISK", 96}, {"pid", "PID", 80}, {"user", "USER", 88},
 }
 
+// processHeaderRowHeight is the header cells plus the insets that line them up
+// with the list rows below.
+func processHeaderRowHeight(m theme.Metrics) int {
+	return m.Text(processHeaderHeight) + 2*(processTablePadding+processRowPadding)
+}
+
 func processNameWidth(h *PanelHost) int {
 	// The table card and the list well each inset by processTablePadding, and
 	// a row by processRowPadding; the header row carries the same total.
 	w := h.place.Panel.W - 2*h.metrics().PanelPadding - 2*h.metrics().CardPadding - 2*processTablePadding - 2*processRowPadding
 	for _, c := range processColumnsAfterName {
-		w -= c.width + theme.MarginM
+		w -= h.textShare(c.width) + theme.MarginM
 	}
 	return max(w, 120)
 }
@@ -127,7 +130,7 @@ func processTableTree(h *PanelHost, in monitorView) *ui.Node {
 		Username: in.Username, AppIcon: in.AppIcon,
 	})
 
-	middle := monitorFactsColumn(in.Facts)
+	middle := monitorFactsColumn(in.Facts, h.textShare(monitorFactMaxW))
 	if h.monitorOptions {
 		middle = monitorOptionsColumn(h, in)
 	}
@@ -137,12 +140,12 @@ func processTableTree(h *PanelHost, in monitorView) *ui.Node {
 	}
 
 	pad := h.metrics().PanelPadding
-	used := 2*pad + monitorHeaderH + monitorInfoH + processHeaderRowH + 2*h.metrics().CardPadding + processFooterHeight + 4*theme.MarginM
-	tableH := max(h.place.Panel.H-used, processRowPitch+2*processTablePadding)
+	used := 2*pad + h.metrics().Text(monitorHeaderH) + h.metrics().Text(monitorInfoH) + processHeaderRowHeight(h.metrics()) + 2*h.metrics().CardPadding + h.metrics().Text(processFooterHeight) + 4*theme.MarginM
+	tableH := max(h.place.Panel.H-used, h.metrics().Text(processRowPitch)+2*processTablePadding)
 	rows := make([]*ui.Node, len(lines))
 	list := &ui.Node{
 		Kind: ui.KindVirtualList, Height: tableH - 2*processTablePadding,
-		ItemCount: len(lines), ItemHeight: processRowPitch, HideScrollbar: true,
+		ItemCount: len(lines), ItemHeight: h.metrics().Text(processRowPitch), HideScrollbar: true,
 		Item: func(i int) *ui.Node {
 			if i < 0 || i >= len(lines) {
 				return nil
@@ -180,15 +183,15 @@ func processTableHeader(h *PanelHost, in monitorView) *ui.Node {
 				text = "▼ " + h.say(label)
 			}
 		}
-		n := processCell(in, h.processSort == key, width, processHeaderHeight,
+		n := processCell(in, h.processSort == key, width, h.metrics().Text(processHeaderHeight),
 			&ui.Node{Kind: ui.KindText, Text: text, CenterX: true})
 		n.Action, n.Name, n.Role, n.Focusable = "monitor:sort:"+key, "Sort by "+label, "button", true
 		return n
 	}
-	row := &ui.Node{Kind: ui.KindRow, Gap: theme.MarginM, Padding: processTablePadding + processRowPadding, Height: processHeaderRowH,
+	row := &ui.Node{Kind: ui.KindRow, Gap: theme.MarginM, Padding: processTablePadding + processRowPadding, Height: processHeaderRowHeight(h.metrics()),
 		Children: []*ui.Node{cell("name", "Name", processNameWidth(h))}}
 	for _, c := range processColumnsAfterName {
-		row.Children = append(row.Children, cell(c.key, c.label, c.width))
+		row.Children = append(row.Children, cell(c.key, c.label, h.textShare(c.width)))
 	}
 	return row
 }
@@ -199,7 +202,7 @@ func processLineRow(h *PanelHost, in monitorView, l processLine) *ui.Node {
 		if l.Expanded {
 			chevron = "expand_more"
 		}
-		return &ui.Node{Kind: ui.KindRow, Height: processRowHeight, Gap: theme.MarginS, CenterY: true,
+		return &ui.Node{Kind: ui.KindRow, Height: h.metrics().Text(processRowHeight), Gap: theme.MarginS, CenterY: true,
 			Action: "monitor:toggle:" + l.Key, Name: l.Name, Role: "button", Focusable: true, Children: []*ui.Node{
 				{Kind: ui.KindIcon, Icon: chevron, IconSize: processIconSize},
 				{Kind: ui.KindText, Text: h.say(l.Name), TextRole: theme.RoleTitle, Tone: ui.ToneActivity, Role: "heading"},
@@ -219,7 +222,7 @@ func processLineRow(h *PanelHost, in monitorView, l processLine) *ui.Node {
 	}
 	nameCell.Children = append(nameCell.Children, processLineIcon(in, l), &ui.Node{Kind: ui.KindText, Text: l.Name,
 		MaxWidth: processNameWidth(h) - processIndent*(l.Depth+1) - processIconSize - 2*theme.MarginS})
-	row := &ui.Node{Kind: ui.KindRow, Height: processRowHeight, Padding: processRowPadding, Gap: theme.MarginM, CenterY: true,
+	row := &ui.Node{Kind: ui.KindRow, Height: h.metrics().Text(processRowHeight), Padding: processRowPadding, Gap: theme.MarginM, CenterY: true,
 		Shape: ui.ShapeSmall, Role: "row", Focusable: true, Name: l.Name,
 		HoverFill: monitorRole(in.Config.HoverBackground, ui.PaintSurfaceVariant),
 		HoverInk:  monitorRole(in.Config.HoverColor, ui.PaintOnSurfaceVariant),
@@ -245,13 +248,13 @@ func processLineRow(h *PanelHost, in monitorView, l processLine) *ui.Node {
 		default:
 			text = formatProcessCell(c.key, l.Totals)
 		}
-		value := &ui.Node{Kind: ui.KindText, Text: text, Tabular: true, MaxWidth: c.width - 2*theme.MarginXS}
+		value := &ui.Node{Kind: ui.KindText, Text: text, Tabular: true, MaxWidth: h.textShare(c.width) - 2*theme.MarginXS}
 		if c.key != "user" {
 			// A row led by text pins its last child to the right edge, which
 			// is how the numbers line up on their units.
 			value = &ui.Node{Kind: ui.KindRow, Children: []*ui.Node{{Kind: ui.KindText}, value}}
 		}
-		cell := processCell(in, h.processSort == c.key, c.width, processRowHeight-4, value)
+		cell := processCell(in, h.processSort == c.key, h.textShare(c.width), h.metrics().Text(processRowHeight)-4, value)
 		cell.Name = c.label + " value"
 		row.Children = append(row.Children, cell)
 	}
@@ -342,7 +345,7 @@ func processFooter(h *PanelHost, snapshot services.ProcessSnapshot, uid uint32) 
 			tone = ui.ToneError
 		}
 	}
-	return &ui.Node{Kind: ui.KindText, Text: text, Tone: tone, TextRole: theme.RoleCaption, Height: processFooterHeight}
+	return &ui.Node{Kind: ui.KindText, Text: text, Tone: tone, TextRole: theme.RoleCaption, Height: h.metrics().Text(processFooterHeight)}
 }
 
 // parseProcessOrder reads panel.open's section as the reference's order_by:

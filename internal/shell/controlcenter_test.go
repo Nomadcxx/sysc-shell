@@ -442,6 +442,7 @@ func TestControlCentreHomeFitsTheViewportWithoutScrolling(t *testing.T) {
 			cfg := config.Default()
 			cfg.Theme.FontScale = scale
 			h := &PanelHost{id: PanelControlCenter, section: "home", theme: ThemeFrom(cfg, cfg.Bar)}
+			h.place = panelPlacementFor(h, 1920, 1080)
 			nightLight := services.NewNightLight(services.NightLightOptions{ReducedMotion: true})
 			nightLight.Schedule(services.NightLightSchedule{Mode: services.NightLightAlways, NightK: 4000, DayK: 6500})
 			nightLight.GammaEvent(wayland.GammaEvent{Global: 1, State: wayland.GammaReady})
@@ -501,8 +502,8 @@ func TestControlCentreHomeRowTable(t *testing.T) {
 			t.Errorf("Home block %d height = %d, want %d", i, child.Height, want[i])
 		}
 	}
-	if ccHomeHeight(2) != 460 || home.Height != 460 {
-		t.Fatalf("Home height = %d (ccHomeHeight(2)=%d), want 460", home.Height, ccHomeHeight(2))
+	if ccHomeHeight(theme.Metrics{}, 2) != 460 || home.Height != 460 {
+		t.Fatalf("Home height = %d (ccHomeHeight(theme.Metrics{}, 2)=%d), want 460", home.Height, ccHomeHeight(theme.Metrics{}, 2))
 	}
 }
 
@@ -789,6 +790,7 @@ func TestControlCentreHomeSystemGaugesFitInsideCardBounds(t *testing.T) {
 			cfg := config.Default()
 			cfg.Theme.FontScale = scale
 			h := &PanelHost{id: PanelControlCenter, section: "home", theme: ThemeFrom(cfg, cfg.Bar)}
+			h.place = panelPlacementFor(h, 1920, 1080)
 			home := ccHome(&Registry{sample: fixtureSnapshot()}, h)
 			measure := func(s string, attrs ui.TextAttrs) (int, int) {
 				base := 19
@@ -801,12 +803,13 @@ func TestControlCentreHomeSystemGaugesFitInsideCardBounds(t *testing.T) {
 				height := (base*scale + 99) / 100
 				return len([]rune(s)) * 8 * scale / 100, height
 			}
-			if err := ui.LayoutColumn(home, ui.Rect{W: 596, H: home.Height}, measure); err != nil {
+			if err := ui.LayoutColumn(home, ui.Rect{W: ccBodyWidth(h), H: home.Height}, measure); err != nil {
 				t.Fatal(err)
 			}
 
 			system := findByName(home, "System")
-			wantH := ccHomeSplitH - ccHomeWeatherH - ccHomeGap
+			m := h.metrics()
+			wantH := m.Text(ccHomeSplitH) - m.Text(ccHomeWeatherH) - ccHomeGap
 			if system == nil || system.Kind != ui.KindCapsule || system.Bounds.H != wantH || system.Role != "group" {
 				t.Fatalf("system card = %+v, want fixed accessible %dpx card", system, wantH)
 			}
@@ -829,8 +832,12 @@ func TestControlCentreHomeSystemGaugesFitInsideCardBounds(t *testing.T) {
 				t.Fatalf("system row = %+v, want four slots with %dpx gaps", row, theme.MarginM)
 			}
 			for i, slot := range row.Children {
-				if slot.Kind != ui.KindColumn || slot.Bounds.W != 77 || slot.Bounds.X != inner.X+i*(77+theme.MarginM) {
-					t.Errorf("slot %d = %+v, want 77px slot at index position", i, slot)
+				slotW := (inner.W - 3*theme.MarginM) / 4
+				if scale <= 100 && slotW != 77 {
+					t.Errorf("slot width = %d, want 77 at the normal text size", slotW)
+				}
+				if slot.Kind != ui.KindColumn || slot.Bounds.W != slotW || slot.Bounds.X != inner.X+i*(slotW+theme.MarginM) {
+					t.Errorf("slot %d = %+v, want %dpx slot at index position", i, slot, slotW)
 				}
 				gauge := findKind(slot, ui.KindRadialGauge)
 				if gauge == nil || gauge.Width != ccGaugeSize || gauge.Height != ccGaugeSize || gauge.Action != "" || gauge.Focusable {
@@ -2731,7 +2738,14 @@ func TestHomeBrightnessRowsPairTwoDisplaysAndStackMore(t *testing.T) {
 	if len(stacked) != 3 {
 		t.Fatalf("three displays gave %d rows, want one per display", len(stacked))
 	}
-	if h := ccHomeHeight(1 + len(stacked)); h <= 480 {
+	if h := ccHomeHeight(theme.Metrics{}, 1+len(stacked)); h <= 480 {
 		t.Fatalf("three displays should exceed the viewport and scroll; height %d", h)
 	}
+}
+
+// panelPlacementFor places a host's panel at the size it opens with on one
+// output, for a test that builds the tree without opening the panel.
+func panelPlacementFor(h *PanelHost, outW, outH int) Placement {
+	size := panelSizeFor(h.id, outW, outH, h.metrics())
+	return Placement{Panel: size, Output: ui.Rect{W: outW, H: outH}}
 }

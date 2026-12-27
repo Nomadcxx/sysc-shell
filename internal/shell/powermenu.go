@@ -339,7 +339,7 @@ func (r *Registry) setPowerPresentationLocked(h *PanelHost, full bool) {
 		return
 	}
 	h.powerFullscreen = full
-	h.place = r.panelPlacementLocked(PanelPower, h.output, h.powerTrigger, panelTargetSize(PanelPower))
+	h.place = r.panelPlacementLocked(PanelPower, h.output, h.powerTrigger, panelSizeFor(PanelPower, h.powerTrigger.OutW, h.powerTrigger.OutH, h.metrics()))
 	h.fitPowerPlacement()
 	h.rect = h.place.Rect()
 	h.logicalW, h.logicalH = h.place.Panel.W, h.place.Panel.H

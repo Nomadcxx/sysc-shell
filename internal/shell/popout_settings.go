@@ -154,8 +154,8 @@ func settingsDropdownWidth(h *PanelHost, e settings.Entry) int {
 func settingsSegmentWidth(h *PanelHost, e settings.Entry) int {
 	measure := settingsMeasure(h)
 	widest := 0
-	for _, opt := range e.Options {
-		w, _ := measure(settingsOptionLabel(opt), ui.TextAttrs{})
+	for i := range e.Options {
+		w, _ := measure(h.say(settingsEntryOptionLabel(e, i)), ui.TextAttrs{})
 		widest = max(widest, w)
 	}
 	n := len(e.Options)
@@ -188,11 +188,11 @@ func settingsBodyWidth(h *PanelHost) int {
 	if h != nil && h.place.Panel.W > 0 {
 		panelWidth = h.place.Panel.W
 	}
-	pad := 0
+	pad, rail := 0, settingsRailWidth
 	if h != nil {
-		pad = h.metrics().PanelPadding
+		pad, rail = h.metrics().PanelPadding, h.textShare(settingsRailWidth)
 	}
-	return max(panelWidth-2*pad-settingsRailWidth-theme.MarginXL-2*render.FocusOutset, 0)
+	return max(panelWidth-2*pad-rail-theme.MarginXL-2*render.FocusOutset, 0)
 }
 
 // settingsBodyKey and settingsRailKey name the pane's two independent scrolls.
@@ -278,7 +278,7 @@ func settingsRail(h *PanelHost, section string, head []*ui.Node) *ui.Node {
 		h.search = ui.NewField("")
 	}
 	search := h.search.Node("Search")
-	search.Width = settingsRailWidth - 2*render.FocusOutset
+	search.Width = h.textShare(settingsRailWidth) - 2*render.FocusOutset
 	settingsFieldInset(h, search)
 	search.Placeholder = h.say("Search settings…")
 	if section == "Applications" {
@@ -287,7 +287,7 @@ func settingsRail(h *PanelHost, section string, head []*ui.Node) *ui.Node {
 	// Bounded like the content column: a tall font, a short pane or a long
 	// section list scrolls the rail instead of pushing its last tab past the
 	// pane's content edge.
-	rail := &ui.Node{Kind: ui.KindScroll, Key: settingsRailKey, Width: settingsRailWidth, Padding: render.FocusOutset, Height: settingsContentHeight(h, head), Gap: settingsRailGap(), ScrollOffset: h.settingsRailScroll, Children: []*ui.Node{search}}
+	rail := &ui.Node{Kind: ui.KindScroll, Key: settingsRailKey, Width: h.textShare(settingsRailWidth), Padding: render.FocusOutset, Height: settingsContentHeight(h, head), Gap: settingsRailGap(), ScrollOffset: h.settingsRailScroll, Children: []*ui.Node{search}}
 	item, itemPad := settingsRailItemHeight(h, search)
 	locale := settingsLocale(h)
 	for _, c := range settings.SectionClusters() {
@@ -297,7 +297,7 @@ func settingsRail(h *PanelHost, section string, head []*ui.Node) *ui.Node {
 		})
 		for _, name := range c.Sections {
 			entry := &ui.Node{
-				Kind: ui.KindButton, Width: settingsRailWidth - 2*render.FocusOutset, Height: item,
+				Kind: ui.KindButton, Width: h.textShare(settingsRailWidth) - 2*render.FocusOutset, Height: item,
 				Action: "section:" + name, Name: name, Role: "tab", Focusable: true,
 				// Tabs sit settingsRailGap apart, inside the outward ring's reach.
 				FocusInward: true,
@@ -370,7 +370,13 @@ func settingsRailItemHeight(h *PanelHost, search *ui.Node) (height, pad int) {
 		pad = theme.MarginXXS
 	}
 	// Never shorter than the icon and its padding, which the tab has to hold.
-	return max(min(m.StandardControl, per), captionH, m.IconNormal+2*pad), pad
+	floor := max(captionH, m.IconNormal+2*pad)
+	if m.TextScale > 100 {
+		// Larger text outgrows the icon. The rail scrolls, so a tab keeps
+		// its whole line rather than shrinking to show every section.
+		floor = max(floor, lineH+2*theme.MarginXS)
+	}
+	return max(min(m.StandardControl, per), floor), pad
 }
 
 // settingsPageTabs switches a section's pages. They are a segmented control

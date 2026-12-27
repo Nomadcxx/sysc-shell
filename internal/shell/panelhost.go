@@ -134,6 +134,9 @@ type PanelHost struct {
 	// requestedPanel keeps a plugin panel's declared/latest requested body
 	// size so output reflow can grow it again after a temporary fit.
 	requestedPanel ui.Rect
+	// sizedScale is the text scale the panel was sized for, so a change while
+	// it is open resizes it before the larger text has to fit.
+	sizedScale int
 	// rect is the placed panel body in output coordinates, excluding joints.
 	rect   ui.Rect
 	root   *ui.Node
@@ -1350,16 +1353,20 @@ func (r *Registry) repositionPanelsLocked(output uint32) {
 			size = h.requestedPanel
 		}
 		switch h.id {
-		case PanelSettings:
-			size = settingsPanelSize(trigger.OutW, trigger.OutH)
+		case PanelSettings, PanelOnboarding:
+			size = panelSizeFor(h.id, trigger.OutW, trigger.OutH, h.metrics())
 		case PanelAudio:
-			size = audioPanelSize(trigger.OutW, trigger.OutH)
+			size = panelSizeFor(h.id, trigger.OutW, trigger.OutH, h.metrics())
 			if h.ensureText() == nil {
 				size.H = audioPanelFit(r, h, size.H)
 			}
-		case PanelOnboarding:
-			size = onboardingPanelSize(trigger.OutW, trigger.OutH)
+		case PanelPlugin:
+		default:
+			if h.sizedScale != h.metrics().TextScale {
+				size = panelSizeFor(h.id, trigger.OutW, trigger.OutH, h.metrics())
+			}
 		}
+		h.sizedScale = h.metrics().TextScale
 		place := r.panelPlacementLocked(h.id, output, trigger, size)
 		r.panelOverlapLocked(output, &place)
 		place.Panel.W, place.Panel.H = place.FittedSize()
@@ -1488,20 +1495,12 @@ func (r *Registry) spawnPanelLocked(id PanelID, output uint32, trig Trigger, gen
 	if outH <= 0 {
 		outH = 1080
 	}
-	size := panelTargetSize(id)
+	metrics := r.panelThemeFor(output).Metrics
+	size := panelSizeFor(id, outW, outH, metrics)
 	requestedPanel := size
 	if id == PanelPlugin && r.plugins != nil {
 		size = r.plugins.panelSize()
 		requestedPanel = r.plugins.panelRequestedSize()
-	}
-	if id == PanelAudio {
-		size = audioPanelSize(outW, outH)
-	}
-	if id == PanelSettings {
-		size = settingsPanelSize(outW, outH)
-	}
-	if id == PanelOnboarding {
-		size = onboardingPanelSize(outW, outH)
 	}
 	trig.OutW, trig.OutH = outW, outH
 	place := r.panelPlacementLocked(id, output, trig, size)
@@ -1522,6 +1521,7 @@ func (r *Registry) spawnPanelLocked(id PanelID, output uint32, trig Trigger, gen
 		openOrder:       r.panelOrder,
 		place:           place,
 		requestedPanel:  requestedPanel,
+		sizedScale:      metrics.TextScale,
 		pointer:         interaction{stateLayer: true},
 		stopAnim:        make(chan struct{}),
 		shieldQuiet:     time.Now().Add(shieldQuietFor),
@@ -5110,6 +5110,45 @@ func panelTargetSize(id PanelID) ui.Rect {
 	}
 }
 
+// panelSizeFor is the panel's size on one output, grown with the text scale: a
+// panel sized for normal text cannot hold the same content set larger. The
+// output still bounds it, less a margin that keeps the desktop in view.
+func panelSizeFor(id PanelID, outputW, outputH int, m theme.Metrics) ui.Rect {
+	size := panelTargetSize(id)
+	switch id {
+	case PanelSettings:
+		size = settingsPanelSize(outputW, outputH)
+	case PanelOnboarding:
+		size = onboardingPanelSize(outputW, outputH)
+	case PanelAudio:
+		size = audioPanelSize(outputW, outputH)
+	}
+	if m.TextScale <= 100 {
+		return size
+	}
+	return ui.Rect{
+		W: max(size.W, min(m.Text(size.W), outputW*92/100)),
+		H: max(size.H, min(m.Text(size.H), outputH*88/100)),
+	}
+}
+
+// textShare grows a column width with the panel rather than with the text. The
+// output can bound the panel below the text scale, and a column that ignored
+// that would push its neighbours out: the row then fails to lay out, which
+// closes the panel. A bounded column ellipsises instead.
+func (h *PanelHost) textShare(n int) int {
+	m := h.metrics()
+	if m.TextScale <= 100 {
+		return n
+	}
+	grown := m.Text(n)
+	base := panelSizeFor(h.id, h.place.Output.W, h.place.Output.H, theme.Metrics{}).W
+	if h.place.Panel.W <= 0 || h.place.Output.W <= 0 || base <= 0 {
+		return grown
+	}
+	return max(n, min(grown, n*h.place.Panel.W/base))
+}
+
 func audioPanelSize(outputW, outputH int) ui.Rect {
 	return ui.Rect{
 		W: min(max(outputW/3, 720), 1120),
@@ -5144,7 +5183,7 @@ var sessionProfilesReserved = []string{"performance", "balanced", "power-saver"}
 // row, which arrives after the panel opens and would otherwise push the
 // actions past a body sized without it (sysc-596).
 func (r *Registry) sessionSurfaceHeight(h *PanelHost) int {
-	target := panelTargetSize(PanelSession).H
+	target := h.metrics().Text(panelTargetSize(PanelSession).H)
 	profiles, loaded := h.profiles, h.profilesOK
 	if (!loaded || len(profiles) == 0) && r.lookPath != nil && powerProfilesAvailable(r.lookPath) {
 		h.profiles, h.profilesOK = sessionProfilesReserved, true
@@ -5175,7 +5214,7 @@ func (r *Registry) syncAudioSize(h *PanelHost) {
 	if h.ensureText() != nil || h.place.Output.W <= 0 {
 		return
 	}
-	limit := audioPanelSize(h.place.Output.W, h.place.Output.H).H
+	limit := panelSizeFor(PanelAudio, h.place.Output.W, h.place.Output.H, h.metrics()).H
 	if need := audioPanelFit(r, h, limit); need > h.place.Panel.H {
 		r.resizePanelLocked(h, need)
 	}

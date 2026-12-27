@@ -160,7 +160,7 @@ func weatherDayRange(reading services.Reading, tr translateFunc) string {
 // Control Centre Today card so both surfaces keep the same information budget.
 // now is the clock the scene's daylight is read at.
 func weatherHero(reading services.Reading, location string, m theme.Metrics, height int, tr translateFunc, now time.Time) *ui.Node {
-	panelW := panelTargetSize(PanelWeather).W
+	panelW := m.Text(panelTargetSize(PanelWeather).W)
 	contentW := max(panelW-2*m.PanelPadding-2*m.CardPadding, 0)
 	return weatherHeroCard(reading, location, m, contentW, height, weatherHeroEffectKey, tr, now)
 }
@@ -187,7 +187,7 @@ func weatherHeroCard(reading services.Reading, location string, m theme.Metrics,
 	// tall card stacks the reading over the scene, a wide one sets it beside.
 	contentH := max(height-2*m.CardPadding, 0)
 	meta := weatherMetaRow(reading, location, m, tr)
-	metaH := m.IconSmall + 2*theme.MarginXS
+	metaH := m.Text(m.IconSmall) + 2*theme.MarginXS
 	groupH := max(contentH-metaH-theme.MarginS, 0)
 
 	reading0 := &ui.Node{Kind: ui.KindText, Tabular: true, TextRole: theme.RoleHeadline,
@@ -257,7 +257,7 @@ func weatherMetaRow(reading services.Reading, location string, m theme.Metrics, 
 	if place == "" || place == absent || place == ccDash {
 		return weatherMetaPlate(readings, m)
 	}
-	return weatherMetaPlate(&ui.Node{Kind: ui.KindRow, Height: m.IconSmall, Gap: theme.MarginM, PinEnd: true, Children: []*ui.Node{
+	return weatherMetaPlate(&ui.Node{Kind: ui.KindRow, Height: m.Text(m.IconSmall), Gap: theme.MarginM, PinEnd: true, Children: []*ui.Node{
 		{Kind: ui.KindText, TextRole: theme.RoleCaption, Text: place},
 		readings,
 	}}, m)
@@ -265,7 +265,7 @@ func weatherMetaRow(reading services.Reading, location string, m theme.Metrics, 
 
 func weatherMetaPlate(line *ui.Node, m theme.Metrics) *ui.Node {
 	plate := weatherPlate(line)
-	plate.Padding, plate.Height = theme.MarginXS, m.IconSmall+2*theme.MarginXS
+	plate.Padding, plate.Height = theme.MarginXS, m.Text(m.IconSmall)+2*theme.MarginXS
 	return plate
 }
 
@@ -328,7 +328,7 @@ func weatherHourlyHeight(m theme.Metrics) int {
 }
 
 func weatherHourlyRowHeight(m theme.Metrics) int {
-	return m.IconSmall + 2*theme.MarginXXS
+	return m.Text(m.IconSmall) + 2*theme.MarginXXS
 }
 
 func weatherForecastStrip(reading services.Reading, m theme.Metrics, width, height int, tr translateFunc) *ui.Node {

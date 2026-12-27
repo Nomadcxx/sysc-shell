@@ -730,7 +730,7 @@ func TestNetworkFiguresUseCachedMetricRates(t *testing.T) {
 			Valid:                  true,
 		},
 	}}}}
-	texts := collectText(networkFigures(st, snap, nil, 120))
+	texts := collectText(networkFigures(st, snap, nil, 120, networkFigureRowH))
 	for _, want := range []string{"1.5 MB/s", "250.0 kB/s"} {
 		if !slices.Contains(texts, want) {
 			t.Fatalf("network figures missing %q: %v", want, texts)

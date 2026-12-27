@@ -45,13 +45,14 @@ func monitorHeader(h *PanelHost, page string) *ui.Node {
 }
 
 func monitorHeaderRow(h *PanelHost, page string) *ui.Node {
+	headerH := h.metrics().Text(monitorHeaderH)
 	title := "Processes"
 	if page == monitorPageMetrics {
 		title = "System"
 	}
 	pill := func(id, label, icon string) *ui.Node {
 		n := &ui.Node{Kind: ui.KindButton, Action: "monitor:page:" + id, Name: label, Role: "tab",
-			Focusable: true, Height: monitorHeaderH, Padding: theme.MarginS, Fill: ui.FillContainerHighest, Shape: ui.ShapeSmall,
+			Focusable: true, Height: headerH, Padding: theme.MarginS, Fill: ui.FillContainerHighest, Shape: ui.ShapeSmall,
 			Children: []*ui.Node{{Kind: ui.KindRow, Gap: theme.MarginS, CenterY: true, Children: []*ui.Node{
 				{Kind: ui.KindIcon, Icon: icon, IconSize: monitorFactIcon},
 				{Kind: ui.KindText, Text: label},
@@ -76,7 +77,7 @@ func monitorHeaderRow(h *PanelHost, page string) *ui.Node {
 			h.search = ui.NewField("")
 		}
 		field := h.search.Node("Search")
-		field.Width, field.Height, field.Placeholder = monitorSearchW, monitorHeaderH, "type to search"
+		field.Width, field.Height, field.Placeholder = h.textShare(monitorSearchW), headerH, "type to search"
 		left.Children = append(left.Children, &ui.Node{Kind: ui.KindRow, Gap: theme.MarginS, CenterY: true, Children: []*ui.Node{
 			field,
 		}})
@@ -85,7 +86,7 @@ func monitorHeaderRow(h *PanelHost, page string) *ui.Node {
 			// close it is otherwise a second cross that does nothing.
 			clear := left.Children[len(left.Children)-1]
 			clear.Children = append(clear.Children, &ui.Node{Kind: ui.KindButton, Action: "monitor:clear", Name: "Clear search", Role: "button", Focusable: true,
-				Width: monitorHeaderH, Height: monitorHeaderH, Shape: ui.ShapeSmall,
+				Width: headerH, Height: headerH, Shape: ui.ShapeSmall,
 				Children: []*ui.Node{{Kind: ui.KindIcon, Icon: "close", IconSize: monitorFactIcon}}})
 		}
 	}
@@ -100,7 +101,7 @@ func monitorHeaderRow(h *PanelHost, page string) *ui.Node {
 	right.Children = append(right.Children,
 		centreIconButton("settings", "monitor:settings", "Monitor settings"),
 		centreIconButton("close", "monitor:close", "Close"))
-	return &ui.Node{Kind: ui.KindRow, Height: monitorHeaderH, PinEnd: true, CenterY: true, Children: []*ui.Node{left, right}}
+	return &ui.Node{Kind: ui.KindRow, Height: headerH, PinEnd: true, CenterY: true, Children: []*ui.Node{left, right}}
 }
 
 // monitorInfoCard is the logo, a middle column the caller chooses (facts,
@@ -119,21 +120,21 @@ func monitorInfoCard(in monitorView, middle *ui.Node) *ui.Node {
 				{Kind: ui.KindText, Text: in.Facts.LogoLetter, TextRole: theme.RoleDisplay, CenterX: true, CenterY: true},
 			}}
 	}
-	return &ui.Node{Kind: ui.KindCapsule, Height: monitorInfoH, Padding: in.Metrics.CardPadding,
+	return &ui.Node{Kind: ui.KindCapsule, Height: in.Metrics.Text(monitorInfoH), Padding: in.Metrics.CardPadding,
 		Fill: ui.FillContainerHigh, Shape: ui.ShapeCard, Children: []*ui.Node{
 			{Kind: ui.KindRow, Gap: theme.MarginL, CenterY: true, PinEnd: true, Children: []*ui.Node{
 				{Kind: ui.KindRow, Gap: theme.MarginL, CenterY: true, Children: []*ui.Node{logo, middle}},
-				{Kind: ui.KindRow, Gap: theme.MarginL, CenterY: true, Children: monitorGauges(in.Snap)},
+				{Kind: ui.KindRow, Gap: theme.MarginL, CenterY: true, Children: monitorGauges(in.Metrics, in.Snap)},
 			}},
 		}}
 }
 
-func monitorFactsColumn(f machineFacts) *ui.Node {
+func monitorFactsColumn(f machineFacts, width int) *ui.Node {
 	row := func(icon, label, text string) *ui.Node {
 		if text == "" {
 			text = ccDash
 		}
-		value := &ui.Node{Kind: ui.KindText, Text: text, MaxWidth: monitorFactMaxW}
+		value := &ui.Node{Kind: ui.KindText, Text: text, MaxWidth: width}
 		if text != ccDash {
 			value.Action = "monitor:copy:" + url.QueryEscape(text)
 			value.Name = "Copy " + label
@@ -163,16 +164,17 @@ func monitorOptionsColumn(h *PanelHost, in monitorView) *ui.Node {
 
 func monitorOptions(h *PanelHost, in monitorView) *ui.Node {
 	toggle := func(action, label string, on bool) *ui.Node {
-		return &ui.Node{Kind: ui.KindRow, Gap: theme.MarginL, CenterY: true, PinEnd: true, Width: monitorOptionW, Children: []*ui.Node{
+		return &ui.Node{Kind: ui.KindRow, Gap: theme.MarginL, CenterY: true, PinEnd: true, Width: h.textShare(monitorOptionW), Children: []*ui.Node{
 			{Kind: ui.KindText, Text: label, Tone: ui.ToneSubtle},
 			{Kind: ui.KindToggle, Action: action, Name: label,
 				Role: "switch", Focusable: true, Value: toggleValue(on)},
 		}}
 	}
-	owners := &ui.Node{Kind: ui.KindSegmented, Key: "process-owner", Height: monitorOwnerH}
+	ownerH := h.metrics().Text(monitorOwnerH)
+	owners := &ui.Node{Kind: ui.KindSegmented, Key: "process-owner", Height: ownerH}
 	for _, o := range []struct{ id, label string }{{"all", "All"}, {"user", "User"}, {"system", "System"}} {
 		n := &ui.Node{Kind: ui.KindButton, Action: "monitor:owner:" + o.id, Name: o.label, Role: "tab",
-			Focusable: true, Height: monitorOwnerH, Children: []*ui.Node{{Kind: ui.KindText, Text: o.label}}}
+			Focusable: true, Height: ownerH, Children: []*ui.Node{{Kind: ui.KindText, Text: o.label}}}
 		if h.processFilter == o.id {
 			n.State |= ui.StateSelected
 		}
@@ -187,10 +189,11 @@ func monitorOptions(h *PanelHost, in monitorView) *ui.Node {
 
 // monitorGauges are the reference's two rings: CPU usage over temperature,
 // memory used over memory available.
-func monitorGauges(snap services.Snapshot) []*ui.Node {
+func monitorGauges(m theme.Metrics, snap services.Snapshot) []*ui.Node {
+	size := m.Text(monitorGaugeSize)
 	gauge := func(name, label, value, under string, fraction float64, ok bool) *ui.Node {
-		return &ui.Node{Kind: ui.KindColumn, Width: monitorGaugeSize, Gap: theme.MarginXXS, Name: name, Role: "group", Children: []*ui.Node{
-			{Kind: ui.KindRadialGauge, Width: monitorGaugeSize, Height: monitorGaugeSize, Value: fraction,
+		return &ui.Node{Kind: ui.KindColumn, Width: size, Gap: theme.MarginXXS, Name: name, Role: "group", Children: []*ui.Node{
+			{Kind: ui.KindRadialGauge, Width: size, Height: size, Value: fraction,
 				ValueText: value, Absent: !ok, Name: name, Role: "img", Tooltip: label + ": " + value},
 			{Kind: ui.KindText, Text: label, Tone: ui.ToneAccent, CenterX: true},
 			{Kind: ui.KindText, Text: under, TextRole: theme.RoleCaption, Tone: ui.ToneSubtle, CenterX: true, Tabular: true},

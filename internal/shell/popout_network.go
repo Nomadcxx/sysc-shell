@@ -68,7 +68,7 @@ func networkTree(r *Registry, h *PanelHost) *ui.Node {
 	padding := m.PanelPadding
 	if h.id == PanelControlCenter {
 		padding = 0
-		panelH = ccPageH
+		panelH = m.Text(ccPageH)
 	}
 	viewportH := max(panelH-2*padding-networkHeaderHeight(m)-m.StandardControl-2*theme.MarginL, 0)
 
@@ -83,12 +83,12 @@ func networkTree(r *Registry, h *PanelHost) *ui.Node {
 			TextRole: theme.RoleCaption,
 		})
 	}
-	return &ui.Node{Kind: ui.KindColumn, Height: ccPageH, Gap: theme.MarginL, Padding: padding, Children: children}
+	return &ui.Node{Kind: ui.KindColumn, Height: m.Text(ccPageH), Gap: theme.MarginL, Padding: padding, Children: children}
 }
 
 func networkHeaderHeight(m theme.Metrics) int {
 	// card padding, the status row, two column gaps, the rule, and the figures
-	return 2*m.CardPadding + m.StandardControl + theme.MarginL + 1 + theme.MarginL + networkFigureRowH
+	return 2*m.CardPadding + m.StandardControl + theme.MarginL + 1 + theme.MarginL + m.Text(networkFigureRowH)
 }
 
 // networkHeaderCard is Direction B's status block: the active connection is
@@ -196,7 +196,7 @@ func networkHeaderCard(h *PanelHost, st services.NetworkState, snap services.Sna
 		Children: []*ui.Node{{Kind: ui.KindColumn, Gap: theme.MarginL, Children: []*ui.Node{
 			top,
 			{Kind: ui.KindSeparator},
-			networkFigures(st, snap, tr, (panelTargetSize(PanelNetwork).W-2*m.PanelPadding-2*m.CardPadding-2*networkFigureGap)/3),
+			networkFigures(st, snap, tr, (m.Text(panelTargetSize(PanelNetwork).W)-2*m.PanelPadding-2*m.CardPadding-2*networkFigureGap)/3, m.Text(networkFigureRowH)),
 		}}},
 	}
 }
@@ -503,7 +503,7 @@ func networkNotice(h *PanelHost, title, hint string, m theme.Metrics) *ui.Node {
 	// The hint wraps inside the card: the kernel tier's is a sentence, and a
 	// translation is longer still. The width is the card's content box, sized
 	// from the panel the same way the header's figures are.
-	width := max(panelTargetSize(PanelNetwork).W-2*m.PanelPadding-2*m.CardPadding, 1)
+	width := max(m.Text(panelTargetSize(PanelNetwork).W)-2*m.PanelPadding-2*m.CardPadding, 1)
 	return &ui.Node{Kind: ui.KindCapsule, Padding: m.CardPadding,
 		Fill: ui.FillContainerHigh, Shape: ui.ShapeCard,
 		Children: []*ui.Node{{Kind: ui.KindColumn, Gap: theme.MarginXS, Children: []*ui.Node{
@@ -698,7 +698,7 @@ func (h *PanelHost) clearManualEntry() {
 // Throughput stays with the existing metrics owner rather than expanding
 // NetworkState. A missing sample or interface is an absent figure, not zero.
 
-func networkFigures(st services.NetworkState, snap services.Snapshot, tr translateFunc, columnW int) *ui.Node {
+func networkFigures(st services.NetworkState, snap services.Snapshot, tr translateFunc, columnW, height int) *ui.Node {
 	down, up := absent, absent
 	if rate, ok := snap.Rate(services.Selector{Source: services.SourceNetwork, Subject: st.Interface, Direction: "rx"}); ok {
 		down = formatRate(rate)
@@ -706,7 +706,7 @@ func networkFigures(st services.NetworkState, snap services.Snapshot, tr transla
 	if rate, ok := snap.Rate(services.Selector{Source: services.SourceNetwork, Subject: st.Interface, Direction: "tx"}); ok {
 		up = formatRate(rate)
 	}
-	return &ui.Node{Kind: ui.KindRow, Gap: networkFigureGap, Height: networkFigureRowH, Children: []*ui.Node{
+	return &ui.Node{Kind: ui.KindRow, Gap: networkFigureGap, Height: height, Children: []*ui.Node{
 		networkFigure("IPv4", orAbsent(st.IPv4), columnW),
 		networkFigure(cardT(tr, "net.down", "Down"), down, columnW),
 		networkFigure(cardT(tr, "net.up", "Up"), up, columnW),
