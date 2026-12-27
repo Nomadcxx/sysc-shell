@@ -30,7 +30,7 @@ const (
 	previewGate         = "e97eeb631d46e3147cbc79acdaf4644522ce414d"
 	batchGate           = "a2177c91a8e0487c1d43fa3b0e7488b979d6782c" // the client saves every pair of a set call
 	releaseGate         = "522fc4cb07d8b02e93fe4bf9578b4a3361cdbbad" // qualified sysc-walls v1.1.1
-	minClientRelease    = "v1.4.2"                                   // the first release to follow batchGate
+	minClientRelease    = "v1.5.0"                                   // the first release to follow batchGate
 	minPreviewRelease   = "v1.1.1"                                   // the first release with the preview-cleanup fix
 	clientMain          = "github.com/Nomadcxx/sysc-walls/cmd/client"
 	daemonMain          = "github.com/Nomadcxx/sysc-walls/cmd/daemon"

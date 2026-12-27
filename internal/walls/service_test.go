@@ -1388,7 +1388,7 @@ func TestApplyNeedsAClientThatSavesEverySetting(t *testing.T) {
 			t.Errorf("client %s: error = %v, want a refusal naming it and the release to install", version, err)
 		}
 	}
-	for _, version := range []string{"v1.4.2", "v1.5.0"} {
+	for _, version := range []string{"v1.5.0", "v1.5.1"} {
 		if err := verifyBuildIdentity(releaseInfo(version), clientPackage, gates, minClientRelease); err != nil {
 			t.Errorf("client %s: %v", version, err)
 		}
