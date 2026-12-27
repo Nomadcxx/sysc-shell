@@ -1169,6 +1169,10 @@ func settleHostAnimation(reg *Registry, h *PanelHost) {
 	}
 	for key, value := range h.anim.values {
 		value.start = time.Time{}
+		if value.spring != nil {
+			// A spring keeps its own time, so an old start does not end it.
+			value = animValue{from: value.to, to: value.to}
+		}
 		h.anim.values[key] = value
 	}
 }
