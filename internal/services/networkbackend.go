@@ -324,12 +324,13 @@ func (b *nmBackend) VPNProfiles() ([]VPNProfile, error) {
 		return nil, fmt.Errorf("services: list active NetworkManager connections: %w", err)
 	}
 	states := make(map[string]VPNStatus)
+	links := make(map[string][2]string)
 	for _, connection := range active {
-		isVPN, err := connection.GetPropertyVPN()
+		kind, err := activeVPNKind(connection)
 		if err != nil {
-			return nil, fmt.Errorf("services: read active NetworkManager connection type: %w", err)
+			return nil, err
 		}
-		if !isVPN {
+		if kind == 0 {
 			continue
 		}
 		uuid, err := connection.GetPropertyUUID()
@@ -345,11 +346,23 @@ func (b *nmBackend) VPNProfiles() ([]VPNProfile, error) {
 			states[uuid] = VPNConnecting
 		case gnm.NmActiveConnectionStateActivated:
 			states[uuid] = VPNConnected
+			if kind == VPNWireGuard {
+				// The interface is up. Whether the server answers is for the
+				// service to find out from the traffic counters.
+				states[uuid] = VPNConnecting
+			}
 		case gnm.NmActiveConnectionStateDeactivating:
 			states[uuid] = VPNDisconnecting
 		}
+		iface, address := activeLink(connection)
+		links[uuid] = [2]string{iface, address}
 	}
-	return nmVPNProfilesFromSettings(settings, states), nil
+	profiles := nmVPNProfilesFromSettings(settings, states)
+	for i := range profiles {
+		link := links[profiles[i].UUID]
+		profiles[i].Interface, profiles[i].Address = link[0], link[1]
+	}
+	return profiles, nil
 }
 
 func nmVPNProfilesFromSettings(settings []gnm.ConnectionSettings, states map[string]VPNStatus) []VPNProfile {
@@ -358,7 +371,14 @@ func nmVPNProfilesFromSettings(settings []gnm.ConnectionSettings, states map[str
 		connection := setting["connection"]
 		profileType, _ := connection["type"].(string)
 		uuid, _ := connection["uuid"].(string)
-		if profileType != "vpn" || !validVPNUUID(uuid) {
+		var kind VPNKind
+		switch profileType {
+		case nmTypeVPN:
+			kind = VPNPlugin
+		case nmTypeWireGuard:
+			kind = VPNWireGuard
+		}
+		if kind == 0 || !validVPNUUID(uuid) {
 			continue
 		}
 		name, _ := connection["id"].(string)
@@ -369,7 +389,14 @@ func nmVPNProfilesFromSettings(settings []gnm.ConnectionSettings, states map[str
 		if !ok {
 			status = VPNDisconnected
 		}
-		profiles = append(profiles, VPNProfile{UUID: uuid, Name: name, Status: status})
+		metric, ok := setting["ipv4"]["route-metric"].(int64)
+		if !ok {
+			metric = -1
+		}
+		profiles = append(profiles, VPNProfile{
+			UUID: uuid, Name: name, Status: status, Kind: kind,
+			FullTunnel: fullTunnel(setting), Metric: metric,
+		})
 	}
 	return profiles
 }
@@ -485,11 +512,11 @@ func (b *nmBackend) DisconnectVPN(uuid string) error {
 		return fmt.Errorf("services: list active NetworkManager connections: %w", err)
 	}
 	for _, connection := range active {
-		isVPN, err := connection.GetPropertyVPN()
+		kind, err := activeVPNKind(connection)
 		if err != nil {
-			return fmt.Errorf("services: read active NetworkManager connection type: %w", err)
+			return err
 		}
-		if !isVPN {
+		if kind == 0 {
 			continue
 		}
 		activeUUID, err := connection.GetPropertyUUID()

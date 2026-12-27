@@ -56,6 +56,8 @@ func (k *kernelBackend) Forget(string) error                      { return errKe
 func (k *kernelBackend) VPNProfiles() ([]VPNProfile, error)       { return nil, errKernelReadOnly }
 func (k *kernelBackend) ConnectVPN(string) error                  { return errKernelReadOnly }
 func (k *kernelBackend) DisconnectVPN(string) error               { return errKernelReadOnly }
+func (k *kernelBackend) SaveWireGuard(WireGuardProfile) error     { return errKernelReadOnly }
+func (k *kernelBackend) PrepareTunnel(string, int64) error        { return errKernelReadOnly }
 func (k *kernelBackend) Close() error                             { return nil }
 
 // Watch has nothing to subscribe to; PollInterval tells the service to read

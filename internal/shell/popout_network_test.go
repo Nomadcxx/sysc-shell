@@ -87,7 +87,9 @@ func (b *shellNetworkBackend) DisconnectVPN(uuid string) error {
 	}
 	return err
 }
-func (b *shellNetworkBackend) Forget(string) error { return nil }
+func (b *shellNetworkBackend) SaveWireGuard(services.WireGuardProfile) error { return nil }
+func (b *shellNetworkBackend) PrepareTunnel(string, int64) error             { return nil }
+func (b *shellNetworkBackend) Forget(string) error                           { return nil }
 func (b *shellNetworkBackend) Close() error {
 	b.mu.Lock()
 	b.closed++

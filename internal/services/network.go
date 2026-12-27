@@ -78,6 +78,16 @@ const (
 	VPNConnecting
 	VPNConnected
 	VPNDisconnecting
+	// VPNSilent is a tunnel that is up but whose server stopped answering.
+	VPNSilent
+)
+
+// VPNKind says which part of NetworkManager runs a profile.
+type VPNKind uint8
+
+const (
+	VPNPlugin VPNKind = iota + 1
+	VPNWireGuard
 )
 
 // VPNProfile contains only identity and runtime state. Stored credentials
@@ -86,6 +96,14 @@ type VPNProfile struct {
 	UUID   string
 	Name   string
 	Status VPNStatus
+	Kind   VPNKind
+	// FullTunnel is false for a profile that only reaches a private network.
+	FullTunnel bool
+	// Interface and Address are set while the profile is active.
+	Interface string
+	Address   string
+	// Metric is the IPv4 route metric, or -1 when the profile sets none.
+	Metric int64
 }
 
 // ManualSecurity is the supported security choice for a network entered by
@@ -153,6 +171,10 @@ type backend interface {
 	VPNProfiles() ([]VPNProfile, error)
 	ConnectVPN(uuid string) error
 	DisconnectVPN(uuid string) error
+	// SaveWireGuard adds a WireGuard profile, or replaces it by UUID.
+	SaveWireGuard(p WireGuardProfile) error
+	// PrepareTunnel readies a full WireGuard tunnel to come up beside another.
+	PrepareTunnel(uuid string, metric int64) error
 	// Watch reports readiness to re-read by sending on wake, until stop closes.
 	// It never sends state itself: one decode path, in the service.
 	Watch(wake chan<- struct{}, stop <-chan struct{}) error
@@ -500,6 +522,8 @@ func (unavailableBackend) Forget(string) error                          { return
 func (unavailableBackend) VPNProfiles() ([]VPNProfile, error)           { return nil, errNoNetworkManager }
 func (unavailableBackend) ConnectVPN(string) error                      { return errNoNetworkManager }
 func (unavailableBackend) DisconnectVPN(string) error                   { return errNoNetworkManager }
+func (unavailableBackend) SaveWireGuard(WireGuardProfile) error         { return errNoNetworkManager }
+func (unavailableBackend) PrepareTunnel(string, int64) error            { return errNoNetworkManager }
 func (unavailableBackend) Watch(chan<- struct{}, <-chan struct{}) error { return nil }
 func (unavailableBackend) Close() error                                 { return nil }
 
