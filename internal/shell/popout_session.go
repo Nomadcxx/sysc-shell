@@ -111,8 +111,26 @@ func sessionProfileIcon(name string) string {
 	return ""
 }
 
+// sessionProfileIconsFit reports whether every segment has room for its glyph
+// beside its whole label. A long label keeps its words and drops the glyphs.
+func sessionProfileIconsFit(h *PanelHost) bool {
+	m, n := h.metrics(), len(h.profiles)
+	room := h.place.Panel.W - 2*(m.PanelPadding+m.CardPadding) - (n-1)*sessionSegmentGap
+	if n == 0 || room <= 0 {
+		return true
+	}
+	need := 0
+	measure := h.measureText()
+	for _, name := range h.profiles {
+		w, _ := measure(h.tr("session.profile."+name, powerProfileLabel(name)), ui.TextAttrs{})
+		need = max(need, w+m.IconProfile+sessionSegmentContentGap+2*sessionSegmentPadding)
+	}
+	return need*n <= room
+}
+
 func sessionProfileCard(h *PanelHost) *ui.Node {
 	segments := make([]*ui.Node, 0, len(h.profiles))
+	icons := sessionProfileIconsFit(h)
 	for _, name := range h.profiles {
 		label := h.tr("session.profile."+name, powerProfileLabel(name))
 		selected := name == h.profileActive
@@ -125,7 +143,7 @@ func sessionProfileCard(h *PanelHost) *ui.Node {
 			icon = "check"
 		}
 		content := make([]*ui.Node, 0, 2)
-		if icon != "" {
+		if icon != "" && icons {
 			content = append(content, &ui.Node{
 				Kind: ui.KindIcon, Icon: icon, IconSize: h.theme.Metrics.IconProfile,
 			})

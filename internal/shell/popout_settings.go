@@ -2191,7 +2191,7 @@ func overlayIdleGets(r *Registry, locker string, entries []settings.Entry) []set
 				if settings.WhenIdleMode(c.Idle.Lock, snap.EnabledAtLogin()) == "nothing" {
 					return ""
 				}
-				return settings.WhenIdleDelay(c.Idle.Lock, snap.Timeout).String()
+				return settings.ConciseDuration(settings.WhenIdleDelay(c.Idle.Lock, snap.Timeout))
 			}
 		}
 	}

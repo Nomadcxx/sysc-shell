@@ -312,7 +312,7 @@ func TestLockSettingsShowsNewPresentationRows(t *testing.T) {
 			t.Fatalf("row for %s lacks label %q", action, label)
 		}
 	}
-	if n := findAction(h.root, "lockscreen-menu:clockstyle"); n == nil || !strings.HasPrefix(n.Children[0].Text, "Block ") {
+	if n := findAction(h.root, "lockscreen-menu:clockstyle"); n == nil || n.Text != "Block" && !strings.HasPrefix(n.Text, "Block ") {
 		t.Fatalf("clock style = %+v, want a readable name", n)
 	}
 	for _, action := range []string{"lockscreen-menu:backend", "lockscreen-menu:fps", "lockscreen-menu:clockstyle"} {

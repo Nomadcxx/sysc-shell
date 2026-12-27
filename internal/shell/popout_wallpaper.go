@@ -17,8 +17,8 @@ import (
 	"github.com/Nomadcxx/sysc-shell/internal/icons"
 	"github.com/Nomadcxx/sysc-shell/internal/platform/niri"
 	"github.com/Nomadcxx/sysc-shell/internal/platform/wayland"
+	"github.com/Nomadcxx/sysc-shell/internal/render"
 	"github.com/Nomadcxx/sysc-shell/internal/settings"
-
 	"github.com/Nomadcxx/sysc-shell/internal/theme"
 	"github.com/Nomadcxx/sysc-shell/internal/ui"
 	"github.com/Nomadcxx/sysc-shell/internal/wallpaper"
@@ -265,7 +265,11 @@ func wallpaperCombo(h *PanelHost, menu, value string, width int) *ui.Node {
 	if label == "" {
 		label = h.say("None")
 	}
-	n := wallpaperButton(h, "wallpaper-menu:"+menu, label+"  \u25be", false)
+	n := wallpaperButton(h, "wallpaper-menu:"+menu, label, false)
+	// The painter draws a combobox button as the closed menu it stands for,
+	// so every dropdown in the shell looks the same.
+	n.Role, n.Text, n.Children = "combobox", label, nil
+	n.Padding = h.metrics().ButtonPadding
 	n.Width = width
 	n.Height = wallpaperChromeH(h)
 	if h.wallpaperMenu == menu {
@@ -784,8 +788,8 @@ func wallpaperPaletteLabel(h *PanelHost) string {
 // wallpaperPaletteComboWidth holds the closed value whole. "Auto" names itself
 // in full, and other languages take more room than the fixed width.
 func wallpaperPaletteComboWidth(h *PanelHost) int {
-	w, _ := h.measureText()(h.say(wallpaperPaletteLabel(h))+"  \u25be", ui.TextAttrs{})
-	return max(h.textShare(wallpaperPaletteWidth), w+2*wallpaperControlPad)
+	w, _ := h.measureText()(h.say(wallpaperPaletteLabel(h)), ui.TextAttrs{})
+	return max(h.textShare(wallpaperPaletteWidth), w+2*h.metrics().ButtonPadding+render.MenuChevronRoom())
 }
 
 // wallpaperSegment is one exclusive choice inside a segmented control.

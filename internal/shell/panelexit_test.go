@@ -153,3 +153,24 @@ func TestSelectedFillKeepsItsColour(t *testing.T) {
 		t.Fatalf("selected fill %+v is close to grey: spread %d, want %d", fill, got, want)
 	}
 }
+
+// Three long profile names in one card keep their words over their glyphs.
+func TestLongProfileNamesDropTheirGlyphs(t *testing.T) {
+	t.Parallel()
+	reg := newPanelRegistry(t)
+	if err := reg.OpenPanel(PanelSession, 7, Trigger{BarEdge: "top", BarZone: 40, OutW: 1536, OutH: 864}); err != nil {
+		t.Fatal(err)
+	}
+	reg.mu.Lock()
+	defer reg.mu.Unlock()
+	h := reg.panelHosts[PanelSession]
+	h.profiles, h.profilesOK = []string{"power-saver", "balanced", "performance"}, true
+	h.place.Panel.W = 1200
+	if !sessionProfileIconsFit(h) {
+		t.Fatal("a wide card dropped its glyphs")
+	}
+	h.place.Panel.W = 300
+	if sessionProfileIconsFit(h) {
+		t.Fatal("a narrow card kept glyphs that cut its labels")
+	}
+}
