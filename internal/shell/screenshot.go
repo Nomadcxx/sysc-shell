@@ -21,6 +21,9 @@ const screenshotToastKey = "sysc-shell:screenshot"
 // through the shell's own selector. It returns once the capture has started;
 // the result is a toast.
 func (r *Registry) Screenshot(mode string) error {
+	r.mu.Lock()
+	r.finishPanelExitsLocked()
+	r.mu.Unlock()
 	switch mode {
 	case "screen", "window":
 		return r.stillScreenshot(mode)

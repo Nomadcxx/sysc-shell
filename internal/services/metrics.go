@@ -255,6 +255,10 @@ type Metrics struct {
 	done       chan struct{}
 	starts     int
 
+	// fresh is set when a source gains its first lease, so its reader sees a
+	// value now rather than after a whole interval.
+	fresh bool
+
 	rearm   chan struct{}
 	updates chan Snapshot
 }
@@ -288,6 +292,8 @@ func (m *Metrics) Acquire(sel Selector, interval time.Duration) (*Lease, error) 
 		m.gpuHistory = make(map[string]*ring)
 	}
 	before := m.finestLocked()
+	fresh := !m.sourceLeasedLocked(sel.Source)
+	m.fresh = m.fresh || fresh
 	lease := &Lease{metrics: m, selector: sel, boundary: interval}
 	if m.leases[sel] == nil {
 		m.leases[sel] = &leaseSet{}
@@ -299,7 +305,7 @@ func (m *Metrics) Acquire(sel Selector, interval time.Duration) (*Lease, error) 
 	switch {
 	case m.stop == nil:
 		m.startLocked()
-	case before != 0 && after < before:
+	case fresh || before != 0 && after < before:
 		select {
 		case m.rearm <- struct{}{}:
 		default:
@@ -438,6 +444,11 @@ type samplers struct {
 	process *metrics.ProcessSampler
 }
 
+// earlySamples are the delays before a newly leased source's first two samples.
+// The first lets a caller finish leasing its other sources; the second gives a
+// rate, which takes two readings, something to compare.
+var earlySamples = [...]time.Duration{30 * time.Millisecond, 250 * time.Millisecond}
+
 func (m *Metrics) run(stop, done chan struct{}) {
 	s := samplers{
 		cpu:     metrics.NewCPUSampler(),
@@ -457,14 +468,21 @@ func (m *Metrics) run(stop, done chan struct{}) {
 	// roughly 1,800 lines an hour for one permanently absent device.
 	var failing [sourceCount]bool
 
+	early := 0
 	for {
 		m.mu.Lock()
 		interval := m.finestLocked()
+		if m.fresh {
+			m.fresh, early = false, len(earlySamples)
+		}
 		m.mu.Unlock()
 		if interval <= 0 {
 			return
 		}
 
+		if early > 0 {
+			interval = min(interval, earlySamples[len(earlySamples)-early])
+		}
 		timer := time.NewTimer(interval)
 		select {
 		case <-stop:
@@ -474,6 +492,7 @@ func (m *Metrics) run(stop, done chan struct{}) {
 			// A shorter interval arrived; recompute the deadline.
 			timer.Stop()
 		case <-timer.C:
+			early = max(early-1, 0)
 			snap := m.collect(&s, &failing)
 			m.record(snap)
 			sendSnapshot(m.updates, snap)

@@ -137,6 +137,8 @@ type PanelHost struct {
 	// sizedScale is the text scale the panel was sized for, so a change while
 	// it is open resizes it before the larger text has to fit.
 	sizedScale int
+	// exiting marks a closed panel whose surface is still fading out.
+	exiting bool
 	// rect is the placed panel body in output coordinates, excluding joints.
 	rect   ui.Rect
 	root   *ui.Node
@@ -1513,6 +1515,8 @@ func (r *Registry) spawnPanelLocked(id PanelID, output uint32, trig Trigger, gen
 	// translucent one the doubled row would paint a darker line instead.
 	r.panelOverlapLocked(output, &place)
 
+	// Opening again retires the surface still fading out under this id.
+	delete(r.panelExits, panelExitKey{output, panelSurfaceID(id)})
 	openShield := !r.hasPanelOnOutputLocked(output)
 	r.panelOrder++
 	h := &PanelHost{
@@ -2413,6 +2417,8 @@ func (r *Registry) panelSpec(h *PanelHost, m Margins) *wayland.AuxSpec {
 	var blurRegion *ui.Rect
 	if r.cfg.Theme.BlurBehind && (material.Tone != render.ToneNone || !r.caps.Blur) {
 		blurRegion = &capture
+		// The capture must not hold a panel that is still fading out.
+		r.finishPanelExitsLocked()
 	}
 	return &wayland.AuxSpec{
 		ID:            panelSurfaceID(h.id),
@@ -2491,7 +2497,7 @@ func (r *Registry) panelSpec(h *PanelHost, m Margins) *wayland.AuxSpec {
 				r.mu.Lock()
 				defer r.mu.Unlock()
 				n := h.focused()
-				return n != nil && n.Kind == ui.KindTextField
+				return !h.exiting && n != nil && n.Kind == ui.KindTextField
 			},
 			IBeamAt: func(x, y float64) bool {
 				r.mu.Lock()
@@ -2517,13 +2523,16 @@ func (h *PanelHost) blurShape(r *Registry) []ui.Rect {
 	if !(h.place.Attached() && h.theme.Blur) && !(r.cfg.Theme.BlurBehind && r.caps.Blur) {
 		return nil
 	}
+	opacity, _, _ := h.panelReveal()
+	if opacity < panelBlurFloor {
+		return nil
+	}
 	w, hgt := h.logicalW, h.logicalH
 	if w <= 0 || hgt <= 0 {
 		w, hgt = h.surfaceSize()
 	}
 	shape := ui.SurfaceShape{Body: h.surfaceBody(w, hgt), Radius: h.surfaceRadius(), Scale: ui.Scale120(h.scale120)}
 	if h.place.Attached() {
-		opacity, _, _ := h.panelReveal()
 		j := h.place.Joints()
 		shape.AttachEdge = h.place.BarEdge
 		shape.JointLeft, shape.JointRight, shape.EdgeFillet = h.revealJoints(opacity)
@@ -3110,6 +3119,10 @@ func (h *PanelHost) render(blurBehind bool, pixels []byte, width, height, stride
 func (h *PanelHost) handle(r *Registry) func(wayland.Event) bool {
 	return func(e wayland.Event) (changed bool) {
 		held := r.lockPanelOwner()
+		if h.exiting {
+			r.unlockPanelOwner(held)
+			return false
+		}
 		defer func() {
 			if r.onboardingPending && r.panelHosts[PanelOnboarding] == nil {
 				r.tryOpenOnboardingLocked(0)
@@ -5834,7 +5847,7 @@ func (r *Registry) teardownPanelLocked(id PanelID) {
 	}
 	delete(r.panelHosts, id)
 	r.publishPanelsLocked()
-	r.sendAux(wayland.AuxRequest{Output: h.output, ID: panelSurfaceID(id)})
+	r.closePanelSurfaceLocked(h)
 	if !r.hasPanelOnOutputLocked(h.output) {
 		r.sendAux(wayland.AuxRequest{Output: h.output, ID: panelShieldSurfaceID(h.output)})
 		delete(r.panelShields, h.output)

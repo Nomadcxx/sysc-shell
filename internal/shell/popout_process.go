@@ -331,6 +331,10 @@ func processFooter(h *PanelHost, snapshot services.ProcessSnapshot, uid uint32) 
 			users++
 		}
 	}
+	if snapshot.CollectedAt.IsZero() && len(snapshot.Processes) == 0 && h.processStatus == "" {
+		// No sample yet: a count of zero would be a claim.
+		return &ui.Node{Kind: ui.KindText, Text: h.say("Loading…"), Tone: ui.ToneSubtle, TextRole: theme.RoleCaption, Height: h.metrics().Text(processFooterHeight)}
+	}
 	text := h.sayf("Total processes: %d (user: %d  system: %d)", len(snapshot.Processes), users, len(snapshot.Processes)-users)
 	tone := ui.ToneSubtle
 	if len(snapshot.Issues) > 0 {

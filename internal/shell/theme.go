@@ -775,12 +775,22 @@ func selectedPair(p Palette) (fill, ink Color) {
 		mix := func(a, b uint8) uint8 { return uint8((int(a)*(steps-i) + int(b)*i) / steps) }
 		got = theme.Color{R: mix(from.R, to.R), G: mix(from.G, to.G), B: mix(from.B, to.B), A: from.A}
 	}
+	if got != from && theme.ContrastRatio(to, rest) >= selectedContrast && saturation(got) < saturation(to)/2 {
+		// Opposite hues meet in grey, and a grey selection reads as a
+		// disabled control. The accent itself is the clear answer there.
+		got = to
+	}
 	got = theme.EnsureContrast(got, rest, selectedContrast)
 	label := theme.Color(p.OnSecondaryContainer)
 	if on := theme.Color(p.OnPrimary); theme.ContrastRatio(on, got) > theme.ContrastRatio(label, got) {
 		label = on
 	}
 	return Color(got), Color(theme.EnsureContrast(label, got, theme.TextContrast))
+}
+
+// saturation is how far a colour is from grey, by its channel spread.
+func saturation(c theme.Color) int {
+	return int(max(c.R, c.G, c.B)) - int(min(c.R, c.G, c.B))
 }
 
 // paletteRoles lays the palette out by paint role for nodes that name a role.

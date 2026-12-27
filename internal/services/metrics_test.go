@@ -696,3 +696,29 @@ func TestLeasedIsFalseForAnUnleasedSelector(t *testing.T) {
 		t.Fatal("a released selector still reports leased")
 	}
 }
+
+// A panel opening on a long interval must not sit empty for all of it.
+func TestAFirstLeaseSamplesAtOnce(t *testing.T) {
+	t.Parallel()
+	m := NewMetrics()
+	defer m.Close()
+	if _, err := m.Acquire(Selector{Source: SourceMemory}, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	for _, src := range []Source{SourceMemory, SourceProcess} {
+		if src == SourceProcess {
+			if _, err := m.Acquire(Selector{Source: src}, time.Hour); err != nil {
+				t.Fatal(err)
+			}
+		}
+		deadline := time.After(10 * time.Second)
+		for got := false; !got; {
+			select {
+			case snap := <-m.Updates():
+				got = src == SourceMemory && snap.Memory != nil || src == SourceProcess && snap.Processes != nil
+			case <-deadline:
+				t.Fatalf("source %d waited for its interval", src)
+			}
+		}
+	}
+}
