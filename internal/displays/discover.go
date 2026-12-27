@@ -59,7 +59,7 @@ func Discover(socket string) (Discovery, error) {
 		// the compositor never loads; an explicitly saved root still works.
 		kind := argvKind(argv)
 		return Discovery{Kind: kind, ReadOnly: true, Note: fmt.Sprintf(
-			"the shell may not read the compositor's environment, so its configuration file cannot be confirmed; set displays.%s in the shell configuration to name it",
+			"The shell cannot tell which configuration file the compositor loaded. To use this page, put that file's path in config.json as %q, under \"displays\".",
 			savedRootKey(kind))}, nil
 	}
 	if err != nil {

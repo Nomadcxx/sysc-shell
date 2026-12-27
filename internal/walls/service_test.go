@@ -47,12 +47,19 @@ func TestVerifyBuildIdentity(t *testing.T) {
 		{"accepted combined gate", buildInfo(clientPackage, previewGateRevision, false), clientPackage, []string{configGateRevision, previewGateRevision}, ""},
 		{"dirty", buildInfo(clientPackage, configGateRevision, true), clientPackage, []string{configGateRevision}, "modified"},
 		{"wrong package", buildInfo(daemonPackage, configGateRevision, false), clientPackage, []string{configGateRevision}, "package"},
-		{"unaccepted revision", buildInfo(clientPackage, "old-revision", false), clientPackage, []string{configGateRevision}, "revision"},
+		{"unaccepted revision", buildInfo(clientPackage, "old-revision", false), clientPackage, []string{configGateRevision}, "too old"},
+		{"later release", releaseInfo("v1.4.1"), clientPackage, []string{configGateRevision}, ""},
+		{"build after a release", releaseInfo("v1.4.2-0.20261127012316-b7736903dc7a"), clientPackage, []string{configGateRevision}, ""},
+		{"first supported release", releaseInfo("v1.1.1"), clientPackage, nil, ""},
+		{"before the first supported release", releaseInfo("v1.1.1-0.20261001000000-abcdefabcdef"), clientPackage, nil, "v1.1.1"},
+		{"old release", releaseInfo("v1.0.9"), clientPackage, nil, "install sysc-walls"},
+		{"next major", releaseInfo("v2.0.0"), clientPackage, nil, "install sysc-walls"},
+		{"unstamped", releaseInfo("(devel)"), clientPackage, nil, "install sysc-walls"},
 		{"missing metadata", &debug.BuildInfo{Path: clientPackage}, clientPackage, []string{configGateRevision}, "vcs.revision"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := verifyBuildIdentity(tt.info, tt.pkg, tt.revisions)
+			err := verifyBuildIdentity(tt.info, tt.pkg, tt.revisions, minPreviewRelease)
 			if tt.wantErr == "" && err != nil {
 				t.Fatalf("verifyBuildIdentity() error = %v", err)
 			}
@@ -511,7 +518,7 @@ func TestMissingDisplayDisablesPreviewOnly(t *testing.T) {
 	}
 }
 
-func TestReleasedToolchainEnablesApplyAndPreview(t *testing.T) {
+func TestReleasedToolchainOpensPreviewButNotApply(t *testing.T) {
 	home := t.TempDir()
 	paths := makeInstall(t, filepath.Join(t.TempDir(), "bin"), "sysc-walls-daemon", "sysc-walls-client", "sysc-walls-display")
 	identities := fakeIdentities(paths)
@@ -524,8 +531,8 @@ func TestReleasedToolchainEnablesApplyAndPreview(t *testing.T) {
 	}
 	service := newTestService(t, home, command, map[string]string{}, os.ReadFile, identities)
 	snap := waitSnapshot(t, service, func(s Snapshot) bool { return s.UnitKnown && s.ConfigKnown })
-	if !snap.CanApply || !snap.CanPreview {
-		t.Fatalf("qualified release toolchain rejected: %+v", snap)
+	if snap.CanApply || !snap.CanPreview {
+		t.Fatalf("released toolchain: want Preview open and Apply refused: %+v", snap)
 	}
 }
 
@@ -1361,5 +1368,32 @@ func TestConfigureIdleStopsRunningStaticUnit(t *testing.T) {
 	calls := command.callsCopy()
 	if len(calls) != 1 || fmt.Sprint(calls[0]) != fmt.Sprint(want) {
 		t.Fatalf("commands = %q, want %q", calls, want)
+	}
+}
+
+// releaseInfo is a clean client build that Go stamped with version.
+func releaseInfo(version string) *debug.BuildInfo {
+	info := buildInfo(clientPackage, "0000000000000000000000000000000000000000", false)
+	info.Main.Version = version
+	return info
+}
+
+// Clients before the batch change save only the first setting of a batch, so
+// they must not open Apply.
+func TestApplyNeedsAClientThatSavesEverySetting(t *testing.T) {
+	gates := []string{configGate, previewGate, batchGate}
+	for _, version := range []string{"v1.1.1", "v1.4.1", "v1.4.2-0.20261127012316-b7736903dc7a"} {
+		err := verifyBuildIdentity(releaseInfo(version), clientPackage, gates, minClientRelease)
+		if err == nil || !strings.Contains(err.Error(), version) || !strings.Contains(err.Error(), minClientRelease) {
+			t.Errorf("client %s: error = %v, want a refusal naming it and the release to install", version, err)
+		}
+	}
+	for _, version := range []string{"v1.4.2", "v1.5.0"} {
+		if err := verifyBuildIdentity(releaseInfo(version), clientPackage, gates, minClientRelease); err != nil {
+			t.Errorf("client %s: %v", version, err)
+		}
+	}
+	if err := verifyBuildIdentity(buildInfo(clientPackage, batchGate, false), clientPackage, gates, minClientRelease); err != nil {
+		t.Errorf("client at the batch change: %v", err)
 	}
 }
