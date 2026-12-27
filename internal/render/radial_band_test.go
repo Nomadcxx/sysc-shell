@@ -396,3 +396,23 @@ func countInk(c *Canvas, box ui.Rect) int {
 	}
 	return n
 }
+
+// A wide value in a panel ring keeps a gap from the ring itself.
+func TestWideGaugeValueClearsTheRing(t *testing.T) {
+	t.Parallel()
+	const size = 84
+	c := newTestCanvas(t, size, size)
+	n := &ui.Node{Kind: ui.KindRadialGauge, ValueText: "651.1M", Bounds: ui.Rect{W: size, H: size}}
+	style := capsuleStyle()
+	if err := paintRadialGauge(c, n, NewTextRenderer(mustTestFace(t)), style); err != nil {
+		t.Fatal(err)
+	}
+	// Just inside the 6px band, on the line the value sits on, nothing is drawn.
+	for _, x := range []int{8, 9, size - 10, size - 9} {
+		for y := size/2 - 6; y < size/2+6; y++ {
+			if got := pixelAt(t, c, x, y); got.A != 0 {
+				t.Fatalf("the value reaches the ring at %d,%d: %+v", x, y, got)
+			}
+		}
+	}
+}

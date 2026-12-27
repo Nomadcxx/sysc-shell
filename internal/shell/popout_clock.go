@@ -57,7 +57,7 @@ func clockTree(now time.Time, monthDelta int, th Theme, tr translateFunc) *ui.No
 	view := calendarMonth(now, monthDelta)
 	g := calendarGrid(view, now)
 	// The month sits between its arrows at one width, so they never move.
-	monthW := max(panelTargetSize(PanelClock).W-2*th.Metrics.PanelPadding-2*th.Metrics.CompactControl-2*theme.MarginM, 0)
+	monthW := max(th.Metrics.Text(panelTargetSize(PanelClock).W)-2*th.Metrics.PanelPadding-2*th.Metrics.CompactControl-2*theme.MarginM, 0)
 	header := dateText(tr, view, "month", "January 2006")
 	col := &ui.Node{Kind: ui.KindColumn, Gap: theme.MarginM, Padding: th.Metrics.PanelPadding, Children: []*ui.Node{
 		{Kind: ui.KindText, Text: now.Format("15:04"), Name: "time", TextRole: theme.RolePage},
@@ -71,7 +71,7 @@ func clockTree(now time.Time, monthDelta int, th Theme, tr translateFunc) *ui.No
 		}},
 	}}
 	// Seven columns and six gaps span the popout's padded width.
-	cellW := max((panelTargetSize(PanelClock).W-2*th.Metrics.PanelPadding-6*theme.MarginXS)/7, 0)
+	cellW := max((th.Metrics.Text(panelTargetSize(PanelClock).W)-2*th.Metrics.PanelPadding-6*theme.MarginXS)/7, 0)
 	weekdays := &ui.Node{Kind: ui.KindRow, Gap: theme.MarginXS}
 	for _, d := range strings.Fields(cardT(tr, "date.weekday_initials", "S M T W T F S")) {
 		weekdays.Children = append(weekdays.Children, calendarCell(cellW,
@@ -85,7 +85,7 @@ func clockTree(now time.Time, monthDelta int, th Theme, tr translateFunc) *ui.No
 			switch {
 			case cell.Today:
 				n.Action = "today"
-				n = calendarToday(n, cellW)
+				n = calendarToday(n, cellW, 0)
 			case !cell.InMonth:
 				n.Tone = ui.ToneSubtle
 			}
@@ -102,17 +102,18 @@ func clockSurfaceHeight(h *PanelHost) int {
 	longest := time.Date(2025, time.March, 1, 0, 0, 0, 0, time.UTC)
 	ht, err := ui.ContentHeight(clockTree(longest, 0, h.theme, h.tr), h.place.Panel.W, h.measureText())
 	if err != nil {
-		return panelTargetSize(PanelClock).H
+		return h.metrics().Text(panelTargetSize(PanelClock).H)
 	}
 	return ht
 }
 
 // calendarToday sets the day on a filled pill. Coloured digits alone were
-// easy to miss among thirty others.
-func calendarToday(day *ui.Node, cellW int) *ui.Node {
+// easy to miss among thirty others. pad is the pill's room around the digits,
+// where the row has any to give.
+func calendarToday(day *ui.Node, cellW, pad int) *ui.Node {
 	day.TextRole = theme.RoleLabel
-	return &ui.Node{Kind: ui.KindCapsule, Width: cellW, Fill: ui.FillAccent, Shape: ui.ShapeStadium, Children: []*ui.Node{
-		{Kind: ui.KindColumn, Width: cellW, Children: []*ui.Node{day}},
+	return &ui.Node{Kind: ui.KindCapsule, Width: cellW, Padding: pad, Fill: ui.FillAccent, Shape: ui.ShapeStadium, Children: []*ui.Node{
+		{Kind: ui.KindColumn, Width: cellW - 2*pad, Children: []*ui.Node{day}},
 	}}
 }
 

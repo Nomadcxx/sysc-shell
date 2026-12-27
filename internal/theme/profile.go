@@ -174,6 +174,29 @@ type Metrics struct {
 	// MenuItem is one menu row: Material's 48 at default, moving 4 px a
 	// density step, the steps Material's own density scale takes.
 	MenuItem int
+	// TextScale is the font scale these sizes were grown for, in percent. Zero
+	// and anything up to 100 mean the density row as it stands.
+	TextScale int
+}
+
+// ForText grows the controls that hold a line of text with a font scale over
+// 100, so larger text has a control to sit in. Spacing, icons and the bar keep
+// the density's sizes, and a smaller scale leaves every control its size.
+func (m Metrics) ForText(scale int) Metrics {
+	m.TextScale = min(scale, FontScaleMax)
+	m.InputHeight, m.TabHeight = m.Text(m.InputHeight), m.Text(m.TabHeight)
+	m.CompactControl, m.StandardControl = m.Text(m.CompactControl), m.Text(m.StandardControl)
+	m.MenuItem = m.Text(m.MenuItem)
+	return m
+}
+
+// Text grows a fixed dimension that holds text by the font scale. Whatever is
+// measured around text at the normal size goes through it.
+func (m Metrics) Text(n int) int {
+	if m.TextScale <= 100 {
+		return n
+	}
+	return (n*m.TextScale + 50) / 100
 }
 
 // metrics is the density table, re-based onto the reference's five rows.

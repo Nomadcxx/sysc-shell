@@ -548,6 +548,8 @@ func TestOnboardingUsesConfiguredBlurPath(t *testing.T) {
 		t.Fatal("translucent onboarding frame is advertised as opaque, hiding its captured blur")
 	}
 	reg.caps.Blur = true
+	// Blur follows the panel in, so the panel has to have arrived.
+	h.anim.Reset(panelSurfaceID(h.id), animVisible)
 	if shape := h.blurShape(reg); len(shape) == 0 {
 		t.Fatal("compositor blur shape is empty while blur-behind is enabled")
 	}

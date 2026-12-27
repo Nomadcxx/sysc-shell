@@ -17,8 +17,8 @@ import (
 	"github.com/Nomadcxx/sysc-shell/internal/icons"
 	"github.com/Nomadcxx/sysc-shell/internal/platform/niri"
 	"github.com/Nomadcxx/sysc-shell/internal/platform/wayland"
+	"github.com/Nomadcxx/sysc-shell/internal/render"
 	"github.com/Nomadcxx/sysc-shell/internal/settings"
-
 	"github.com/Nomadcxx/sysc-shell/internal/theme"
 	"github.com/Nomadcxx/sysc-shell/internal/ui"
 	"github.com/Nomadcxx/sysc-shell/internal/wallpaper"
@@ -252,9 +252,9 @@ const wallpaperCompactBelow = 960
 func wallpaperChromeOf(h *PanelHost) wallpaperChrome {
 	m := h.theme.Metrics
 	if h.place.Panel.H > 0 && h.place.Panel.H < wallpaperCompactBelow {
-		return wallpaperChrome{headerH: 48, control: m.CompactControl, cardPad: 8, footerH: 40}
+		return wallpaperChrome{headerH: m.Text(48), control: m.CompactControl, cardPad: 8, footerH: m.Text(40)}
 	}
-	return wallpaperChrome{headerH: 56, control: m.StandardControl, cardPad: 12, footerH: 48}
+	return wallpaperChrome{headerH: m.Text(56), control: m.StandardControl, cardPad: 12, footerH: m.Text(48)}
 }
 
 // wallpaperCombo is a closed dropdown: the current value and a chevron. It is
@@ -265,7 +265,11 @@ func wallpaperCombo(h *PanelHost, menu, value string, width int) *ui.Node {
 	if label == "" {
 		label = h.say("None")
 	}
-	n := wallpaperButton(h, "wallpaper-menu:"+menu, label+"  \u25be", false)
+	n := wallpaperButton(h, "wallpaper-menu:"+menu, label, false)
+	// The painter draws a combobox button as the closed menu it stands for,
+	// so every dropdown in the shell looks the same.
+	n.Role, n.Text, n.Children = "combobox", label, nil
+	n.Padding = h.metrics().ButtonPadding
 	n.Width = width
 	n.Height = wallpaperChromeH(h)
 	if h.wallpaperMenu == menu {
@@ -285,15 +289,15 @@ func wallpaperOptionList(h *PanelHost, opts []wallpaperOption) *ui.Node {
 	return &ui.Node{
 		Kind:       ui.KindVirtualList,
 		ItemCount:  len(opts),
-		ItemHeight: wallpaperOptionRowH,
-		Height:     visible * wallpaperOptionRowH,
+		ItemHeight: h.metrics().Text(wallpaperOptionRowH),
+		Height:     visible * h.metrics().Text(wallpaperOptionRowH),
 		Item: func(row int) *ui.Node {
 			if row < 0 || row >= len(opts) {
 				return &ui.Node{Kind: ui.KindRow}
 			}
 			opt := opts[row]
 			n := wallpaperButton(h, opt.action, opt.label, opt.selected)
-			n.Height = wallpaperOptionRowH
+			n.Height = h.metrics().Text(wallpaperOptionRowH)
 			return &ui.Node{Kind: ui.KindRow, Children: []*ui.Node{n}}
 		},
 	}
@@ -552,6 +556,17 @@ const wallpaperHairline = 1
 // wallpaperLabelW is the width of a controls-card label column.
 const wallpaperLabelW = 76
 
+// wallpaperLabelWidth widens the label column to the longer of its two labels,
+// which a larger text size or another language can push past the fixed width.
+func wallpaperLabelWidth(h *PanelHost) int {
+	measure := h.measureText()
+	mono := ui.TextAttrs{Role: theme.RoleMono}
+	slashes, _ := measure("//", mono)
+	display, _ := measure(h.say("display"), mono)
+	find, _ := measure(h.say("find"), mono)
+	return max(wallpaperLabelW, slashes+theme.MarginXS+max(display, find))
+}
+
 // wallpaperPinned is a row whose right group is pinned to the right edge.
 func wallpaperPinned(height int, left, right []*ui.Node) *ui.Node {
 	return &ui.Node{
@@ -610,7 +625,7 @@ func wallpaperControls(h *PanelHost, inner int) *ui.Node {
 	if outputW == 0 {
 		outputW, _ = measure(output.Text, ui.TextAttrs{Role: theme.RoleMono})
 	}
-	nowW := max(width-wallpaperLabelW-outputW-actionsW-3*wallpaperGridGap, 0)
+	nowW := max(width-wallpaperLabelWidth(h)-outputW-actionsW-3*wallpaperGridGap, 0)
 	now := &ui.Node{
 		Kind: ui.KindRow, Gap: theme.MarginXS, Height: c.control,
 		Children: []*ui.Node{
@@ -621,7 +636,7 @@ func wallpaperControls(h *PanelHost, inner int) *ui.Node {
 		},
 	}
 	display := wallpaperPinned(c.control,
-		[]*ui.Node{wallpaperLabel(h.say("display"), wallpaperLabelW, c.control), output, now}, actions)
+		[]*ui.Node{wallpaperLabel(h.say("display"), wallpaperLabelWidth(h), c.control), output, now}, actions)
 
 	// Row two: search, kind filter, folder, and Up once below a root.
 	filters := []struct {
@@ -637,12 +652,18 @@ func wallpaperControls(h *PanelHost, inner int) *ui.Node {
 		segments = append(segments, wallpaperSegment(h,
 			fmt.Sprintf("wallpaper-filter:%d", f.value), h.say(f.label), f.value == h.wallpaperFilter))
 	}
+	filterW := h.textShare(wallpaperFilterWidth)
+	for _, f := range filters {
+		// Segments share the width equally, so the longest label sets it.
+		w, _ := measure(h.say(f.label), ui.TextAttrs{})
+		filterW = max(filterW, len(filters)*(w+2*wallpaperControlPad)+(len(filters)-1)*theme.MarginXXS)
+	}
 	show := &ui.Node{
 		Kind: ui.KindSegmented, Key: "wallpaper-filter", Gap: theme.MarginXXS,
-		Width: wallpaperFilterWidth, Height: c.control, Children: segments,
+		Width: filterW, Height: c.control, Children: segments,
 	}
-	tail := []*ui.Node{show, wallpaperCombo(h, "folder", wallpaperFolderLabel(h), wallpaperFolderWidth)}
-	used := wallpaperLabelW + wallpaperFilterWidth + wallpaperFolderWidth + 3*wallpaperGridGap
+	tail := []*ui.Node{show, wallpaperCombo(h, "folder", wallpaperFolderLabel(h), h.textShare(wallpaperFolderWidth))}
+	used := wallpaperLabelWidth(h) + filterW + h.textShare(wallpaperFolderWidth) + 3*wallpaperGridGap
 	if h.wallpaperSnap.Library != nil {
 		if _, ok := h.wallpaperSnap.Library.Parent(h.wallpaperDir); ok {
 			up := wallpaperButton(h, "wallpaper-up", h.say("Up"), false)
@@ -659,7 +680,7 @@ func wallpaperControls(h *PanelHost, inner int) *ui.Node {
 	field.Width = max(width-used, 0)
 	find := &ui.Node{
 		Kind: ui.KindRow, Gap: wallpaperGridGap, Height: c.control,
-		Children: append([]*ui.Node{wallpaperLabel(h.say("find"), wallpaperLabelW, c.control), field}, tail...),
+		Children: append([]*ui.Node{wallpaperLabel(h.say("find"), wallpaperLabelWidth(h), c.control), field}, tail...),
 	}
 
 	sep := &ui.Node{Kind: ui.KindSeparator, Height: wallpaperHairline}
@@ -733,7 +754,7 @@ func wallpaperOutputSelect(h *PanelHost, prefix string) *ui.Node {
 	}
 	return &ui.Node{
 		Kind: ui.KindSegmented, Key: strings.TrimSuffix(prefix, ":"), Gap: theme.MarginXXS,
-		Width: wallpaperOutputWidth, Height: ch, Children: segments,
+		Width: h.textShare(wallpaperOutputWidth), Height: ch, Children: segments,
 	}
 }
 
@@ -762,6 +783,13 @@ func wallpaperPaletteLabel(h *PanelHost) string {
 		return h.wallpaperPaletteSeed
 	}
 	return wallpaperAutoPalette
+}
+
+// wallpaperPaletteComboWidth holds the closed value whole. "Auto" names itself
+// in full, and other languages take more room than the fixed width.
+func wallpaperPaletteComboWidth(h *PanelHost) int {
+	w, _ := h.measureText()(h.say(wallpaperPaletteLabel(h)), ui.TextAttrs{})
+	return max(h.textShare(wallpaperPaletteWidth), w+2*h.metrics().ButtonPadding+render.MenuChevronRoom())
 }
 
 // wallpaperSegment is one exclusive choice inside a segmented control.
@@ -809,15 +837,17 @@ type wallpaperGrid struct {
 	// keyW and keyH are the thumbnail box in physical pixels: the size a
 	// preview is decoded to, so the painter never scales it up.
 	keyW, keyH int
+	// captionH is the tile's name line.
+	captionH int
 }
 
-func wallpaperGridFor(width int) wallpaperGrid {
+func wallpaperGridFor(width, captionH int) wallpaperGrid {
 	tileW := max((width-wallpaperScrollStrip-(wallpaperColumns-1)*wallpaperColGap)/wallpaperColumns, 2*wallpaperTilePad+1)
 	thumbW := tileW - 2*wallpaperTilePad
 	thumbH := max(thumbW*wallpaper.ThumbHeight/wallpaper.ThumbWidth, 1)
-	tileH := 2*wallpaperTilePad + thumbH + wallpaperTileInnerGap + wallpaperTileCaptionH
+	tileH := 2*wallpaperTilePad + thumbH + wallpaperTileInnerGap + captionH
 	return wallpaperGrid{tileW: tileW, tileH: tileH, thumbW: thumbW, thumbH: thumbH, pitch: tileH + wallpaperRowGap,
-		keyW: thumbW, keyH: thumbH}
+		keyW: thumbW, keyH: thumbH, captionH: captionH}
 }
 
 // wallpaperDither sizes the decoding texture to the thumbnail box: a sparse
@@ -845,7 +875,7 @@ func wallpaperDither(h *PanelHost, g wallpaperGrid) ([]string, int) {
 
 // wallpaperGridOf is the grid for this host's panel width.
 func wallpaperGridOf(h *PanelHost) wallpaperGrid {
-	g := wallpaperGridFor(max(h.place.Panel.W-2*wallpaperPadding, 0))
+	g := wallpaperGridFor(max(h.place.Panel.W-2*wallpaperPadding, 0), h.metrics().Text(wallpaperTileCaptionH))
 	if s := ui.Scale120(h.scale120); s.Valid() {
 		g.keyW, g.keyH = s.Physical(g.thumbW), s.Physical(g.thumbH)
 	}
@@ -892,8 +922,8 @@ func wallpaperTile(r *Registry, h *PanelHost, g wallpaperGrid, entry wallpaper.E
 		thumb = wallpaperVideoTag(g, thumb)
 	}
 
-	caption := &ui.Node{Kind: ui.KindRow, Gap: theme.MarginXS, Height: wallpaperTileCaptionH}
-	name := &ui.Node{Kind: ui.KindText, Text: wallpaperCaption(entry), MaxWidth: g.thumbW, Height: wallpaperTileCaptionH}
+	caption := &ui.Node{Kind: ui.KindRow, Gap: theme.MarginXS, Height: g.captionH}
+	name := &ui.Node{Kind: ui.KindText, Text: wallpaperCaption(entry), MaxWidth: g.thumbW, Height: g.captionH}
 	caption.Children = []*ui.Node{name}
 	if tag := wallpaperAppliedTag(h, entry); tag != "" {
 		chip := &ui.Node{Kind: ui.KindText, Text: tag, Name: "Applied", TextRole: theme.RoleMono, Tone: ui.ToneAccent}
@@ -969,7 +999,7 @@ func wallpaperCorners(g wallpaperGrid) *ui.Node {
 	inner := g.tileH - 2*wallpaperTilePad
 	return &ui.Node{Kind: ui.KindColumn, Height: inner, Children: []*ui.Node{
 		pair("\u250c", "\u2510"),
-		{Kind: ui.KindColumn, Height: max(inner-2*wallpaperTileCaptionH, 0)},
+		{Kind: ui.KindColumn, Height: max(inner-2*g.captionH, 0)},
 		pair("\u2514", "\u2518"),
 	}}
 }
@@ -1080,7 +1110,7 @@ func wallpaperBanners(r *Registry, h *PanelHost) []*ui.Node {
 		if text == "" {
 			return
 		}
-		out = append(out, &ui.Node{Kind: ui.KindText, Text: text, Tone: tone, Height: wallpaperCaptionH})
+		out = append(out, &ui.Node{Kind: ui.KindText, Text: text, Tone: tone, Height: h.metrics().Text(wallpaperCaptionH)})
 	}
 	// A held background means no service, no library, and no assignment. The
 	// only copy of the reason used to live on the Lock Screen page.
@@ -1141,7 +1171,7 @@ func wallpaperFooter(h *PanelHost, inner int) *ui.Node {
 	}
 	right := []*ui.Node{
 		wallpaperLabel(h.say("theme"), 0, c.control),
-		wallpaperCombo(h, "palette", h.say(wallpaperPaletteLabel(h)), wallpaperPaletteWidth),
+		wallpaperCombo(h, "palette", h.say(wallpaperPaletteLabel(h)), wallpaperPaletteComboWidth(h)),
 		{Kind: ui.KindRow, Height: c.control, Children: []*ui.Node{
 			{Kind: ui.KindText, Text: "[", TextRole: theme.RoleMono, Tone: ui.ToneSubtle},
 			engine,

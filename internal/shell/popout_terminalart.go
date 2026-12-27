@@ -15,13 +15,17 @@ const (
 	artColumns = 3
 	artCardW   = 196
 	artCardH   = 56
-	artInnerW  = artColumns*artCardW + (artColumns-1)*wallpaperGridGap
 	// artPaletteMenu keys the palette dropdown in h.menus and is its action.
 	artPaletteMenu = "art-palette"
 	// artGridKey keys the effects grid so its scroll survives the rebuild
 	// every wallpaper snapshot causes.
 	artGridKey = "art-grid"
 )
+
+// artInnerWidth is the grid's width: its cards and the gaps between them.
+func artInnerWidth(h *PanelHost) int {
+	return artColumns*h.textShare(artCardW) + (artColumns-1)*wallpaperGridGap
+}
 
 // terminalArtTree is the Terminal Art panel: sysc-Go effects on the wallpaper
 // layer. It reads the same wallpaper service snapshot as the Wallpaper panel
@@ -39,7 +43,7 @@ func terminalArtTree(r *Registry, h *PanelHost) *ui.Node {
 	if h.wallpaperSnap.Caps.Terminal && len(effects) > 0 {
 		children = append(children, artEffectsHeader(h, len(effects)))
 		if e := h.set.ByPath("terminal-art.blur"); e != nil {
-			row := settingsEntryRow(h, *e, artInnerW)
+			row := settingsEntryRow(h, *e, artInnerWidth(h))
 			row.Height = 2 * h.metrics().StandardControl
 			settingsDimTerminalBlur(h, r, row)
 			children = append(children, row)
@@ -50,13 +54,13 @@ func terminalArtTree(r *Registry, h *PanelHost) *ui.Node {
 		}
 		grid := &ui.Node{
 			Kind: ui.KindScroll, Key: artGridKey, Gap: wallpaperGridGap,
-			Height: max(h.place.Panel.H-2*wallpaperPadding-used, artCardH),
+			Height: max(h.place.Panel.H-2*wallpaperPadding-used, h.metrics().Text(artCardH)),
 		}
 		if prev := keyedScroll(h.root, artGridKey); prev != nil {
 			grid.ScrollOffset = prev.ScrollOffset
 		}
 		for start := 0; start < len(effects); start += artColumns {
-			row := &ui.Node{Kind: ui.KindRow, Gap: wallpaperGridGap, Height: artCardH}
+			row := &ui.Node{Kind: ui.KindRow, Gap: wallpaperGridGap, Height: h.metrics().Text(artCardH)}
 			for i := start; i < min(start+artColumns, len(effects)); i++ {
 				row.Children = append(row.Children, artCard(h, effects[i], i))
 			}
@@ -90,10 +94,10 @@ func artHeader(h *PanelHost) *ui.Node {
 
 // artNowPlaying is a section heading and one row per selected output.
 func artNowPlaying(h *PanelHost) []*ui.Node {
-	out := []*ui.Node{artSectionLabel(h.say("Now playing"))}
+	out := []*ui.Node{artSectionLabel(h, h.say("Now playing"))}
 	targets := wallpaperTargets(h)
 	if len(targets) == 0 {
-		return append(out, &ui.Node{Kind: ui.KindText, Text: h.say("No outputs"), Tone: ui.ToneSubtle, Height: wallpaperCaptionH})
+		return append(out, &ui.Node{Kind: ui.KindText, Text: h.say("No outputs"), Tone: ui.ToneSubtle, Height: h.metrics().Text(wallpaperCaptionH)})
 	}
 	// Every row's connector takes the widest one's width, so the details
 	// start in one column.
@@ -104,8 +108,8 @@ func artNowPlaying(h *PanelHost) []*ui.Node {
 	return out
 }
 
-func artSectionLabel(text string) *ui.Node {
-	return &ui.Node{Kind: ui.KindText, Text: text, TextRole: theme.RoleLabel, Tone: ui.ToneSubtle, Height: wallpaperCaptionH}
+func artSectionLabel(h *PanelHost, text string) *ui.Node {
+	return &ui.Node{Kind: ui.KindText, Text: text, TextRole: theme.RoleLabel, Tone: ui.ToneSubtle, Height: h.metrics().Text(wallpaperCaptionH)}
 }
 
 // artPlayingRow says what one output shows and offers only the controls its
@@ -209,7 +213,7 @@ func artPaletteControl(h *PanelHost) *ui.Node {
 	n.Action = artPaletteMenu
 	n.Name = "Palette"
 	n.Padding = theme.MarginXS
-	n.Width = wallpaperPaletteWidth
+	n.Width = h.textShare(wallpaperPaletteWidth)
 	n.Height = h.theme.Metrics.StandardControl
 	return n
 }
@@ -259,7 +263,7 @@ func artBanners(r *Registry, h *PanelHost) []*ui.Node {
 	var out []*ui.Node
 	add := func(text string) {
 		if text != "" {
-			out = append(out, &ui.Node{Kind: ui.KindText, Text: text, Tone: ui.ToneError, Height: wallpaperCaptionH, MaxWidth: artInnerW})
+			out = append(out, &ui.Node{Kind: ui.KindText, Text: text, Tone: ui.ToneError, Height: h.metrics().Text(wallpaperCaptionH), MaxWidth: artInnerWidth(h)})
 		}
 	}
 	if !h.wallpaperSnap.Caps.Terminal {
@@ -292,16 +296,16 @@ func artRunningOn(h *PanelHost, id string) []string {
 }
 
 func artCard(h *PanelHost, id string, index int) *ui.Node {
-	lines := []*ui.Node{{Kind: ui.KindText, Text: id, MaxWidth: artCardW - 2*theme.MarginS}}
+	lines := []*ui.Node{{Kind: ui.KindText, Text: id, MaxWidth: h.textShare(artCardW) - 2*theme.MarginS}}
 	card := &ui.Node{
 		Kind: ui.KindCapsule, Fill: ui.FillContainerHigh,
-		Width: artCardW, Height: artCardH, Padding: theme.MarginS,
+		Width: h.textShare(artCardW), Height: h.metrics().Text(artCardH), Padding: theme.MarginS,
 		Action: "art-apply:" + id, Name: id, Role: "button", Focusable: true,
 	}
 	if on := artRunningOn(h, id); len(on) > 0 {
 		lines = append(lines, &ui.Node{
 			Kind: ui.KindText, Text: "on " + strings.Join(on, ", "), TextRole: theme.RoleCaption,
-			Tone: ui.ToneAccent, MaxWidth: artCardW - 2*theme.MarginS,
+			Tone: ui.ToneAccent, MaxWidth: h.textShare(artCardW) - 2*theme.MarginS,
 		})
 		card.Stroke = wallpaperSelectedStroke
 		card.StrokeFill = ui.FillAccent
@@ -471,18 +475,18 @@ func terminalArtSettingsTree(r *Registry, h *PanelHost) *ui.Node {
 	}
 	var rows []*ui.Node
 	if !caps.Terminal {
-		rows = append(rows, &ui.Node{Kind: ui.KindText, Text: artUnavailable(r), Tone: ui.ToneError, Height: wallpaperCaptionH})
+		rows = append(rows, &ui.Node{Kind: ui.KindText, Text: artUnavailable(r), Tone: ui.ToneError, Height: h.metrics().Text(wallpaperCaptionH)})
 	} else {
 		effects := len(caps.Catalog.Effects)
 		rows = append(rows, &ui.Node{
 			Kind: ui.KindText, Text: "sysc-terminal \u00b7 sysc-Go \u00b7 " + sayCount(h.say, effects, "1 effect", "%d effects"),
-			Role: "status", Height: wallpaperCaptionH,
+			Role: "status", Height: h.metrics().Text(wallpaperCaptionH),
 		})
 		palette := h.draft.TerminalArt.Palette
 		if !slices.Contains(caps.Catalog.Themes, palette) && len(caps.Catalog.Themes) > 0 {
 			palette = caps.Catalog.Themes[0]
 		}
-		combo := wallpaperCombo(h, "default", palette, wallpaperPaletteWidth)
+		combo := wallpaperCombo(h, "default", palette, h.textShare(wallpaperPaletteWidth))
 		combo.Action = "art-menu:default"
 		rows = append(rows, &ui.Node{
 			Kind: ui.KindRow, Gap: wallpaperGridGap, Height: wallpaperChromeH(h),

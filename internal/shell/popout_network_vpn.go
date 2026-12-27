@@ -199,7 +199,7 @@ func vpnHeaderCard(h *PanelHost, v vpnView, snap services.Snapshot, m theme.Metr
 		Kind: ui.KindToggle, Value: toggleValue(v.current != nil || waiting),
 		Action: "network-vpn-power", Name: cardT(tr, "net.vpn.title", "VPN"), Role: "switch", Focusable: true,
 	}
-	figures := networkFigures(cardT(tr, "net.vpn.address", "VPN address"), address, iface, snap, tr, networkFigureWidth(m))
+	figures := networkFigures(cardT(tr, "net.vpn.address", "VPN address"), address, iface, snap, tr, networkFigureWidth(m), m)
 	return networkStatusCard(h, icon, title, detail, power, figures, m)
 }
 
@@ -577,7 +577,7 @@ func vpnOtherHeading(h *PanelHost, m theme.Metrics) *ui.Node {
 func vpnSignInCard(h *PanelHost, m theme.Metrics) *ui.Node {
 	tr := hostT(h)
 	place := serverPlace(*h.vpnSignIn)
-	width := max(panelTargetSize(PanelNetwork).W-2*m.PanelPadding-2*m.CardPadding, 1)
+	width := max(m.Text(panelTargetSize(PanelNetwork).W)-2*m.PanelPadding-2*m.CardPadding, 1)
 	if h.vpnUser == nil {
 		h.vpnUser = ui.NewField("")
 	}

@@ -56,6 +56,7 @@ func TestMaterialOffKeepsTheCompositorPath(t *testing.T) {
 	if spec.BackdropSharp {
 		t.Error("material off: the sharp capture was requested as well")
 	}
+	settleHostAnimation(reg, reg.panelHosts[PanelSettings])
 	if shape := spec.Callbacks.BlurShape(); len(shape) == 0 {
 		t.Error("material off: the compositor blur path is gone")
 	}

@@ -7,6 +7,7 @@ import (
 	metrics "github.com/Nomadcxx/sysc-metrics"
 
 	"github.com/Nomadcxx/sysc-shell/internal/services"
+	"github.com/Nomadcxx/sysc-shell/internal/theme"
 	"github.com/Nomadcxx/sysc-shell/internal/ui"
 )
 
@@ -114,7 +115,7 @@ func TestMonitorPageDashesAGPUWithoutAValidSample(t *testing.T) {
 
 	// A stale ring is not a valid reading for this sample and must not draw.
 	sel := services.Selector{Source: services.SourceGPU, Subject: "10de:2808"}
-	row := ccMonGPURow(r.sample, map[services.Selector][]float64{sel: {0.4, 0.8}}, false)
+	row := ccMonGPURow(theme.Metrics{}, r.sample, map[services.Selector][]float64{sel: {0.4, 0.8}}, false)
 	var graphs []*ui.Node
 	collectByKind(row, ui.KindGraph, &graphs)
 	if len(graphs) != 1 || !graphs[0].Absent || len(graphs[0].Values) != 0 {
@@ -150,7 +151,7 @@ func TestMonitorTemperatureUsesEitherSensorAndWorstTone(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			row := ccMonTemperatureRow(tt.snap, nil)
+			row := ccMonTemperatureRow(theme.Metrics{}, tt.snap, nil)
 			value := findByName(row, "Temperature reading")
 			if value == nil || value.Text != tt.want || value.Tone != tt.tone {
 				t.Fatalf("temperature = %+v, want %q with tone %v", value, tt.want, tt.tone)
@@ -165,7 +166,7 @@ func TestMonitorGPURowShowsVRAMOnlyWhenValid(t *testing.T) {
 	withVRAM := services.Snapshot{GPU: &metrics.GPUSnapshot{GPUs: []metrics.GPU{{
 		PCIID: "10de:2808", Name: name, VRAM: metrics.Capacity{UsedBytes: used, TotalBytes: total}, VRAMValid: true,
 	}}}}
-	caption := renderText(ccMonGPURow(withVRAM, nil, false))
+	caption := renderText(ccMonGPURow(theme.Metrics{}, withVRAM, nil, false))
 	if !strings.Contains(caption, name) || !strings.Contains(caption, formatBytes(float64(used))+" / "+formatBytes(float64(total))) {
 		t.Fatalf("GPU caption = %q, want name and VRAM used / total", caption)
 	}
@@ -173,7 +174,7 @@ func TestMonitorGPURowShowsVRAMOnlyWhenValid(t *testing.T) {
 	withoutVRAM := services.Snapshot{GPU: &metrics.GPUSnapshot{GPUs: []metrics.GPU{{
 		PCIID: "10de:2808", Name: name,
 	}}}}
-	caption = renderText(ccMonGPURow(withoutVRAM, nil, false))
+	caption = renderText(ccMonGPURow(theme.Metrics{}, withoutVRAM, nil, false))
 	if !strings.Contains(caption, name) || strings.Contains(caption, "/") {
 		t.Fatalf("GPU caption without VRAM = %q, want name only", caption)
 	}

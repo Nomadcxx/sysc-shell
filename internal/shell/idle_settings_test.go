@@ -199,7 +199,7 @@ func TestSettingsAfterIdleApply(t *testing.T) {
 			t.Fatalf("After idle = %q, want screensaver without waiting for Updates()", selectedIdleAfter(h))
 		}
 		delay := findNode(h.root, func(n *ui.Node) bool { return n.Action == "set:idle.delay" })
-		wantDelay := settings.WhenIdleDelay(0, r.wallsSnapshot.Timeout).String()
+		wantDelay := settings.ConciseDuration(settings.WhenIdleDelay(0, r.wallsSnapshot.Timeout))
 		if delay == nil || delay.Text != wantDelay {
 			got := ""
 			if delay != nil {

@@ -161,7 +161,7 @@ func mediaPlayerRows(state services.MediaState, players []services.Player, m the
 		row := &ui.Node{
 			Kind: ui.KindButton, Action: "media:player:" + player.Bus, Name: name,
 			Role: "button", Focusable: true, Height: m.StandardControl,
-			Shape: ui.ShapeSmall, PinEnd: true,
+			Shape: ui.ShapeSmall, PinEnd: true, Padding: m.ButtonPadding,
 			Children: []*ui.Node{{Kind: ui.KindRow, Gap: theme.MarginM, PinEnd: true,
 				Children: rowChildren}},
 		}

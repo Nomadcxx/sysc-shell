@@ -133,3 +133,49 @@ func TestFieldTextStaysInsideItsScrollView(t *testing.T) {
 		}
 	}
 }
+
+// A focused empty field shows guidance, not text being typed, so a long one
+// ends in an ellipsis instead of being cut by the well.
+func TestFocusedPlaceholderEllipsizes(t *testing.T) {
+	t.Parallel()
+	const w, h = 120, 40
+	paint := func(editing bool) []byte {
+		c := newTestCanvas(t, w, h)
+		n := &ui.Node{Kind: ui.KindTextField, Placeholder: "Search applications by name", Padding: 8,
+			Bounds: ui.Rect{W: w, H: h}, Editing: editing}
+		style := capsuleStyle()
+		style.Body = ui.Rect{W: w, H: h}
+		style.OutlineVariant = style.Outline
+		if err := Paint(c, &ui.Node{Kind: ui.KindRow, Children: []*ui.Node{n}}, NewTextRenderer(mustTestFace(t)), style); err != nil {
+			t.Fatal(err)
+		}
+		return c.Pix
+	}
+	idle, focused := paint(false), paint(true)
+	// Past the caret at the left edge, the two must read the same.
+	for y := range h {
+		for x := 12; x < w; x++ {
+			i := (y*w + x) * 4
+			if string(idle[i:i+4]) != string(focused[i:i+4]) {
+				t.Fatalf("guidance changes with focus at %d,%d", x, y)
+			}
+		}
+	}
+}
+
+// Every closed dropdown looks the same, whoever lays out its list.
+func TestComboboxButtonPaintsAsAMenu(t *testing.T) {
+	t.Parallel()
+	const w, h = 200, 40
+	paint := func(kind ui.Kind) []byte {
+		c := newTestCanvas(t, w, h)
+		n := &ui.Node{Kind: kind, Role: "combobox", Text: "Top", Padding: 8, Bounds: ui.Rect{W: w, H: h}}
+		if err := Paint(c, &ui.Node{Kind: ui.KindRow, Children: []*ui.Node{n}}, NewTextRenderer(mustTestFace(t)), capsuleStyle()); err != nil {
+			t.Fatal(err)
+		}
+		return c.Pix
+	}
+	if string(paint(ui.KindButton)) != string(paint(ui.KindMenu)) {
+		t.Fatal("a combobox button does not look like a menu")
+	}
+}

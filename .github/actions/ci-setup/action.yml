@@ -28,6 +28,9 @@ runs:
       shell: bash
       run: |
         {
+          # The shell package needs most of the default ten minutes under
+          # the race detector on a shared runner.
+          echo "GOFLAGS=-timeout=20m"
           echo "SYSC_PLUGINS_DIR=$GITHUB_WORKSPACE/testdeps/sysc-plugins"
           echo "SYSC_LOCK_CONTRACT_BINARY=$GITHUB_WORKSPACE/testdeps/sysc-lock-bin"
         } >> "$GITHUB_ENV"

@@ -24,20 +24,17 @@ const (
 	ccHomeSliderH  = 40
 	// ccHomeMeterH is the media card's read-only progress line.
 	ccHomeMeterH = 4
-	// ccHomeLeftW keeps the clock and system cards at the width the system
-	// gauges were sized for.
-	ccHomeLeftW = 355
 )
 
 // ccHomeHeight is the page height with the given number of slider rows.
-func ccHomeHeight(sliderRows int) int {
-	return ccHomeTopH + ccHomeToggleH + ccHomeSplitH + sliderRows*ccHomeSliderH + (2+sliderRows)*ccHomeGap
+func ccHomeHeight(m theme.Metrics, sliderRows int) int {
+	return m.Text(ccHomeTopH) + m.Text(ccHomeToggleH) + m.Text(ccHomeSplitH) + sliderRows*m.Text(ccHomeSliderH) + (2+sliderRows)*ccHomeGap
 }
 
 // ccHomeRightW is the right column: whatever the body leaves after the left
 // column and the gap, so the column always ends on the body edge.
-func ccHomeRightW(body int) int {
-	return max(body-ccHomeLeftW-ccHomeGap, 0)
+func ccHomeRightW(m theme.Metrics, body int) int {
+	return max(body-ccLeftW(m, body)-ccHomeGap, 0)
 }
 
 func ccHome(r *Registry, h *PanelHost) *ui.Node {
@@ -78,21 +75,21 @@ func ccHome(r *Registry, h *PanelHost) *ui.Node {
 	}
 
 	half := (body - ccHomeGap) / 2
-	top := &ui.Node{Kind: ui.KindRow, Height: ccHomeTopH, Gap: ccHomeGap, Children: []*ui.Node{
+	top := &ui.Node{Kind: ui.KindRow, Height: m.Text(ccHomeTopH), Gap: ccHomeGap, Children: []*ui.Node{
 		ccHomeIdentity(r, h, identity, half),
 		ccHomeMediaCard(r, h, media, body-half-ccHomeGap),
 	}}
 	toggles := ccHomeToggles(r, h, body, caffeine, wallsStatus, tr)
-	split := &ui.Node{Kind: ui.KindRow, Height: ccHomeSplitH, Gap: ccHomeGap, Children: []*ui.Node{
-		{Kind: ui.KindColumn, Width: ccHomeLeftW, Height: ccHomeSplitH, Gap: ccHomeGap, Children: []*ui.Node{
+	split := &ui.Node{Kind: ui.KindRow, Height: m.Text(ccHomeSplitH), Gap: ccHomeGap, Children: []*ui.Node{
+		{Kind: ui.KindColumn, Width: ccLeftW(m, body), Height: m.Text(ccHomeSplitH), Gap: ccHomeGap, Children: []*ui.Node{
 			ccHomeWeather(r, m, now, reading, tr),
-			ccHomeSystem(m, snap, tr),
+			ccHomeSystem(m, snap, ccLeftW(m, body), tr),
 		}},
-		ccHomeTiles(m, h, snap, audio, audioOK, dnd, ccHomeRightW(body), tr),
+		ccHomeTiles(m, h, snap, audio, audioOK, dnd, ccHomeRightW(m, body), tr),
 	}}
 	sliders := ccHomeSliders(m, audio, audioOK, brightness, brightnessOK, displays, body, tr)
 	children := append([]*ui.Node{top, toggles, split}, sliders...)
-	return &ui.Node{Kind: ui.KindColumn, Height: ccHomeHeight(len(sliders)), Gap: ccHomeGap, Children: children}
+	return &ui.Node{Kind: ui.KindColumn, Height: ccHomeHeight(m, len(sliders)), Gap: ccHomeGap, Children: children}
 }
 
 func ccHomeIdentity(r *Registry, h *PanelHost, identity ccIdentity, width int) *ui.Node {
@@ -114,7 +111,7 @@ func ccHomeIdentity(r *Registry, h *PanelHost, identity ccIdentity, width int) *
 		ccAvatar(r, h, identity),
 		{Kind: ui.KindColumn, Gap: theme.MarginXS, Children: rows},
 	}}})
-	card.Width, card.Height = width, ccHomeTopH
+	card.Width, card.Height = width, m.Text(ccHomeTopH)
 	return card
 }
 
@@ -125,7 +122,7 @@ func ccHomeIdentity(r *Registry, h *PanelHost, identity ccIdentity, width int) *
 func ccHomeMediaCard(r *Registry, h *PanelHost, media services.MediaState, width int) *ui.Node {
 	m := h.metrics()
 	tr := ccT(h, r)
-	card := &ui.Node{Kind: ui.KindCapsule, Width: width, Height: ccHomeTopH,
+	card := &ui.Node{Kind: ui.KindCapsule, Width: width, Height: m.Text(ccHomeTopH),
 		Fill: ui.FillContainerHigh, Shape: ui.ShapeCard, Name: cardT(tr, "cc.now_playing", "Now playing"), Role: "group"}
 	if !media.Available {
 		card.Padding = m.CardPadding
@@ -165,9 +162,9 @@ func ccHomeMediaCard(r *Registry, h *PanelHost, media services.MediaState, width
 	}}
 	layers := []*ui.Node{}
 	if r != nil && h != nil {
-		if art := mediaArtImageLocked(r, h.output, media.ArtKey, ccHomeTopH); art != nil {
+		if art := mediaArtImageLocked(r, h.output, media.ArtKey, m.Text(ccHomeTopH)); art != nil {
 			layers = append(layers,
-				&ui.Node{Kind: ui.KindImage, Image: art, ImageSize: ccHomeTopH, Background: true, Shape: ui.ShapeCard},
+				&ui.Node{Kind: ui.KindImage, Image: art, ImageSize: m.Text(ccHomeTopH), Background: true, Shape: ui.ShapeCard},
 				mediaVeil())
 		}
 	}
@@ -194,26 +191,26 @@ func ccHomeToggles(r *Registry, h *PanelHost, body int, caffeine bool, wallsStat
 	w := (body - (count-1)*ccHomeGap) / count
 	caffeineButton := caffeinePresetControl(r, h, w, tr)
 	saverLabel := cardT(tr, "cc.screensaver", "Screensaver")
-	screensaver := ccHomePill(w, "schedule", saverLabel, "settings-section:Screensaver", false)
+	screensaver := ccHomePill(h.metrics(), w, "schedule", saverLabel, "settings-section:Screensaver", false)
 	screensaver.Tooltip = saverLabel + ": " + ccText(wallsStatus)
 	if caffeine && r != nil && r.wallsSnapshot.Running() {
 		screensaver.Tooltip += ". " + cardT(tr, "cc.screensaver.caffeine", "Caffeine does not pause the screensaver.")
 	}
 	children := []*ui.Node{
 		caffeineButton,
-		ccHomePill(w, "wallpaper", cardT(tr, "cc.wallpaper", "Wallpaper"), "cc:wallpaper", false),
-		ccHomePill(w, "terminal", cardT(tr, "cc.terminal_art", "Terminal Art"), "cc:terminal-art", false),
+		ccHomePill(h.metrics(), w, "wallpaper", cardT(tr, "cc.wallpaper", "Wallpaper"), "cc:wallpaper", false),
+		ccHomePill(h.metrics(), w, "terminal", cardT(tr, "cc.terminal_art", "Terminal Art"), "cc:terminal-art", false),
 		screensaver,
 	}
 	if supported {
-		night := ccHomePill(w, "bedtime", cardT(tr, "cc.night", "Night"), "cc:nightlight", nightState.Active)
+		night := ccHomePill(h.metrics(), w, "bedtime", cardT(tr, "cc.night", "Night"), "cc:nightlight", nightState.Active)
 		night.Tooltip = nightLightTooltip(nightState, tr)
 		children = append(children, night)
 	}
 	for _, action := range pluginActions {
 		children = append(children, ccPluginQuickAction(h, w, action))
 	}
-	return &ui.Node{Kind: ui.KindRow, Height: ccHomeToggleH, Gap: ccHomeGap, Children: children}
+	return &ui.Node{Kind: ui.KindRow, Height: h.metrics().Text(ccHomeToggleH), Gap: ccHomeGap, Children: children}
 }
 
 func ccPluginQuickAction(h *PanelHost, width int, action pluginQuickAction) *ui.Node {
@@ -255,14 +252,14 @@ func ccPluginQuickAction(h *PanelHost, width int, action pluginQuickAction) *ui.
 		displayLabel = action.label + " " + label
 	}
 	actionID := "cc:plugin-service:" + action.pluginID + ":" + action.serviceID + ":" + action.action
-	n := ccHomePill(width, action.icon, displayLabel, actionID, selected)
+	n := ccHomePill(h.metrics(), width, action.icon, displayLabel, actionID, selected)
 	if named {
 		// In a crowded row the state would be the part cut off, so the pill
 		// keeps the name alone, as Night does: its fill and tooltip say which.
 		natural := *n
 		natural.Width = 0
 		if w, _, err := ui.Measure(&natural, h.measureText()); err == nil && w > width {
-			n = ccHomePill(width, action.icon, action.label, actionID, selected)
+			n = ccHomePill(h.metrics(), width, action.icon, action.label, actionID, selected)
 		}
 	}
 	n.Name = action.label + ": " + label
@@ -322,7 +319,7 @@ func caffeinePresetControl(r *Registry, h *PanelHost, width int, tr translateFun
 	}
 	n.Text = n.Name + " " + status
 	n.TextRole, n.Tooltip = theme.RoleCaption, n.Text
-	n.Width, n.Height, n.Shape = width, ccHomeToggleH, ui.ShapeStadium
+	n.Width, n.Height, n.Shape = width, h.metrics().Text(ccHomeToggleH), ui.ShapeStadium
 	if active {
 		n.State |= ui.StateSelected
 		n.Fill = ui.FillAccent
@@ -342,9 +339,9 @@ func caffeinePresetControl(r *Registry, h *PanelHost, width int, tr translateFun
 	return n
 }
 
-func ccHomePill(width int, icon, label, action string, selected bool) *ui.Node {
+func ccHomePill(m theme.Metrics, width int, icon, label, action string, selected bool) *ui.Node {
 	n := ccQuickAccessButton(width, icon, label, action, selected)
-	n.Height = ccHomeToggleH
+	n.Height = m.Text(ccHomeToggleH)
 	// Five or more share the row, so the label is small and the tooltip
 	// repeats it in full for when it is still cut off.
 	n.Tooltip = label
@@ -366,15 +363,15 @@ func ccHomeWeather(r *Registry, m theme.Metrics, now time.Time, reading services
 			{Kind: ui.KindText, Text: summary, Tone: tone},
 		}}),
 	}}})
-	card.Height = ccHomeWeatherH
+	card.Height = m.Text(ccHomeWeatherH)
 	// The clock and date own the leading edge, so the scene sits against the
 	// trailing one and the scrim fades from the text side.
 	return weatherCardWithEffect(card, reading, weatherHomeEffectKey, 1, r.weatherNow())
 }
 
-func ccHomeSystem(m theme.Metrics, snap services.Snapshot, tr translateFunc) *ui.Node {
+func ccHomeSystem(m theme.Metrics, snap services.Snapshot, width int, tr translateFunc) *ui.Node {
 	gpuSelector, gpuOK := selectGPU(snap)
-	slotWidth := (ccHomeLeftW - 2*m.CardPadding - 3*theme.MarginM) / 4
+	slotWidth := (width - 2*m.CardPadding - 3*theme.MarginM) / 4
 	row := &ui.Node{Kind: ui.KindRow, Gap: theme.MarginM, CenterY: true, Children: []*ui.Node{
 		ccResourceGroup(snap, "cpu", cardT(tr, "cc.cpu", "CPU"), services.Selector{Source: services.SourceCPU}, true, slotWidth, tr),
 		ccResourceGroup(snap, "memory", cardT(tr, "cc.memory", "Memory"), services.Selector{Source: services.SourceMemory}, true, slotWidth, tr),
@@ -383,13 +380,13 @@ func ccHomeSystem(m theme.Metrics, snap services.Snapshot, tr translateFunc) *ui
 	}}
 	card := monitorCard(m, []*ui.Node{row})
 	card.Name, card.Role = cardT(tr, "cluster.System", "System"), "group"
-	card.Height = ccHomeSplitH - ccHomeWeatherH - ccHomeGap
+	card.Height = m.Text(ccHomeSplitH) - m.Text(ccHomeWeatherH) - ccHomeGap
 	return card
 }
 
 func ccHomeTiles(m theme.Metrics, h *PanelHost, snap services.Snapshot, audio services.AudioState, audioOK, dnd bool, width int, tr translateFunc) *ui.Node {
 	tileW := (width - ccHomeGap) / 2
-	tileH := (ccHomeSplitH - ccHomeGap) / 2
+	tileH := (m.Text(ccHomeSplitH) - ccHomeGap) / 2
 	battery := ccDash
 	if b := snap.Battery; b != nil && b.Present && b.ChargeValid {
 		battery = fmt.Sprintf("%.0f%%", b.Charge*100)
@@ -427,7 +424,7 @@ func ccHomeTiles(m theme.Metrics, h *PanelHost, snap services.Snapshot, audio se
 	for _, t := range []*ui.Node{mute, dndTile, profileTile, batteryTile} {
 		t.Height = tileH
 	}
-	return &ui.Node{Kind: ui.KindColumn, Width: width, Height: ccHomeSplitH, Gap: ccHomeGap, Children: []*ui.Node{
+	return &ui.Node{Kind: ui.KindColumn, Width: width, Height: m.Text(ccHomeSplitH), Gap: ccHomeGap, Children: []*ui.Node{
 		{Kind: ui.KindRow, Height: tileH, Gap: ccHomeGap, Children: []*ui.Node{mute, dndTile}},
 		{Kind: ui.KindRow, Height: tileH, Gap: ccHomeGap, Children: []*ui.Node{profileTile, batteryTile}},
 	}}
@@ -456,7 +453,7 @@ func ccBrightnessRows(m theme.Metrics, single services.BrightnessState, singleOK
 		return []*ui.Node{row}
 	case len(displays) == 2:
 		half := (body - ccHomeGap) / 2
-		row := &ui.Node{Kind: ui.KindRow, Height: ccHomeSliderH, Gap: ccHomeGap}
+		row := &ui.Node{Kind: ui.KindRow, Height: m.Text(ccHomeSliderH), Gap: ccHomeGap}
 		for _, d := range displays {
 			row.Children = append(row.Children,
 				ccHomeSlider(m, "brightness_high", d.Label, "cc:brightness:"+d.ID, d.Level, d.OK, half))
@@ -471,17 +468,17 @@ func ccBrightnessRows(m theme.Metrics, single services.BrightnessState, singleOK
 	}
 }
 
-// ccHomeSliderLabelW is the slider label column. A fixed column that
-// ellipsises keeps the control width independent of font scale.
+// ccHomeSliderLabelW is the slider label column at the normal text size.
 const ccHomeSliderLabelW = 96
 
 // ccHomeSlider is ccSlider at the Home row height, with the control sized to
 // what its row leaves: icon, label column, value and three gaps.
 func ccHomeSlider(m theme.Metrics, icon, label, action string, value int, ok bool, width int) *ui.Node {
 	n := ccSlider(m, icon, label, action, value, ok)
-	n.Height, n.Width = ccHomeSliderH, width
+	n.Height, n.Width = m.Text(ccHomeSliderH), width
 	row := n.Children[0]
-	row.Children[1].Width, row.Children[1].MaxWidth = ccHomeSliderLabelW, ccHomeSliderLabelW
-	row.Children[2].Width = max(width-2*m.CardPadding-m.IconNormal-ccHomeSliderLabelW-ccValueW-3*theme.MarginM, 48)
+	labelW := m.Text(ccHomeSliderLabelW)
+	row.Children[1].Width, row.Children[1].MaxWidth = labelW, labelW
+	row.Children[2].Width = max(width-2*m.CardPadding-m.IconNormal-labelW-m.Text(ccValueW)-3*theme.MarginM, 48)
 	return n
 }
