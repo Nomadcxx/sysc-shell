@@ -450,7 +450,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 			Kind:     KindString,
 			Get: func(c config.Config) string {
 				if c.Idle.Lock > 0 {
-					return c.Idle.Lock.String()
+					return ConciseDuration(c.Idle.Lock)
 				}
 				return ""
 			},
@@ -463,7 +463,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 			Kind:     KindString,
 			Get: func(c config.Config) string {
 				if c.Idle.BlankAc > 0 {
-					return c.Idle.BlankAc.String()
+					return ConciseDuration(c.Idle.BlankAc)
 				}
 				return ""
 			},
@@ -476,7 +476,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 			Kind:     KindString,
 			Get: func(c config.Config) string {
 				if c.Idle.BlankBattery > 0 {
-					return c.Idle.BlankBattery.String()
+					return ConciseDuration(c.Idle.BlankBattery)
 				}
 				return ""
 			},
@@ -489,7 +489,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 			Kind:     KindString,
 			Get: func(c config.Config) string {
 				if c.Idle.SuspendAc > 0 {
-					return c.Idle.SuspendAc.String()
+					return ConciseDuration(c.Idle.SuspendAc)
 				}
 				return ""
 			},
@@ -502,7 +502,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 			Kind:     KindString,
 			Get: func(c config.Config) string {
 				if c.Idle.SuspendBattery > 0 {
-					return c.Idle.SuspendBattery.String()
+					return ConciseDuration(c.Idle.SuspendBattery)
 				}
 				return ""
 			},
@@ -669,12 +669,12 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 			Describe: "How often the forecast is fetched.",
 			Options:  weatherIntervals, OptionLabels: weatherIntervalLabels,
 			// A file may hold any duration; one the list lacks stays shown.
-			Legacy: []string{conciseDuration(cfg.Weather.Interval)},
+			Legacy: []string{ConciseDuration(cfg.Weather.Interval)},
 			Get: func(c config.Config) string {
 				if c.Weather.Interval <= 0 {
-					return conciseDuration(defaultWeatherInterval)
+					return ConciseDuration(defaultWeatherInterval)
 				}
-				return conciseDuration(c.Weather.Interval)
+				return ConciseDuration(c.Weather.Interval)
 			},
 			Set: setDuration("weather.interval", func(c *config.Config, d time.Duration) { c.Weather.Interval = d }),
 		},
@@ -761,7 +761,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 			Path: "wallpaper.cycle-interval", Label: "Interval", Section: "Wallpaper", Group: "Automatic cycling", Kind: KindString,
 			Describe: "How often the wallpaper changes, such as 30m or 2h. At least 1m.",
 			Example:  "30m",
-			Get:      func(c config.Config) string { return c.Wallpaper.CycleInterval.String() },
+			Get:      func(c config.Config) string { return ConciseDuration(c.Wallpaper.CycleInterval) },
 			Set: write(func(c *config.Config, v string) error {
 				d, err := time.ParseDuration(strings.TrimSpace(v))
 				if err != nil || d < time.Minute {
@@ -1231,10 +1231,10 @@ func (r *Registry) addTemplateEntries() {
 	})
 }
 
-// conciseDuration prints a duration the way it is typed: 15m, 1h30m, 90s.
+// ConciseDuration prints a duration the way it is typed: 15m, 1h30m, 90s.
 // time.Duration.String spells out zero units (15m0s, 1h0m0s), which the
 // field's own description does not.
-func conciseDuration(d time.Duration) string {
+func ConciseDuration(d time.Duration) string {
 	s := d.String()
 	if strings.HasSuffix(s, "m0s") {
 		s = strings.TrimSuffix(s, "0s")

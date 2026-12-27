@@ -498,6 +498,9 @@ func paintNodeContent(c *Canvas, n *ui.Node, text *TextRenderer, style Style, si
 		return paintEffect(c, n, style)
 
 	case ui.KindButton:
+		if menuButton(n) {
+			return paintMenu(c, n, text, style, size)
+		}
 		return paintButton(c, n, text, style, size)
 
 	case ui.KindDragSource:
@@ -1001,6 +1004,16 @@ func paintMenuPopup(c *Canvas, n *ui.Node, text *TextRenderer, style Style, size
 // menuChevronInset is the room the affordance takes at a menu's trailing edge.
 const menuChevronInset = 6
 
+// MenuChevronRoom is the width a menu needs beside its label and padding for
+// the chevron to show.
+func MenuChevronRoom() int {
+	return ui.IconSize(&ui.Node{Kind: ui.KindIcon}) + 2*menuChevronInset
+}
+
+// menuButton is a dropdown whose list is laid out elsewhere: a closed menu to
+// the eye, a button to the hand.
+func menuButton(n *ui.Node) bool { return n.Kind == ui.KindButton && n.Role == "combobox" }
+
 // menuChevronBox places the affordance that marks a menu as something that
 // opens, and reports whether there is room for it at all. A menu whose box
 // hugs its label already reads as a chip; one given a column to fill does
@@ -1153,9 +1166,10 @@ func paintTextField(c *Canvas, n *ui.Node, text *TextRenderer, style Style, size
 	shown := ui.DisplayText(n)
 	shownPreedit := ui.DisplayPreedit(n)
 	committed := ui.DisplayPrefix(n, n.Cursor)
-	tone := n.Tone
+	tone, placeholder := n.Tone, false
 	if n.Text == "" && n.Preedit == "" && n.Placeholder != "" {
 		shown, tone = n.Placeholder, ui.ToneSubtle
+		placeholder = true
 	}
 	// An editing field is a window onto its line: the text slides left by
 	// ScrollX and is clipped by the box rather than ellipsized, so the caret
@@ -1171,7 +1185,12 @@ func paintTextField(c *Canvas, n *ui.Node, text *TextRenderer, style Style, size
 		endW, _, _ := text.Measure(ui.DisplayPrefix(n, n.SelEnd), spec, n.Tabular)
 		fillRect(c, ui.Rect{X: origin.X + startW, Y: phys.Y, W: endW - startW, H: phys.H}, selectionFill(style))
 	}
-	if err := paintText(c, shown, origin, text, style, textSpec(style, n), n.Tabular, tone, n.Underline); err != nil {
+	line := origin
+	if placeholder {
+		// Guidance has no caret to follow, so it ellipsizes like a label.
+		line = phys
+	}
+	if err := paintText(c, shown, line, text, style, textSpec(style, n), n.Tabular, tone, n.Underline); err != nil {
 		return err
 	}
 	prefixW := 0

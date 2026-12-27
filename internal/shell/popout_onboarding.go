@@ -117,7 +117,7 @@ const onbBodyKey = "onboarding-body"
 // header row.
 const onbStepRailMinWidth = 900
 
-// onbRailWidth is the brand rail's logical width beside the step content.
+// h.textShare(onbRailWidth) is the brand rail's logical width beside the step content.
 const onbRailWidth = 280
 
 func onbWide(h *PanelHost) bool { return onbBodyWidth(h) >= onbStepRailMinWidth }
@@ -143,7 +143,7 @@ func onboardingTree(r *Registry, h *PanelHost) *ui.Node {
 
 func onbRail(r *Registry, h *PanelHost) *ui.Node {
 	return &ui.Node{
-		Kind: ui.KindCapsule, Key: "onb-rail", Width: onbRailWidth, Padding: theme.MarginXL,
+		Kind: ui.KindCapsule, Key: "onb-rail", Width: h.textShare(onbRailWidth), Padding: theme.MarginXL,
 		Fill: ui.FillContainerHigh, Shape: ui.ShapeCard,
 		Stroke: 1, StrokeFill: ui.FillOutlineVariant, // token-exempt: a hairline border, not a ladder value
 		Children: []*ui.Node{{Kind: ui.KindColumn, Gap: theme.MarginXL, Children: []*ui.Node{
@@ -154,7 +154,7 @@ func onbRail(r *Registry, h *PanelHost) *ui.Node {
 	}
 }
 
-func onbRailWidthInner() int { return onbRailWidth - 2*theme.MarginXL }
+func onbRailWidthInner(h *PanelHost) int { return h.textShare(onbRailWidth) - 2*theme.MarginXL }
 
 // onbStepLabels name the steps in the rail; the step titles in the content
 // column are longer. Three labels are the titles themselves.
@@ -179,7 +179,7 @@ const (
 // each is optional. A step behind the user shows what it chose.
 func onbStepper(r *Registry, h *PanelHost) *ui.Node {
 	m := h.metrics()
-	textWidth := max(onbRailWidthInner()-onbStepMarker-theme.MarginL-2*theme.MarginXS, 0)
+	textWidth := max(onbRailWidthInner(h)-onbStepMarker-theme.MarginL-2*theme.MarginXS, 0)
 	items := make([]*ui.Node, 0, onbPages)
 	for page := onboardingPage(0); page < onbPages; page++ {
 		label := onbStepLabel(h, page)
@@ -296,7 +296,7 @@ func onbRailFoot(h *PanelHost) *ui.Node {
 		{Kind: ui.KindRow, Key: "onb-move-controls", Gap: theme.MarginS, PinEnd: true, Children: []*ui.Node{
 			onbSkipButton(h), onbMoveButton(h),
 		}},
-		onbMoveHint(h, onbRailWidthInner()),
+		onbMoveHint(h, onbRailWidthInner(h)),
 	}}
 }
 
@@ -1376,7 +1376,7 @@ func onbBodyWidth(h *PanelHost) int {
 func onbContentWidth(h *PanelHost) int {
 	width := onbBodyWidth(h) - 2*onbContentPadding(h)
 	if onbWide(h) {
-		width -= onbRailWidth + h.metrics().PanelPadding
+		width -= h.textShare(onbRailWidth) + h.metrics().PanelPadding
 	}
 	return max(width, 0)
 }

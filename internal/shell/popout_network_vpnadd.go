@@ -27,7 +27,7 @@ func vpnAddButton(h *PanelHost, m theme.Metrics) *ui.Node {
 // vpnAddCard asks for what the chosen file leaves open.
 func vpnAddCard(h *PanelHost, m theme.Metrics) *ui.Node {
 	tr := hostT(h)
-	width := max(panelTargetSize(PanelNetwork).W-2*m.PanelPadding-2*m.CardPadding, 1)
+	width := max(m.Text(panelTargetSize(PanelNetwork).W)-2*m.PanelPadding-2*m.CardPadding, 1)
 	if h.vpnName == nil {
 		h.vpnName = ui.NewField(h.vpnAdd.Name)
 	}

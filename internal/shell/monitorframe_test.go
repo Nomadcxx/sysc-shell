@@ -50,7 +50,7 @@ func testMonitorView() monitorView {
 }
 
 func TestInfoCardShowsFiveFactsAndTwoGauges(t *testing.T) {
-	card := monitorInfoCard(testMonitorView(), monitorFactsColumn(testMonitorView().Facts))
+	card := monitorInfoCard(testMonitorView(), monitorFactsColumn(testMonitorView().Facts, monitorFactMaxW))
 	for _, text := range []string{"Arch Linux", "7.2.6-arch2-1", "AMD Ryzen 5 5600X",
 		"Gigabyte Technology Co., Ltd. B550M DS3H AC", "0 days 9 hours 25 minutes"} {
 		if !treeHasNameOrText(card, text) {
@@ -79,7 +79,7 @@ func TestInfoCardShowsFiveFactsAndTwoGauges(t *testing.T) {
 }
 
 func TestMachineFactsAreCopyButtonsExceptMissingValues(t *testing.T) {
-	column := monitorFactsColumn(machineFacts{Distro: "Arch Linux", Kernel: "", CPU: "Ryzen 5"})
+	column := monitorFactsColumn(machineFacts{Distro: "Arch Linux", Kernel: "", CPU: "Ryzen 5"}, monitorFactMaxW)
 	wants := []struct {
 		text   string
 		action string

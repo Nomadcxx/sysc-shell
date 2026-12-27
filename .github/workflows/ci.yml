@@ -94,7 +94,8 @@ jobs:
         env:
           SYSC_PLUGINS_DIR: ${{ github.workspace }}/testdeps/sysc-plugins
           SYSC_LOCK_CONTRACT_BINARY: ${{ github.workspace }}/testdeps/sysc-lock-bin
-        run: go test -race -count=1 ./...
+        # The shell package alone needs most of the default ten minutes.
+        run: go test -race -count=1 -timeout 20m ./...
       - name: build
         run: go build ./...
 

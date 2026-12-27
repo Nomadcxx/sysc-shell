@@ -327,7 +327,7 @@ func TestWallpaperCycleSettingsExposeAndValidatePolicy(t *testing.T) {
 	}{
 		{"wallpaper.cycle-enabled", "true", "true"},
 		{"wallpaper.cycle-mode", "time", "time"},
-		{"wallpaper.cycle-interval", "30m", "30m0s"},
+		{"wallpaper.cycle-interval", "30m", "30m"},
 		{"wallpaper.cycle-time", "08:30", "08:30"},
 	} {
 		e := settings.ByPath(tc.path)
@@ -1166,11 +1166,11 @@ func TestConciseDurationDropsZeroUnits(t *testing.T) {
 		2*time.Hour + 5*time.Second: "2h0m5s",
 		500 * time.Millisecond:      "500ms",
 	} {
-		if got := conciseDuration(d); got != want {
-			t.Errorf("conciseDuration(%v) = %q, want %q", d, got, want)
+		if got := ConciseDuration(d); got != want {
+			t.Errorf("ConciseDuration(%v) = %q, want %q", d, got, want)
 		}
-		if parsed, err := time.ParseDuration(conciseDuration(d)); err != nil || parsed != d {
-			t.Errorf("conciseDuration(%v) does not parse back: %v, %v", d, parsed, err)
+		if parsed, err := time.ParseDuration(ConciseDuration(d)); err != nil || parsed != d {
+			t.Errorf("ConciseDuration(%v) does not parse back: %v, %v", d, parsed, err)
 		}
 	}
 }

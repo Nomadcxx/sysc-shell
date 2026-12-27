@@ -81,11 +81,11 @@ func processDetailCard(h *PanelHost, in monitorView, snap services.ProcessSnapsh
 	left := detailPairs([][2]string{
 		{"comm:", p.Name}, {"PID:", strconv.Itoa(p.Identity.PID)}, {"PPID:", strconv.Itoa(p.ParentPID)},
 		{"exe:", exe}, {"cmdline:", strings.Join(p.Args, " ")}, {"cpu:", cpu},
-	}, detailWideValueW)
+	}, h.textShare(detailWideValueW))
 	right := detailPairs([][2]string{
 		{"private:", private}, {"shared:", shared}, {"mem:", mem},
 		{"swap:", swap}, {"io read:", ioRead}, {"io write:", ioWrite},
-	}, detailNarrowValueW)
+	}, h.textShare(detailNarrowValueW))
 	return detailFrame(in.Metrics, buttons, left, right)
 }
 
@@ -119,7 +119,7 @@ func detailFrame(m theme.Metrics, buttons, left, right *ui.Node) *ui.Node {
 	if right != nil {
 		children = append(children, &ui.Node{Kind: ui.KindSeparator}, right)
 	}
-	return &ui.Node{Kind: ui.KindCapsule, Height: monitorInfoH, Padding: m.CardPadding,
+	return &ui.Node{Kind: ui.KindCapsule, Height: m.Text(monitorInfoH), Padding: m.CardPadding,
 		Fill: ui.FillContainerHigh, Shape: ui.ShapeCard, Children: []*ui.Node{
 			{Kind: ui.KindRow, Gap: theme.MarginL, Children: children},
 		}}

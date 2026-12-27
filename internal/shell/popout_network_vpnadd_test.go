@@ -3,11 +3,14 @@ package shell
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/Nomadcxx/sysc-shell/internal/config"
 	"github.com/Nomadcxx/sysc-shell/internal/services"
 	"github.com/Nomadcxx/sysc-shell/internal/ui"
 )
@@ -108,7 +111,10 @@ func TestAddVPNWithoutAService(t *testing.T) {
 	f.r.locations = nil
 	f.r.rebuildPanel(f.h)
 	f.r.mu.Unlock()
-	f.wants("No VPN yet", "Add one from a file, or switch on a service in", "Settings, under Network.")
+	f.wants("No VPN yet")
+	if all := strings.Join(f.texts(), " "); !strings.Contains(all, "Add one from a file, or switch on a service in Settings, under Network.") {
+		t.Errorf("no hint: %q", all)
+	}
 	if findActionNode(f.h.root, "network-vpn-add") == nil {
 		t.Fatal("no way to add a VPN")
 	}
@@ -146,15 +152,14 @@ func TestVPNAddFitsInEveryLanguage(t *testing.T) {
 		for name, set := range states {
 			f := vpnPanel(t, locale, work)
 			set(f)
-			f.rebuild()
-			f.r.mu.Lock()
-			size := panelTargetSize(PanelNetwork)
-			if err := f.h.configure(size.W, size.H, int(ui.ScaleUnit)); err != nil {
-				t.Errorf("%s %s: %v", locale, name, err)
-			} else {
-				assertLaidOut(t, PanelNetwork, f.h.root)
+			for _, scale := range []int{100, 150} {
+				f.r.mu.Lock()
+				f.r.cfg.Bar.FontSize = config.Default().Bar.FontSize * scale / 100
+				f.r.cfg.Theme.Composition.FontScale = scale
+				f.h.theme = f.r.panelThemeFor(7)
+				f.r.mu.Unlock()
+				vpnFits(t, f, fmt.Sprintf("%s %s %d%%", locale, name, scale))
 			}
-			f.r.mu.Unlock()
 		}
 	}
 }

@@ -22,6 +22,7 @@ func systemPageTree(h *PanelHost, in monitorView) *ui.Node {
 		history = map[services.Selector][]float64{}
 	}
 	cpuSel := services.Selector{Source: services.SourceCPU}
+	m := h.metrics()
 	cpuValue, cpuTone, cpuCaption := ccDash, ui.ToneNormal, ""
 	var cpuSamples []float64
 	if snap.CPU != nil && snap.CPU.Usage.Valid {
@@ -37,7 +38,7 @@ func systemPageTree(h *PanelHost, in monitorView) *ui.Node {
 	if snap.CPU != nil && snap.CPU.LoadValid {
 		cpuCaption = joinCaption(cpuCaption, fmt.Sprintf("load %.2f %.2f %.2f", snap.CPU.Load1, snap.CPU.Load5, snap.CPU.Load15))
 	}
-	cpu := ccMonRow("cpu", "CPU", ccMonValue("CPU usage", cpuValue, cpuTone, theme.RoleBody),
+	cpu := ccMonRow(m, "cpu", "CPU", ccMonValue("CPU usage", cpuValue, cpuTone, theme.RoleBody),
 		ccMonCaption(cpuCaption), ccMonGraph(ccMonMarkW, ccMonMarkH, cpuSamples, nil, cpuTone))
 
 	var ram, swap *ui.Node
@@ -48,10 +49,10 @@ func systemPageTree(h *PanelHost, in monitorView) *ui.Node {
 			sUsed, sTotal = snap.Memory.Swap.UsedBytes, snap.Memory.Swap.TotalBytes
 		}
 		v, c, f, tone, ok := ccMonCapacity(metricMemory, true, used, total)
-		ram = ccMonRow("memory", "RAM", ccMonValue("RAM used", v, tone, theme.RoleBody), ccMonCaption(c),
+		ram = ccMonRow(m, "memory", "RAM", ccMonValue("RAM used", v, tone, theme.RoleBody), ccMonCaption(c),
 			&ui.Node{Kind: ui.KindMeter, Width: ccMonMarkW, Height: ccMonMemMeterH, Value: f, Max: 1, Tone: tone, Absent: !ok})
 		v, c, f, tone, ok = ccMonCapacity(metricMemory, false, sUsed, sTotal)
-		swap = ccMonRow("memory", "Swap", ccMonValue("Swap used", v, tone, theme.RoleBody), ccMonCaption(c),
+		swap = ccMonRow(m, "memory", "Swap", ccMonValue("Swap used", v, tone, theme.RoleBody), ccMonCaption(c),
 			&ui.Node{Kind: ui.KindMeter, Width: ccMonMarkW, Height: ccMonMemMeterH, Value: f, Max: 1, Tone: tone, Absent: !ok})
 	}
 
@@ -59,15 +60,15 @@ func systemPageTree(h *PanelHost, in monitorView) *ui.Node {
 		key, title string
 		rows       []*ui.Node
 	}{
-		{"section:compute", "Compute", []*ui.Node{cpu, ccMonGPURow(snap, history, true)}},
+		{"section:compute", "Compute", []*ui.Node{cpu, ccMonGPURow(m, snap, history, true)}},
 		{"section:memory", "Memory", []*ui.Node{ram, swap}},
 		{"section:storage", "Storage & network", []*ui.Node{
-			ccMonStorageRow("/", snap),
-			ccMonRateRow("filesystem", "Disk I/O", in.Device, snap, history,
+			ccMonStorageRow(m, "/", snap),
+			ccMonRateRow(m, "filesystem", "Disk I/O", in.Device, snap, history,
 				services.Selector{Source: services.SourceBlock, Subject: in.Device},
 				services.Selector{Source: services.SourceBlock, Subject: in.Device, Direction: "write"},
 				"R ", "W ", diskRateFloor),
-			ccMonRateRow("network", "Network", in.Iface, snap, history,
+			ccMonRateRow(m, "network", "Network", in.Iface, snap, history,
 				services.Selector{Source: services.SourceNetwork, Subject: in.Iface, Direction: "rx"},
 				services.Selector{Source: services.SourceNetwork, Subject: in.Iface, Direction: "tx"},
 				"↓ ", "↑ ", networkRateFloor),
@@ -82,16 +83,16 @@ func systemPageTree(h *PanelHost, in monitorView) *ui.Node {
 		body.Children = append(body.Children, processLineRow(h, in, processLine{Kind: lineSection, Key: s.key, Name: s.title, Expanded: open}))
 		if open {
 			for _, row := range s.rows {
-				row.Height = systemRowH
+				row.Height = m.Text(systemRowH)
 			}
 			body.Children = append(body.Children, s.rows...)
 		}
 	}
 	pad := h.metrics().PanelPadding
-	bodyH := max(h.place.Panel.H-2*pad-monitorHeaderH-monitorInfoH-2*theme.MarginM, processRowPitch)
+	bodyH := max(h.place.Panel.H-2*pad-m.Text(monitorHeaderH)-m.Text(monitorInfoH)-2*theme.MarginM, processRowPitch)
 	card := &ui.Node{Kind: ui.KindCapsule, Padding: h.metrics().CardPadding, Fill: ui.FillContainerHigh, Shape: ui.ShapeCard,
 		Children: []*ui.Node{{Kind: ui.KindScroll, Height: bodyH - 2*h.metrics().CardPadding, Children: []*ui.Node{h.sayTree(body)}}}}
 	return &ui.Node{Kind: ui.KindColumn, Gap: theme.MarginM, Padding: pad, Children: []*ui.Node{
-		monitorHeader(h, monitorPageMetrics), h.sayTree(monitorInfoCard(in, monitorFactsColumn(in.Facts))), card,
+		monitorHeader(h, monitorPageMetrics), h.sayTree(monitorInfoCard(in, monitorFactsColumn(in.Facts, h.textShare(monitorFactMaxW)))), card,
 	}}
 }

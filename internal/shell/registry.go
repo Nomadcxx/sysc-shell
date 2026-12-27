@@ -200,6 +200,7 @@ type Registry struct {
 	gammaEvents      chan wayland.GammaEvent
 	panels           PanelSet
 	panelHosts       map[PanelID]*PanelHost
+	panelExits       map[panelExitKey]*PanelHost
 	// panelsPublish feeds the "panels" IPC topic while someone subscribes;
 	// it is nil otherwise (PanelsTopic).
 	panelsPublish func(any)

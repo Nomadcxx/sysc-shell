@@ -3,6 +3,7 @@ package shell
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -572,20 +573,33 @@ func TestNetworkVPNFitsInEveryLanguage(t *testing.T) {
 			f := vpnPanel(t, locale, vpnProfile(vpnAmsterdam, services.VPNConnected),
 				services.VPNProfile{UUID: "11111111-1111-4111-8111-111111111111", Name: "Home lab", Status: services.VPNConnected})
 			set(f)
-			f.rebuild()
-			f.r.mu.Lock()
-			size := panelTargetSize(PanelNetwork)
-			if err := f.h.configure(size.W, size.H, int(ui.ScaleUnit)); err != nil {
-				t.Errorf("%s %s: %v", locale, name, err)
-			} else {
-				assertLaidOut(t, PanelNetwork, f.h.root)
+			for _, scale := range []int{100, 150} {
+				f.r.mu.Lock()
+				f.r.cfg.Bar.FontSize = config.Default().Bar.FontSize * scale / 100
+				f.r.cfg.Theme.Composition.FontScale = scale
+				f.h.theme = f.r.panelThemeFor(7)
+				f.r.mu.Unlock()
+				vpnFits(t, f, fmt.Sprintf("%s %s %d%%", locale, name, scale))
 			}
-			for _, n := range ui.Focusables(f.h.root) {
-				if n.Name == "" || n.Action == "" {
-					t.Errorf("%s %s: a control has no name or action: %+v", locale, name, n)
-				}
-			}
-			f.r.mu.Unlock()
+		}
+	}
+}
+
+func vpnFits(t *testing.T, f *vpnFixture, what string) {
+	t.Helper()
+	f.r.mu.Lock()
+	defer f.r.mu.Unlock()
+	size := panelSizeFor(PanelNetwork, 1920, 1080, f.h.metrics())
+	f.h.place.Panel = size
+	f.r.rebuildPanel(f.h)
+	if err := f.h.configure(size.W, size.H, int(ui.ScaleUnit)); err != nil {
+		t.Errorf("%s: %v", what, err)
+	} else {
+		assertLaidOut(t, PanelNetwork, f.h.root)
+	}
+	for _, n := range ui.Focusables(f.h.root) {
+		if n.Name == "" || n.Action == "" {
+			t.Errorf("%s: a control has no name or action: %+v", what, n)
 		}
 	}
 }

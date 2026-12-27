@@ -134,16 +134,33 @@ func settingsControlRoom(h *PanelHost, e settings.Entry) int {
 	return available
 }
 
-func settingsDropdown(e settings.Entry) bool {
+func settingsDropdown(h *PanelHost, e settings.Entry) bool {
 	if e.Kind == settings.KindFont {
 		return true
 	}
-	return e.Kind == settings.KindEnum && len(e.Options) > 1 && !settingsSegments(e)
+	return e.Kind == settings.KindEnum && len(e.Options) > 1 && !settingsSegments(h, e)
 }
 
-func settingsSegments(e settings.Entry) bool {
-	return e.Kind == settings.KindEnum && e.Present == settings.PresentAuto &&
-		len(e.Options) >= 2 && len(e.Options) <= settingsSegmentLimit
+// settingsSegments is a short choice shown whole. When its longest label would
+// not fit an equal share of the control column, in another language or at a
+// larger text size, the choice becomes a menu, which has room to spell it out.
+func settingsSegments(h *PanelHost, e settings.Entry) bool {
+	n := len(e.Options)
+	if e.Kind != settings.KindEnum || e.Present != settings.PresentAuto || n < 2 || n > settingsSegmentLimit {
+		return false
+	}
+	room := settingsControlRoom(h, e)
+	return room <= 0 || n*settingsWidestOption(h, e)+(n-1)*theme.MarginXXS <= room
+}
+
+func settingsWidestOption(h *PanelHost, e settings.Entry) int {
+	measure := settingsMeasure(h)
+	widest := 0
+	for i := range e.Options {
+		w, _ := measure(h.say(settingsEntryOptionLabel(e, i)), ui.TextAttrs{})
+		widest = max(widest, w)
+	}
+	return widest
 }
 
 func settingsDropdownWidth(h *PanelHost, e settings.Entry) int {
@@ -153,14 +170,8 @@ func settingsDropdownWidth(h *PanelHost, e settings.Entry) int {
 // settingsSegmentWidth gives every option the same width: the fixed width,
 // or more when the longest label needs it, never past the control column.
 func settingsSegmentWidth(h *PanelHost, e settings.Entry) int {
-	measure := settingsMeasure(h)
-	widest := 0
-	for _, opt := range e.Options {
-		w, _ := measure(settingsOptionLabel(opt), ui.TextAttrs{})
-		widest = max(widest, w)
-	}
 	n := len(e.Options)
-	need := n*(widest+2*h.metrics().ButtonPadding) + (n-1)*theme.MarginXXS
+	need := n*(settingsWidestOption(h, e)+2*h.metrics().ButtonPadding) + (n-1)*theme.MarginXXS
 	return min(max(settingsDropdownFixedWidth, need), settingsControlRoom(h, e))
 }
 
@@ -169,9 +180,9 @@ func settingsControlWidthFor(h *PanelHost, e settings.Entry) int {
 	maxColumn := max(settingsBodyWidth(h)/2, 0)
 	need := 0
 	switch {
-	case settingsSegments(e):
+	case settingsSegments(h, e):
 		need = settingsSegmentWidth(h, e)
-	case settingsDropdown(e):
+	case settingsDropdown(h, e):
 		need = settingsDropdownWidth(h, e)
 	}
 	if need > 0 && !e.IsDefault(h.draft) {
@@ -189,11 +200,11 @@ func settingsBodyWidth(h *PanelHost) int {
 	if h != nil && h.place.Panel.W > 0 {
 		panelWidth = h.place.Panel.W
 	}
-	pad := 0
+	pad, rail := 0, settingsRailWidth
 	if h != nil {
-		pad = h.metrics().PanelPadding
+		pad, rail = h.metrics().PanelPadding, h.textShare(settingsRailWidth)
 	}
-	return max(panelWidth-2*pad-settingsRailWidth-theme.MarginXL-2*render.FocusOutset, 0)
+	return max(panelWidth-2*pad-rail-theme.MarginXL-2*render.FocusOutset, 0)
 }
 
 // settingsBodyKey and settingsRailKey name the pane's two independent scrolls.
@@ -279,7 +290,7 @@ func settingsRail(h *PanelHost, section string, head []*ui.Node) *ui.Node {
 		h.search = ui.NewField("")
 	}
 	search := h.search.Node("Search")
-	search.Width = settingsRailWidth - 2*render.FocusOutset
+	search.Width = h.textShare(settingsRailWidth) - 2*render.FocusOutset
 	settingsFieldInset(h, search)
 	search.Placeholder = h.say("Search settings…")
 	if section == "Applications" {
@@ -288,7 +299,7 @@ func settingsRail(h *PanelHost, section string, head []*ui.Node) *ui.Node {
 	// Bounded like the content column: a tall font, a short pane or a long
 	// section list scrolls the rail instead of pushing its last tab past the
 	// pane's content edge.
-	rail := &ui.Node{Kind: ui.KindScroll, Key: settingsRailKey, Width: settingsRailWidth, Padding: render.FocusOutset, Height: settingsContentHeight(h, head), Gap: settingsRailGap(), ScrollOffset: h.settingsRailScroll, Children: []*ui.Node{search}}
+	rail := &ui.Node{Kind: ui.KindScroll, Key: settingsRailKey, Width: h.textShare(settingsRailWidth), Padding: render.FocusOutset, Height: settingsContentHeight(h, head), Gap: settingsRailGap(), ScrollOffset: h.settingsRailScroll, Children: []*ui.Node{search}}
 	item, itemPad := settingsRailItemHeight(h, search)
 	locale := settingsLocale(h)
 	for _, c := range settings.SectionClusters() {
@@ -298,7 +309,7 @@ func settingsRail(h *PanelHost, section string, head []*ui.Node) *ui.Node {
 		})
 		for _, name := range c.Sections {
 			entry := &ui.Node{
-				Kind: ui.KindButton, Width: settingsRailWidth - 2*render.FocusOutset, Height: item,
+				Kind: ui.KindButton, Width: h.textShare(settingsRailWidth) - 2*render.FocusOutset, Height: item,
 				Action: "section:" + name, Name: name, Role: "tab", Focusable: true,
 				// Tabs sit settingsRailGap apart, inside the outward ring's reach.
 				FocusInward: true,
@@ -371,7 +382,13 @@ func settingsRailItemHeight(h *PanelHost, search *ui.Node) (height, pad int) {
 		pad = theme.MarginXXS
 	}
 	// Never shorter than the icon and its padding, which the tab has to hold.
-	return max(min(m.StandardControl, per), captionH, m.IconNormal+2*pad), pad
+	floor := max(captionH, m.IconNormal+2*pad)
+	if m.TextScale > 100 {
+		// Larger text outgrows the icon. The rail scrolls, so a tab keeps
+		// its whole line rather than shrinking to show every section.
+		floor = max(floor, lineH+2*theme.MarginXS)
+	}
+	return max(min(m.StandardControl, per), floor), pad
 }
 
 // settingsPageTabs switches a section's pages. They are a segmented control
@@ -1464,7 +1481,7 @@ func settingsEntryRow(h *PanelHost, e settings.Entry, width int) *ui.Node {
 		room = max(room-settingsResetWidth(h)-theme.MarginS, 0)
 	}
 	switch {
-	case settingsDropdown(e):
+	case settingsDropdown(h, e):
 		room = settingsDropdownWidth(h, e)
 	case !settingsControlFills(e):
 		room = 0
@@ -1501,7 +1518,7 @@ func settingsEntryRow(h *PanelHost, e settings.Entry, width int) *ui.Node {
 		// would crop the caption, so it measures itself; every size inside it
 		// still comes from the density ladder.
 		row.Height = h.metrics().StandardControl
-		if settingsDropdown(e) {
+		if settingsDropdown(h, e) {
 			// A dropdown is its text and padding, which can pass the control
 			// height, and a row its control does not fit ends the layout.
 			if _, tall, err := ui.Measure(control, h.measureText()); err == nil {
@@ -1542,7 +1559,7 @@ func settingsSteps(e settings.Entry) bool {
 // outlined chrome now shows.
 func settingsResetWidth(h *PanelHost) int {
 	m := h.metrics()
-	labelW, _ := settingsMeasure(h)("Reset", ui.TextAttrs{})
+	labelW, _ := settingsMeasure(h)(h.say("Reset"), ui.TextAttrs{})
 	return max(m.BaseWidget*2, labelW+2*m.ButtonPadding)
 }
 
@@ -1625,7 +1642,7 @@ func settingsControl(h *PanelHost, e settings.Entry, width int) *ui.Node {
 		if len(e.Options) == 1 {
 			return &ui.Node{Kind: ui.KindText, Text: settingsEntryOptionLabel(e, 0), Tone: ui.ToneSubtle, Name: e.Label}
 		}
-		if settingsSegments(e) {
+		if settingsSegments(h, e) {
 			return settingsSegmented(h, e, raw)
 		}
 		if e.Present == settings.PresentSwatch {
@@ -2175,7 +2192,7 @@ func overlayIdleGets(r *Registry, locker string, entries []settings.Entry) []set
 				if settings.WhenIdleMode(c.Idle.Lock, snap.EnabledAtLogin()) == "nothing" {
 					return ""
 				}
-				return settings.WhenIdleDelay(c.Idle.Lock, snap.Timeout).String()
+				return settings.ConciseDuration(settings.WhenIdleDelay(c.Idle.Lock, snap.Timeout))
 			}
 		}
 	}

@@ -9,7 +9,7 @@ const FocusOutset = 5 // 2px clear gap plus the 3px inward stroke.
 // The returned box is the outer stroke edge in physical surface coordinates.
 func focusGeometry(style Style, n *ui.Node) (ui.Rect, int) {
 	logical := n.Bounds
-	if n.Kind == ui.KindButton || n.Kind == ui.KindCapsule {
+	if n.Kind == ui.KindButton && !menuButton(n) || n.Kind == ui.KindCapsule {
 		logical = ChromeBounds(n)
 	}
 	if n.Kind == ui.KindMenu {
@@ -36,6 +36,10 @@ func focusGeometry(style Style, n *ui.Node) (ui.Rect, int) {
 	case ui.KindTab:
 		radius = chromeRadius(style, nodeRadius(style, n, 0), box)
 	case ui.KindButton, ui.KindDragSource:
+		if menuButton(n) {
+			radius = chromeRadius(style, nodeRadius(style, n, 6), box)
+			break
+		}
 		radius = chromeRadius(style, nodeRadius(style, n, 0), box)
 		radius = ui.MorphRadius(radius, n.PressProgress)
 	case ui.KindMenu:
