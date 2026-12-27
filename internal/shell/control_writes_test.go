@@ -96,6 +96,8 @@ func TestVolumeAppliesWhileDragging(t *testing.T) {
 	reg, h, handle := openRebuildPanel(t, PanelControlCenter)
 	keepInvalidationsDrained(t, reg)
 	dir := t.TempDir()
+	// The release starts one more write, which must end before dir goes.
+	t.Cleanup(func() { waitControls(t, reg) })
 	log, bin := filepath.Join(dir, "log"), filepath.Join(dir, "wpctl")
 	script := "#!/bin/sh\ncase $1 in get-volume) echo 'Volume: 0.40';; *) echo \"$*\" >> '" + log + "';; esac\n"
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
