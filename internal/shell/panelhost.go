@@ -4842,7 +4842,11 @@ func (r *Registry) rebuildPanel(h *PanelHost) {
 		h.focusKeyboardLayout(r.niriSnapshot.Layouts)
 	}
 	if h.logicalW > 0 {
-		_ = h.configure(h.logicalW, h.logicalH, h.scale120)
+		// The panel stays open with whatever was laid out, so say why the
+		// rest of it is missing.
+		if err := h.configure(h.logicalW, h.logicalH, h.scale120); err != nil {
+			log.Printf("shell: panel %v: layout stopped: %v", h.id, err)
+		}
 	}
 	h.restoreGesture(gesture)
 	if h.stopAnim != nil {

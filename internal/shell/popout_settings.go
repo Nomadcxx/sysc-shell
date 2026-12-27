@@ -1478,6 +1478,13 @@ func settingsEntryRow(h *PanelHost, e settings.Entry, width int) *ui.Node {
 		// would crop the caption, so it measures itself; every size inside it
 		// still comes from the density ladder.
 		row.Height = h.metrics().StandardControl
+		if settingsDropdown(e) {
+			// A dropdown is its text and padding, which can pass the control
+			// height, and a row its control does not fit ends the layout.
+			if _, tall, err := ui.Measure(control, h.measureText()); err == nil {
+				row.Height = max(row.Height, tall)
+			}
+		}
 		label.Height, label.Children[0].CenterY = row.Height, true
 	}
 	return row
