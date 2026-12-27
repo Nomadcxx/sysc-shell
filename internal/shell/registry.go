@@ -245,7 +245,8 @@ type Registry struct {
 	lockKeysBars int
 	network      *services.Network
 	locations    vpnLocations
-	newLocations func(*services.Network) vpnLocations // nil in tests: the real one contacts Privado
+	pickVPNFile  func(ctx context.Context, title string) (string, error) // nil opens the file browser
+	newLocations func(*services.Network) vpnLocations                    // nil in tests: the real one contacts Privado
 	// probeSOCKS and proxyInterval replace the real check in tests.
 	probeSOCKS           func(ctx context.Context, addr string) error
 	proxyInterval        time.Duration

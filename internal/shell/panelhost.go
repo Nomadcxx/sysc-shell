@@ -334,6 +334,9 @@ type PanelHost struct {
 	vpnOther           bool            // the Other connections page is open
 	vpnSignIn          *privado.Server // the location the sign-in form is for
 	vpnUser, vpnPass   *ui.Field
+	vpnAdd             *services.VPNFile // the file the Add form is for
+	vpnName            *ui.Field
+	vpnRemoving        string // the profile whose row asks before removing it
 	proxyState         vpnProxyState
 	stopProxy          context.CancelFunc // set while the proxy is being checked
 	manualSSID         *ui.Field
@@ -3989,7 +3992,7 @@ func (h *PanelHost) fieldChanged(r *Registry, n *ui.Node, f *ui.Field) bool {
 		return true
 	}
 	switch n.Action {
-	case "network-manual-ssid", "network-vpn-username", "network-vpn-password":
+	case "network-manual-ssid", "network-vpn-username", "network-vpn-password", "network-vpn-name":
 		r.rebuildPanel(h)
 		return true
 	}
@@ -4058,6 +4061,9 @@ func (h *PanelHost) fieldFor(n *ui.Node) *ui.Field {
 		}
 		h.bluetoothInput.SyncFrom(n)
 		f = h.bluetoothInput
+	} else if n.Action == "network-vpn-name" {
+		h.vpnName.SyncFrom(n)
+		f = h.vpnName
 	} else if n.Action == "network-vpn-username" {
 		h.vpnUser.SyncFrom(n)
 		f = h.vpnUser
@@ -4214,7 +4220,7 @@ func (h *PanelHost) leaveTextField() bool {
 
 // escapeCancels are the buttons that back out of a prompt drawn in a panel.
 var escapeCancels = []string{
-	"network-password-cancel", "network-manual-cancel", "network-vpn-login-cancel", "network-vpn-back", "bluetooth-prompt-cancel", "bluetooth-forget-cancel",
+	"network-password-cancel", "network-manual-cancel", "network-vpn-login-cancel", "network-vpn-remove-cancel", "network-vpn-back", "bluetooth-prompt-cancel", "bluetooth-forget-cancel",
 	"clipboard:cancel-delete", "clipboard:cancel-delete-many", "clipboard:cancel-clear", "palette-delete-cancel",
 	"plugins-remove-cancel", "plugins-source-remove-cancel", "plugins-source-cancel", "store-cancel-confirmation",
 }

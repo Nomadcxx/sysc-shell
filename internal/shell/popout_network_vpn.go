@@ -206,19 +206,26 @@ func vpnHeaderCard(h *PanelHost, v vpnView, snap services.Snapshot, m theme.Metr
 // vpnBody returns the parts of the VPN tab: what stays above the list, the
 // list, and what stays below it.
 func vpnBody(h *PanelHost, v vpnView, st services.NetworkState, loadError string, m theme.Metrics) (top, list, bottom *ui.Node) {
-	if st.Tier != services.TierNM || v.locations == nil {
+	if st.Tier != services.TierNM {
 		return nil, networkVPNTree(v.profiles, loadError, st, h, m), nil
+	}
+	if h.vpnAdd != nil {
+		return nil, vpnAddCard(h, m), nil
+	}
+	if v.locations == nil {
+		return nil, networkVPNTree(v.profiles, loadError, st, h, m), vpnAddButton(h, m)
 	}
 	if h.vpnSignIn != nil {
 		return nil, vpnSignInCard(h, m), nil
 	}
 	others := v.others()
 	if h.vpnOther {
-		return vpnOtherHeading(h, m), vpnOtherPage(h, v, others, loadError, st, m), nil
+		return vpnOtherHeading(h, m), vpnOtherPage(h, v, others, loadError, st, m), vpnAddButton(h, m)
 	}
 	if len(v.countries) == 0 {
-		return nil, vpnNoLocations(h, v, st, loadError, m), nil
+		return nil, vpnNoLocations(h, v, st, loadError, m), vpnAddButton(h, m)
 	}
+	bottom = vpnAddButton(h, m)
 	if len(others) > 0 || v.proxy {
 		bottom = vpnOtherButton(h, v, others, m)
 	}
@@ -556,7 +563,11 @@ func vpnPrivateRow(h *PanelHost, p services.VPNProfile, m theme.Metrics) *ui.Nod
 	if p.Status == services.VPNDisconnecting {
 		disable(toggle)
 	}
-	row := vpnRow(h, &ui.Node{Kind: ui.KindIcon, Icon: "home", IconSize: m.IconNormal}, p.Name, detail, ui.ToneNormal, toggle, m)
+	icon := &ui.Node{Kind: ui.KindIcon, Icon: "home", IconSize: m.IconNormal}
+	if h.vpnRemoving == p.UUID {
+		return vpnRemoveRow(h, icon, p, m)
+	}
+	row := vpnRow(h, icon, p.Name, detail, ui.ToneNormal, vpnRemovable(p, toggle, tr, m), m)
 	row.Key = p.UUID
 	return row
 }
@@ -578,23 +589,7 @@ func vpnSignInCard(h *PanelHost, m theme.Metrics) *ui.Node {
 	tr := hostT(h)
 	place := serverPlace(*h.vpnSignIn)
 	width := max(panelTargetSize(PanelNetwork).W-2*m.PanelPadding-2*m.CardPadding, 1)
-	if h.vpnUser == nil {
-		h.vpnUser = ui.NewField("")
-	}
-	if h.vpnPass == nil {
-		h.vpnPass = ui.NewField("")
-		h.vpnPass.Masked = true
-	}
-	labelled := func(f *ui.Field, action, label string) *ui.Node {
-		field := f.Node(label)
-		field.Action, field.Key, field.Height = action, action, m.StandardControl
-		// Without a placeholder an empty field paints its name, which the
-		// label above it already says.
-		field.Placeholder = " "
-		return &ui.Node{Kind: ui.KindColumn, Gap: theme.MarginXS, Children: []*ui.Node{
-			{Kind: ui.KindText, Text: label, TextRole: theme.RoleCaption}, field,
-		}}
-	}
+	login := h.vpnLoginFields(m)
 	submit := cardT(tr, "net.vpn.sign_in_connect", "Sign in and connect")
 	return &ui.Node{Kind: ui.KindCapsule, Padding: m.CardPadding, Fill: ui.FillContainerHigh, Shape: ui.ShapeCard,
 		Children: []*ui.Node{{Kind: ui.KindColumn, Gap: theme.MarginL, Children: []*ui.Node{
@@ -605,8 +600,7 @@ func vpnSignInCard(h *PanelHost, m theme.Metrics) *ui.Node {
 					h.wrappedText(cardT(tr, "net.vpn.sign_in_hint", "Your PrivadoVPN login, not the SOCKS5 one"), theme.RoleCaption, ui.ToneNormal, width-vpnFlagW-theme.MarginM, 0),
 				}},
 			}},
-			labelled(h.vpnUser, "network-vpn-username", cardT(tr, "net.vpn.username", "Username")),
-			labelled(h.vpnPass, "network-vpn-password", cardT(tr, "net.password", "Password")),
+			login[0], login[1],
 			h.wrappedText(cardT(tr, "net.vpn.sign_in_note", "Saved in your desktop keyring. Only used to get a key from servers you connect to."), theme.RoleCaption, ui.ToneNormal, width, 0),
 			{Kind: ui.KindRow, Gap: theme.MarginM, PinEnd: true, Children: []*ui.Node{
 				vpnButton("network-vpn-login-cancel", cardT(tr, "common.cancel", "Cancel"), "", ui.FillContainerHighest, m),
@@ -616,11 +610,37 @@ func vpnSignInCard(h *PanelHost, m theme.Metrics) *ui.Node {
 	}
 }
 
-// clearVPNLogin drops the sign-in form and what was typed in it.
+// vpnLoginFields are the username and the password of either form.
+func (h *PanelHost) vpnLoginFields(m theme.Metrics) [2]*ui.Node {
+	tr := hostT(h)
+	if h.vpnUser == nil {
+		h.vpnUser, h.vpnPass = ui.NewField(""), ui.NewField("")
+		h.vpnPass.Masked = true
+	}
+	return [2]*ui.Node{
+		vpnField(h.vpnUser, "network-vpn-username", cardT(tr, "net.vpn.username", "Username"), m),
+		vpnField(h.vpnPass, "network-vpn-password", cardT(tr, "net.password", "Password"), m),
+	}
+}
+
+func vpnField(f *ui.Field, action, label string, m theme.Metrics) *ui.Node {
+	field := f.Node(label)
+	field.Action, field.Key, field.Height = action, action, m.StandardControl
+	field.Padding = m.ButtonPadding
+	// Without a placeholder an empty field paints its name, which the label
+	// above it already says.
+	field.Placeholder = " "
+	return &ui.Node{Kind: ui.KindColumn, Gap: theme.MarginXS, Children: []*ui.Node{
+		{Kind: ui.KindText, Text: label, TextRole: theme.RoleCaption}, field,
+	}}
+}
+
+// clearVPNLogin drops the forms and what was typed in them.
 func (h *PanelHost) clearVPNLogin() {
 	h.vpnUser.Clear()
 	h.vpnPass.Clear()
 	h.vpnUser, h.vpnPass, h.vpnSignIn = nil, nil, nil
+	h.vpnAdd, h.vpnName, h.vpnRemoving = nil, nil, ""
 }
 
 // leaveVPNTab ends what belongs to the VPN tab alone.
@@ -692,6 +712,9 @@ func (h *PanelHost) openVPNSignIn(r *Registry, server privado.Server) {
 // other. It runs under Registry.mu, so everything that waits is scheduled.
 func (h *PanelHost) applyVPNControl(r *Registry, action string) bool {
 	verb, value, _ := strings.Cut(action, ":")
+	if h.applyVPNAdd(r, verb, value) {
+		return true
+	}
 	svc, v := r.network, r.vpnViewLocked()
 	switch verb {
 	case "network-vpn-connect", "network-vpn-disconnect":
@@ -915,7 +938,7 @@ func networkVPNTree(profiles []services.VPNProfile, loadError string, st service
 	}
 	if len(profiles) == 0 {
 		return networkNotice(h, cardT(tr, "net.vpn.none", "No VPN yet"),
-			cardT(tr, "net.vpn.none_hint", "Switch on a VPN service in Settings, under Network."), m)
+			cardT(tr, "net.vpn.none_hint", "Add one from a file, or switch on a service in Settings, under Network."), m)
 	}
 	rows := make([]*ui.Node, 0, len(profiles))
 	for _, profile := range profiles {
@@ -964,7 +987,10 @@ func networkVPNRow(h *PanelHost, profile services.VPNProfile, m theme.Metrics, t
 	if place := (vpnView{}).place(profile); place.code != "" {
 		icon = vpnFlag(place.code, m)
 	}
-	row := vpnRow(h, icon, profile.Name, detail, ui.ToneNormal, control, m)
+	if h != nil && h.vpnRemoving == profile.UUID {
+		return vpnRemoveRow(h, icon, profile, m)
+	}
+	row := vpnRow(h, icon, profile.Name, detail, ui.ToneNormal, vpnRemovable(profile, control, tr, m), m)
 	row.Key = profile.UUID
 	return row
 }
