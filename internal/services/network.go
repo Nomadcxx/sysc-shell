@@ -209,15 +209,20 @@ type Network struct {
 	// tunnels holds the counters' verdict on each running WireGuard profile.
 	// sampling is true while the goroutine that feeds them runs, and closing
 	// tunnelStop ends it. counters is replaced by tests.
-	tunnels     map[string]*tunnelWatch
-	sampling    bool
-	tunnelStop  chan struct{}
-	stopTunnels sync.Once
-	counters    func(iface string) (rx, tx uint64, err error)
-	ok          bool
-	stop        chan struct{}
-	wake        chan struct{}
-	changes     chan NetworkState
+	tunnels    map[string]*tunnelWatch
+	sampling   bool
+	tunnelStop chan struct{}
+	// connecting is the profile ConnectVPN is working on, and lastVPN the full
+	// tunnel that last worked. answerTimeout is shortened by tests.
+	connecting    string
+	lastVPN       string
+	answerTimeout time.Duration
+	stopTunnels   sync.Once
+	counters      func(iface string) (rx, tx uint64, err error)
+	ok            bool
+	stop          chan struct{}
+	wake          chan struct{}
+	changes       chan NetworkState
 
 	// secrets holds the one in-flight passphrase prompt. It is always
 	// non-nil: the panel calls CancelSecret on close whether or not a prompt
@@ -241,6 +246,8 @@ func NewNetwork(b backend) *Network {
 		secretExpired: make(chan uint64, 1),
 		tunnelStop:    make(chan struct{}),
 		counters:      readTunnelCounters,
+		answerTimeout: tunnelAnswerTimeout,
+		lastVPN:       loadLastVPN(),
 	}
 }
 
@@ -557,21 +564,6 @@ func (n *Network) ConnectManual(req ManualNetworkRequest) error {
 		return err
 	}
 	return n.be.ConnectManual(req)
-}
-func (n *Network) ConnectVPN(uuid string) error {
-	if !validVPNUUID(uuid) {
-		return errors.New("services: invalid VPN profile identity")
-	}
-	n.vpnConnectMu.Lock()
-	defer n.vpnConnectMu.Unlock()
-	if status, ok := n.cachedVPNStatus(uuid); ok && (status == VPNConnecting || status == VPNConnected) {
-		return nil
-	}
-	if err := n.be.ConnectVPN(uuid); err != nil {
-		return err
-	}
-	_ = n.RefreshVPNProfiles()
-	return nil
 }
 func (n *Network) DisconnectVPN(uuid string) error {
 	if !validVPNUUID(uuid) {
