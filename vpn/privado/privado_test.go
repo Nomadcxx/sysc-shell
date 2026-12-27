@@ -91,6 +91,20 @@ func TestSnapshotWhileSwitching(t *testing.T) {
 	}
 }
 
+// Until the list has been fetched, the saved connection says where it went.
+func TestSnapshotNamesTheLastPlaceWithoutAList(t *testing.T) {
+	p := profile(services.VPNDisconnected)
+	s := newClient(&fakeNetwork{profiles: []services.VPNProfile{p}}, noList{&fakeLocations{}}).Snapshot()
+	if s.Last != (Place{City: "Sydney", Code: "AU"}) {
+		t.Errorf("last = %+v", s.Last)
+	}
+}
+
+type noList struct{ *fakeLocations }
+
+func (noList) Cached() ([]Country, error)   { return nil, nil }
+func (noList) Server(string) (Server, bool) { return Server{}, false }
+
 // A tunnel from elsewhere is still the VPN that is on.
 func TestSnapshotNamesAnImportedTunnel(t *testing.T) {
 	p := profile(services.VPNConnected)

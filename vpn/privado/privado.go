@@ -149,8 +149,15 @@ func (c *Client) Close() {
 func (c *Client) Snapshot() Snapshot {
 	var s Snapshot
 	s.Countries, s.ListErr = c.Cached()
-	if server, ok := c.Server(c.network.LastVPN()); ok {
+	last := c.network.LastVPN()
+	if server, ok := c.Server(last); ok {
 		s.Last = placeOf(server)
+	} else {
+		for _, p := range c.network.CachedVPNProfiles() {
+			if p.UUID == last {
+				s.Last = c.place(p)
+			}
+		}
 	}
 	up, coming := c.tunnels()
 	if up != nil {
