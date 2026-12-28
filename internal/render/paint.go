@@ -1136,8 +1136,10 @@ func paintTextField(c *Canvas, n *ui.Node, text *TextRenderer, style Style, size
 	// One line of text sits on the midline of the well, not against its top
 	// edge. paintText draws from the top of the box it is given, which is
 	// invisible while a field is only as tall as its text and obvious once it
-	// is a 56px pill.
+	// is a 56px pill. The midline is the whole well's: the inset is there for
+	// the ends, and taken off the height too it cut descenders.
 	if !n.Multiline {
+		phys.Y, phys.H = box.Y, box.H
 		phys = centreLine(phys, text, style, n)
 	}
 	// The field narrows the clip to its text box within whatever clip is

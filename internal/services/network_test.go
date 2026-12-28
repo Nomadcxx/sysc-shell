@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -75,6 +76,8 @@ func (f *fakeBackend) SaveWireGuard(p WireGuardProfile) error {
 	f.savedTunnels = append(f.savedTunnels, p)
 	return f.vpnControlErr
 }
+func (f *fakeBackend) AddVPN(context.Context, VPNFile, VPNLogin) error { return f.vpnControlErr }
+func (f *fakeBackend) RemoveVPN(string) error                          { return f.vpnControlErr }
 func (f *fakeBackend) PrepareTunnel(uuid string, metric int64) error {
 	f.prepared = append(f.prepared, preparedTunnel{uuid, metric})
 	return nil

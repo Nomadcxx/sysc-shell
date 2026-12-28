@@ -66,6 +66,14 @@ func (b *switchBackend) set(uuid string, change func(*VPNProfile)) {
 	}
 }
 
+func (b *switchBackend) RemoveVPN(uuid string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.calls = append(b.calls, "remove "+uuid[:4])
+	b.profiles = slices.DeleteFunc(b.profiles, func(p VPNProfile) bool { return p.UUID == uuid })
+	return nil
+}
+
 func (b *switchBackend) PrepareTunnel(uuid string, metric int64) error {
 	b.hook("prepare")
 	b.mu.Lock()

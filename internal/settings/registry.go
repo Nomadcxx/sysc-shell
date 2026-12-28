@@ -679,6 +679,12 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 			Set: setDuration("weather.interval", func(c *config.Config, d time.Duration) { c.Weather.Interval = d }),
 		},
 		{
+			Path: "network.vpn-services.privado", Label: "PrivadoVPN", Section: "Network", Group: "VPN services", Kind: KindBool,
+			Describe: "Choose a PrivadoVPN location in the Network panel. Needs a subscription.",
+			Get:      getBool(func(c config.Config) bool { return c.Network.VPNServices.Privado }),
+			Set:      setBool("network.vpn-services.privado", func(c *config.Config, b bool) { c.Network.VPNServices.Privado = b }),
+		},
+		{
 			Path: "wallpaper.image-directory", Label: "Image library", Section: "Wallpaper", Group: "Library",
 			Describe: "Folder your picture wallpapers are in.",
 			Kind:     KindPath,
@@ -973,7 +979,7 @@ func SectionClusters() []Cluster {
 		{"Shell", []string{"Bar", "Widgets", "Tray", "Applications"}},
 		{"Surfaces", []string{"Panels", "Monitor", "Weather"}},
 		{"Extensions", []string{"Plugins"}},
-		{"System", []string{"Display Settings", "Session", "Lock Screen", "Accessibility", "Sounds"}},
+		{"System", []string{"Display Settings", "Network", "Session", "Lock Screen", "Accessibility", "Sounds"}},
 	}
 }
 

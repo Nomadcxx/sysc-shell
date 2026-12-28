@@ -246,6 +246,8 @@ type Registry struct {
 	lockKeysBars int
 	network      *services.Network
 	locations    vpnLocations
+	pickVPNFile  func(ctx context.Context, title string) (string, error) // nil opens the file browser
+	newLocations func(*services.Network) vpnLocations                    // nil in tests: the real one contacts Privado
 	// probeSOCKS and proxyInterval replace the real check in tests.
 	probeSOCKS           func(ctx context.Context, addr string) error
 	proxyInterval        time.Duration
@@ -702,6 +704,7 @@ func NewRegistry(cfg config.Config) *Registry {
 	// service below is: a test that reaches the developer's real session is a
 	// test that fails on a build machine. Tests install their own service.
 	if !runningAsTest() {
+		r.newLocations = func(n *services.Network) vpnLocations { return services.NewLocations(n) }
 		r.setNetwork(services.NewSystemNetwork())
 		r.setBluetooth(services.NewSystemBluetooth())
 	}
@@ -1066,22 +1069,40 @@ func (r *Registry) toggleWirelessAsync() {
 	go func() { _ = n.SetWirelessEnabled(want) }()
 }
 
+// syncVPNServicesLocked starts or stops the VPN services to match the config.
+func (r *Registry) syncVPNServicesLocked() {
+	switch on := r.cfg.Network.VPNServices.Privado && r.network != nil && r.newLocations != nil; {
+	case !on:
+		r.dropLocations()
+	case r.locations == nil:
+		r.locations = r.newLocations(r.network)
+		for _, h := range r.panelHosts {
+			if h.networkTab == "vpn" && (h.id == PanelNetwork || h.id == PanelControlCenter && h.section == "network") {
+				h.enterVPNTab(r)
+			}
+		}
+	}
+}
+
+// dropLocations ends a connect in progress. A tunnel that is up stays up.
+func (r *Registry) dropLocations() {
+	if r.locations != nil {
+		r.locations.Cancel()
+		r.locations = nil
+	}
+}
+
 func (r *Registry) setNetwork(n *services.Network) {
 	if r.networkLease != nil {
 		r.networkLease.Release()
 		r.networkLease = nil
 	}
-	if r.locations != nil {
-		r.locations.Cancel()
-		r.locations = nil
-	}
+	r.dropLocations()
 	if r.network != nil {
 		r.network.Close()
 	}
 	r.network = n
-	if n != nil && !runningAsTest() {
-		r.locations = services.NewLocations(n)
-	}
+	r.syncVPNServicesLocked()
 	if n != nil && n.Available() {
 		if l, err := n.Acquire(); err == nil {
 			r.networkLease = l
@@ -2515,6 +2536,7 @@ func (r *Registry) PrepareConfigWithGeneration(cfg config.Config, identities []w
 						bar.apply(r.viewLocked(bar.connector()))
 					}
 					r.cfg = cfg
+					r.syncVPNServicesLocked()
 					if applicationPreferencesChanged {
 						r.storeLauncherAppPreferences(cfg.Applications)
 					}

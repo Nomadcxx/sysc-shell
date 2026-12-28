@@ -581,7 +581,14 @@ var (
 
 // Network holds what the Network panel cannot learn from the system.
 type Network struct {
-	Proxy Proxy
+	Proxy       Proxy
+	VPNServices VPNServices
+}
+
+// VPNServices are the providers the Network panel can browse. Each one is
+// contacted only once the user has switched it on.
+type VPNServices struct {
+	Privado bool
 }
 
 // Proxy is a SOCKS5 proxy whose status the panel shows. The program that uses

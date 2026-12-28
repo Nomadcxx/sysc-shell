@@ -98,6 +98,7 @@ var settingsSectionIcons = map[string]string{
 	"Applications":     "apps",
 	"Plugins":          "extension",
 	"Display Settings": "display_settings",
+	"Network":          "wifi",
 	"Session":          "power_settings_new",
 	"Lock Screen":      "lock",
 	"Accessibility":    "accessibility_new",

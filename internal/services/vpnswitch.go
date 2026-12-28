@@ -146,10 +146,11 @@ func (n *Network) awaitAnswer(ctx context.Context, uuid string) (up bool, err er
 			return false, takeDown()
 		}
 		n.observeTunnels(time.Now())
-		switch status, _ := n.cachedVPNStatus(uuid); status {
-		case VPNConnected:
+		switch status, saved := n.cachedVPNStatus(uuid); {
+		case saved && status == VPNConnected:
 			return true, nil
-		case VPNDisconnected, VPNDisconnecting:
+		case !saved, status == VPNDisconnected, status == VPNDisconnecting:
+			// Without a profile it was removed, which cancels as turning it off does.
 			return false, nil
 		}
 		select {
@@ -199,6 +200,16 @@ func loadLastVPN() string {
 		return ""
 	}
 	return state.LastUUID
+}
+
+// reloadLastVPN picks up a tunnel that another program, such as the PrivadoVPN
+// plugin, turned on.
+func (n *Network) reloadLastVPN() {
+	if last := loadLastVPN(); last != "" {
+		n.mu.Lock()
+		n.lastVPN = last
+		n.mu.Unlock()
+	}
 }
 
 // setLastVPN remembers a tunnel. Losing the file costs one choice of location,

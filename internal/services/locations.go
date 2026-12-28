@@ -245,6 +245,7 @@ func (l *Locations) TurnOn(ctx context.Context) error {
 	l.mu.Lock()
 	servers := l.servers
 	l.mu.Unlock()
+	l.network.reloadLastVPN()
 	last := l.network.LastVPN()
 	if s, ok := l.Server(last); ok {
 		return l.Connect(ctx, []privado.Server{s})
