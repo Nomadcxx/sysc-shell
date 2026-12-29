@@ -4096,13 +4096,9 @@ func (h *PanelHost) fieldFor(n *ui.Node) *ui.Field {
 		}
 		h.manualSSID.SyncFrom(n)
 		f = h.manualSSID
-	} else if n.Name == "Search" {
-		if h.search == nil {
-			h.search = ui.NewField("")
-		}
-		h.search.SyncFrom(n)
-		f = h.search
 	} else if _, ok := parsePluginAction(n.Action); ok {
+		// Before the panel search: a plugin may call its own field Search,
+		// and its updates restore this editor, not h.search.
 		k := n.StableKey()
 		if h.editors == nil {
 			h.editors = map[string]*retainedEditor{}
@@ -4115,6 +4111,12 @@ func (h *PanelHost) fieldFor(n *ui.Node) *ui.Field {
 		slot.field.SyncFrom(n)
 		slot.field.Masked = n.Masked
 		f = slot.field
+	} else if n.Name == "Search" {
+		if h.search == nil {
+			h.search = ui.NewField("")
+		}
+		h.search.SyncFrom(n)
+		f = h.search
 	} else if store := pluginSettingStoreKey(n.Action); store != "" {
 		if h.fields == nil {
 			h.fields = map[string]*ui.Field{}
