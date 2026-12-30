@@ -646,10 +646,8 @@ func TestThemePreviewRepaintsOpenToastsWithCandidatePalette(t *testing.T) {
 	hh := &hostHarness{}
 	r.toasts = newToastHost(r, hh)
 	r.outputsForTest([]string{"eDP-1"})
+	answerOpens(r.toasts, 1920, 1080, 120)
 	r.toasts.syncOutputs(map[string]uint32{"eDP-1": 5})
-	if err := r.toasts.configure("eDP-1", 1920, 1080, 120); err != nil {
-		t.Fatal(err)
-	}
 	r.applyNotify(snap(1, note(1, "build done")))
 	committed := r.toasts.style.RootFill()
 

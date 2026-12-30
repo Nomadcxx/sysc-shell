@@ -20,10 +20,12 @@ func TestNotifyAndToastCallbacksDoNotDeadlock(t *testing.T) {
 	r, h, _ := wiredToast(t)
 	keepInvalidationsDrained(t, r)
 	r.applyNotify(snap(1, note(1, "one"), note(2, "two")))
-	callbacks := h.harness().opens[0].Callbacks
+	// The centre closes and reopens the surface throughout, so the owner has to
+	// drive whichever one is current.
+	callbacks := func() wayland.HostCallbacks { return openToast(t, h).Callbacks }
 	const width, height = 1200, 800
 	stride := width * 4
-	if err := callbacks.Configure(width, height, 120); err != nil {
+	if err := callbacks().Configure(width, height, 120); err != nil {
 		t.Fatal(err)
 	}
 
@@ -59,6 +61,7 @@ func TestNotifyAndToastCallbacksDoNotDeadlock(t *testing.T) {
 	})
 	loop(func(i int) { // the Wayland owner painting and routing the pointer
 		buf := make([]byte, stride*height)
+		callbacks := callbacks()
 		if err := callbacks.Configure(width, height, 120); err != nil {
 			t.Error(err)
 		}

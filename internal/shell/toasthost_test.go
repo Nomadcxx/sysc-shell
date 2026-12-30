@@ -48,6 +48,8 @@ func TestToastHostOpensOneOverlayPerOutput(t *testing.T) {
 
 	r.outputsForTest([]string{"eDP-1", "HDMI-A-1"})
 	h.syncOutputs(map[string]uint32{"eDP-1": 5, "HDMI-A-1": 9})
+	r.applyNotify(snap(1, note(1, "a")))
+	h.recompute()
 
 	if len(h.harness().opens) != 2 {
 		t.Fatalf("opens = %d, want one per output", len(h.harness().opens))
@@ -71,13 +73,13 @@ func TestToastHostShrinksStripToNarrowOutput(t *testing.T) {
 	h := newToastHost(r, hh)
 	r.outputsForTest([]string{"eDP-1"})
 	h.syncOutputs(map[string]uint32{"eDP-1": 5})
-	spec := hh.opens[0]
+	r.applyNotify(snap(1, note(1, "a")))
+	h.recompute()
+	spec := openToast(t, h)
 	spec.Callbacks.OutputSize(1920, 800)
 	if err := spec.Callbacks.Configure(int(spec.Width), 800, 120); err != nil {
 		t.Fatal(err)
 	}
-	r.applyNotify(snap(1, note(1, "a")))
-	h.recompute()
 	h.anim.reduced = true
 	spec.Callbacks.OutputSize(300, 800)
 	h.recompute()
@@ -123,17 +125,15 @@ func TestToastHostShrinksStripToNarrowOutput(t *testing.T) {
 
 func TestToastConfigureMovesAnInFlightPressWithTheCard(t *testing.T) {
 	r, h, sender := unmeasuredToast(t)
-	hh := h.harness()
-	spec := hh.opens[0]
-	spec.Callbacks.OutputSize(300, 800)
-	if err := spec.Callbacks.Configure(int(spec.Width), 800, 120); err != nil {
-		t.Fatal(err)
-	}
 	n := note(1, "a")
 	n.Actions = []protocol.Action{{Key: "open", Label: "Open"}}
 	h.anim.reduced = true
 	r.applyNotify(snap(1, n))
-	h.recompute()
+	spec := openToast(t, h)
+	spec.Callbacks.OutputSize(300, 800)
+	if err := spec.Callbacks.Configure(int(spec.Width), 800, 120); err != nil {
+		t.Fatal(err)
+	}
 
 	r.mu.Lock()
 	card := h.cards["eDP-1"][0]
@@ -174,14 +174,13 @@ func TestToastConfigureMovesAnInFlightPressWithTheCard(t *testing.T) {
 
 func TestToastOutputWideningWaitsForAUsableStripWidth(t *testing.T) {
 	r, h, _ := unmeasuredToast(t)
-	spec := h.harness().opens[0]
+	h.anim.reduced = true
+	r.applyNotify(snap(1, note(1, "a")))
+	spec := openToast(t, h)
 	spec.Callbacks.OutputSize(300, 800)
 	if err := spec.Callbacks.Configure(300, 800, 120); err != nil {
 		t.Fatal(err)
 	}
-	h.anim.reduced = true
-	r.applyNotify(snap(1, note(1, "a")))
-	h.recompute()
 	if got := h.cards["eDP-1"][0].rect; got.X != toastMargin || got.W != 300-2*toastMargin {
 		t.Fatalf("narrow card before output change = %+v", got)
 	}
@@ -209,11 +208,9 @@ func TestToastHostPublishesTheCardUnionAsInputRegion(t *testing.T) {
 	r := NewRegistry(config.Default())
 	hh := &hostHarness{}
 	h := newToastHost(r, hh)
+	answerOpens(h, 1920, 1080, 120)
 	r.outputsForTest([]string{"eDP-1"})
 	h.syncOutputs(map[string]uint32{"eDP-1": 5})
-	if err := h.configure("eDP-1", 1920, 1080, 120); err != nil {
-		t.Fatal(err)
-	}
 
 	r.applyNotify(snap(1, note(1, "a"), note(2, "b")))
 	h.recompute()
@@ -232,20 +229,23 @@ func TestToastHostPublishesTheCardUnionAsInputRegion(t *testing.T) {
 	}
 }
 
-func TestToastHostEmptyRegionStillReplaces(t *testing.T) {
+// An unset region covers the whole strip, so a surface with no size yet has to
+// be told it takes no input.
+func TestToastHostTakesNoInputBeforeItsFirstConfigure(t *testing.T) {
 	r := NewRegistry(config.Default())
 	hh := &hostHarness{}
 	h := newToastHost(r, hh)
 	r.outputsForTest([]string{"eDP-1"})
 	h.syncOutputs(map[string]uint32{"eDP-1": 5})
+	r.applyNotify(snap(1, note(1, "a")))
 	h.recompute()
 
 	if len(hh.updates) == 0 {
-		t.Fatal("no update for an empty stack")
+		t.Fatal("no update for a surface that is not configured")
 	}
 	u := hh.updates[len(hh.updates)-1]
 	if !u.SetInputRegion || len(u.InputRects) != 0 {
-		t.Fatalf("empty stack update = %+v, want SetInputRegion with no rects", u)
+		t.Fatalf("unconfigured surface update = %+v, want SetInputRegion with no rects", u)
 	}
 }
 
@@ -255,6 +255,8 @@ func TestToastHostClosesOnOutputLoss(t *testing.T) {
 	h := newToastHost(r, hh)
 	r.outputsForTest([]string{"eDP-1", "HDMI-A-1"})
 	h.syncOutputs(map[string]uint32{"eDP-1": 5, "HDMI-A-1": 9})
+	r.applyNotify(snap(1, note(1, "a")))
+	h.recompute()
 
 	h.syncOutputs(map[string]uint32{"eDP-1": 5})
 	if len(hh.closes) != 1 {
@@ -265,11 +267,9 @@ func TestToastHostClosesOnOutputLoss(t *testing.T) {
 func TestToastHostQueuesOverflowPerOutput(t *testing.T) {
 	r := NewRegistry(config.Default())
 	h := newToastHost(r, &hostHarness{})
+	answerOpens(h, 1920, 1080, 120)
 	r.outputsForTest([]string{"eDP-1"})
 	h.syncOutputs(map[string]uint32{"eDP-1": 5})
-	if err := h.configure("eDP-1", 1920, 1080, 120); err != nil {
-		t.Fatal(err)
-	}
 
 	msg := snap(1)
 	for i := uint32(1); i <= 8; i++ {
@@ -298,9 +298,8 @@ func TestToastHostReconnectClearsSurfaces(t *testing.T) {
 	r.applyNotify(disconnect(1))
 	h.recompute()
 
-	u := hh.updates[len(hh.updates)-1]
-	if !u.SetInputRegion || len(u.InputRects) != 0 {
-		t.Fatalf("disconnect left cards interactive: %+v", u)
+	if len(hh.closes) != 1 || len(h.cards["eDP-1"]) != 0 {
+		t.Fatalf("disconnect left the surface up: closes = %v, cards = %+v", hh.closes, h.cards["eDP-1"])
 	}
 }
 
@@ -316,8 +315,10 @@ func TestToastSurfaceIsRightAnchoredStripAndPaintable(t *testing.T) {
 	h := newToastHost(r, &hostHarness{})
 	r.outputsForTest([]string{"eDP-1"})
 	h.syncOutputs(map[string]uint32{"eDP-1": 5})
+	r.applyNotify(snap(1, note(1, "a")))
+	h.recompute()
 
-	spec := h.harness().opens[0]
+	spec := openToast(t, h)
 	strip := uint32(layershell.ZwlrLayerSurfaceV1AnchorTop |
 		layershell.ZwlrLayerSurfaceV1AnchorBottom |
 		layershell.ZwlrLayerSurfaceV1AnchorRight)
@@ -331,8 +332,6 @@ func TestToastSurfaceIsRightAnchoredStripAndPaintable(t *testing.T) {
 		t.Fatal("the toast surface is missing a callback")
 	}
 	configureToastOutput(t, h, 1920, 1080, 120)
-	r.applyNotify(snap(1, note(1, "a")))
-	h.recompute()
 	if got := h.cards["eDP-1"][0].rect; got.X != toastMargin || got.W != toastCardWidth {
 		t.Fatalf("surface-local card = %+v, want x=%d width=%d", got, toastMargin, toastCardWidth)
 	}
@@ -347,6 +346,7 @@ func TestToastConfigurePlacesAgainstTheRealOutput(t *testing.T) {
 	r.outputsForTest([]string{"eDP-1"})
 	h.syncOutputs(map[string]uint32{"eDP-1": 5})
 	r.applyNotify(snap(1, note(1, "a")))
+	h.recompute()
 
 	configureToastOutput(t, h, 3440, 1440, 120)
 	r.mu.Lock()
@@ -375,9 +375,10 @@ func TestToastPaintLeavesTheGapsTransparent(t *testing.T) {
 	r.outputsForTest([]string{"eDP-1"})
 	h.syncOutputs(map[string]uint32{"eDP-1": 5})
 	r.applyNotify(snap(1, note(1, "first"), note(2, "second")))
+	h.recompute()
 
 	const outputWidth, height = 1200, 800
-	spec := h.harness().opens[0]
+	spec := openToast(t, h)
 	callbacks := spec.Callbacks
 	callbacks.OutputSize(outputWidth, height)
 	if err := callbacks.Configure(outputWidth, height, 120); err != nil {
@@ -489,7 +490,8 @@ func TestToastHoverFollowsThePointer(t *testing.T) {
 	r.outputsForTest([]string{"eDP-1"})
 	h.syncOutputs(map[string]uint32{"eDP-1": 5})
 	r.applyNotify(snap(1, note(1, "a")))
-	callbacks := h.harness().opens[0].Callbacks
+	h.recompute()
+	callbacks := openToast(t, h).Callbacks
 	configureToastOutput(t, h, 1200, 800, 120)
 
 	r.mu.Lock()
@@ -528,19 +530,20 @@ func unmeasuredToast(t *testing.T) (*Registry, *toastHost, *fakeNotifySender) {
 	return r, h, sender
 }
 
-// wiredToast is a host whose output has reported a size, which is what every
-// test about placement needs: cards are not placed against an unmeasured
-// output, so a test that wants one has to say how big it is.
+// wiredToast is a host whose surfaces report a size as soon as they open, which
+// is what every test about placement needs: cards are not placed against an
+// unmeasured output, so a test that wants one has to say how big it is.
 func wiredToast(t *testing.T) (*Registry, *toastHost, *fakeNotifySender) {
 	t.Helper()
 	r, h, sender := unmeasuredToast(t)
-	configureToastOutput(t, h, 1920, 1080, 120)
+	answerOpens(h, 1920, 1080, 120)
 	return r, h, sender
 }
 
+// configureToastOutput sizes the surface h opened last.
 func configureToastOutput(t *testing.T, h *toastHost, outputWidth, outputHeight, scale120 int) {
 	t.Helper()
-	spec := h.harness().opens[0]
+	spec := openToast(t, h)
 	if spec.Callbacks.OutputSize != nil {
 		spec.Callbacks.OutputSize(outputWidth, outputHeight)
 	}
@@ -555,7 +558,7 @@ func configureToastOutput(t *testing.T, h *toastHost, outputWidth, outputHeight,
 func TestToastClickDismissesACardWithoutADefaultAction(t *testing.T) {
 	r, h, sender := wiredToast(t)
 	r.applyNotify(snap(1, note(1, "headphones")))
-	callbacks := h.harness().opens[0].Callbacks
+	callbacks := openToast(t, h).Callbacks
 	configureToastOutput(t, h, 1200, 800, 120)
 	r.mu.Lock()
 	rect := h.cards["eDP-1"][0].rect
@@ -1030,8 +1033,8 @@ func TestOpeningTheCentreHidesToasts(t *testing.T) {
 		t.Fatalf("cards while centre open = %d, want none", hidden)
 	}
 	hh := h.harness()
-	if n := len(hh.updates); n == 0 || len(hh.updates[n-1].InputRects) != 0 {
-		t.Fatalf("input region while centre open = %+v", hh.updates)
+	if len(hh.closes) != 1 {
+		t.Fatalf("closes while centre open = %v, want the toast surface gone", hh.closes)
 	}
 	renew := sender.ofKind(protocol.CommandPresentationRenew)
 	if len(renew) == 0 || renew[len(renew)-1].Presentations[0].State != protocol.PresentationSuppressed {
@@ -1126,10 +1129,10 @@ func TestToastApplyDoesNotRaceThePainter(t *testing.T) {
 	r, h, _ := wiredToast(t)
 	keepInvalidationsDrained(t, r) // 80 applies outrun the cap-8 channel
 	r.applyNotify(snap(1, note(1, "one")))
-	callbacks := h.harness().opens[0].Callbacks
+	callbacks := openToast(t, h).Callbacks
 	const outputWidth, height = 1200, 800
 	configureToastOutput(t, h, outputWidth, height, 120)
-	width := int(h.harness().opens[0].Width)
+	width := int(openToast(t, h).Width)
 	stride := width * 4
 	pixels := make([]byte, stride*height)
 	if err := callbacks.Render(pixels, width, height, stride); err != nil {
@@ -1187,8 +1190,8 @@ func TestToastPlacesNoCardBeforeTheOutputSizeIsKnown(t *testing.T) {
 // the defect: 1920x1080 at 125% is 1536x864 logical.
 func TestToastCardsStayInsideAScaledOutput(t *testing.T) {
 	_, h, _ := unmeasuredToast(t)
-	configureToastOutput(t, h, 1536, 864, 150)
 	h.r.applyNotify(snap(1, note(1, "scaled")))
+	configureToastOutput(t, h, 1536, 864, 150)
 
 	h.r.mu.Lock()
 	rects := h.cardRects("eDP-1", h.visible["eDP-1"])
@@ -1212,12 +1215,12 @@ func TestDropAuxAfterCompositorCloseLeavesNoZombieSurfaces(t *testing.T) {
 	r.applyNotify(snap(1, note(1, "a")))
 	r.toasts.recompute()
 
-	r.DropAux(5, toastSurfaceID("eDP-1"))
+	openToast(t, r.toasts).OnDrop()
 
 	hh.updates = nil
-	r.toasts.recompute()
+	r.toasts.publishSlideFrame()
 	if len(hh.updates) != 0 {
-		t.Fatalf("recompute sent %d updates to a dropped toast surface", len(hh.updates))
+		t.Fatalf("sent %d updates to a dropped toast surface", len(hh.updates))
 	}
 
 	r.osd.open[5] = true
@@ -1226,7 +1229,7 @@ func TestDropAuxAfterCompositorCloseLeavesNoZombieSurfaces(t *testing.T) {
 		t.Fatal("dropped OSD surface stayed open")
 	}
 
-	// A later output sync reopens the toast surface cleanly.
+	// The card is still active, so the next relayout reopens its surface.
 	hh.opens = nil
 	r.toasts.syncOutputs(map[string]uint32{"eDP-1": 7})
 	if len(hh.opens) != 1 || hh.opens[0].ID != toastSurfaceID("eDP-1") {
@@ -1291,9 +1294,9 @@ func glassToasts(t *testing.T, blur bool, notes ...protocol.Notification) (*Regi
 	h.syncOutputs(map[string]uint32{"eDP-1": 5})
 	r.applyNotify(snap(1, notes...))
 	const outputWidth, height = 1200, 800
-	cb := h.harness().opens[0].Callbacks
+	cb := openToast(t, h).Callbacks
 	configureToastOutput(t, h, outputWidth, height, 120)
-	width := int(h.harness().opens[0].Width)
+	width := int(openToast(t, h).Width)
 	pixels := make([]byte, width*4*height)
 	for range 2 {
 		if err := cb.Render(pixels, width, height, width*4); err != nil {
@@ -1407,15 +1410,8 @@ func TestToastBlurShapeCoversEachCard(t *testing.T) {
 
 func TestToastBlurShapeIsEmptyWithoutCompositorBlur(t *testing.T) {
 	_, h, _, _ := glassToasts(t, false, note(1, "first"))
-	if shape := h.harness().opens[0].Callbacks.BlurShape(); len(shape) != 0 {
+	if shape := openToast(t, h).Callbacks.BlurShape(); len(shape) != 0 {
 		t.Fatalf("blur without compositor blur: %+v", shape)
-	}
-}
-
-func TestToastBlurShapeIsEmptyWithNoCards(t *testing.T) {
-	_, h, _, _ := glassToasts(t, true)
-	if shape := h.harness().opens[0].Callbacks.BlurShape(); len(shape) != 0 {
-		t.Fatalf("blur with no cards: %+v", shape)
 	}
 }
 
@@ -1472,7 +1468,7 @@ func TestToastPacksActionsForANarrowOutput(t *testing.T) {
 	r, h, _, _ := glassToasts(t, true, n)
 	const width, height = 330, 800
 	configureToastOutput(t, h, width, height, 120)
-	cb := h.harness().opens[0].Callbacks
+	cb := openToast(t, h).Callbacks
 	pixels := make([]byte, width*4*height)
 	for range 2 {
 		if err := cb.Render(pixels, width, height, width*4); err != nil {
@@ -1491,7 +1487,7 @@ func TestToastPacksActionsForANarrowOutput(t *testing.T) {
 func TestToastBlurLostAtRuntimeDropsGroundAndRegionTogether(t *testing.T) {
 	r, h, pixels, stride := glassToasts(t, true, note(1, "hello"))
 	r.SetCapabilities(wayland.Capabilities{Blur: false})
-	cb := h.harness().opens[0].Callbacks
+	cb := openToast(t, h).Callbacks
 	if err := cb.Render(pixels, stride/4, 800, stride); err != nil {
 		t.Fatal(err)
 	}
@@ -1520,18 +1516,19 @@ func TestToastHostPlacesCardsClearOfEveryBarEdge(t *testing.T) {
 			if zone <= toastMargin {
 				t.Fatalf("bar zone %d does not extend past the toast margin", zone)
 			}
+			r.applyNotify(snap(1, note(1, "older")))
 			r.mu.Lock()
 			r.bars[h.outputs["eDP-1"]] = bar
 			h.recompute()
 			pendingWidth := h.resizePending["eDP-1"]
 			r.mu.Unlock()
 			if pendingWidth > 0 {
-				if err := h.configure("eDP-1", pendingWidth, outH, 120); err != nil {
+				if err := openToast(t, h).Callbacks.Configure(pendingWidth, outH, 120); err != nil {
 					t.Fatal(err)
 				}
 			}
 
-			r.applyNotify(snap(1, note(1, "older"), note(2, "newer")))
+			r.applyNotify(snap(2, note(1, "older"), note(2, "newer")))
 
 			r.mu.Lock()
 			defer r.mu.Unlock()
@@ -1619,7 +1616,7 @@ func lastToastInput(h *toastHost) []ui.Rect {
 func TestToastBlurClearsWhenTheLastCardCloses(t *testing.T) {
 	r, h, _, _ := glassToasts(t, true, note(1, "hello"))
 	r.applyNotify(snap(2))
-	if shape := h.harness().opens[0].Callbacks.BlurShape(); len(shape) != 0 {
+	if shape := openToast(t, h).Callbacks.BlurShape(); len(shape) != 0 {
 		t.Fatalf("blur region kept after the last card closed: %+v", shape)
 	}
 }
