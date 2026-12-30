@@ -279,7 +279,7 @@ func TestToastResizeKeepsAnimatedInputInsideAcceptedSurface(t *testing.T) {
 	h.sliding = true
 
 	r.applyNotify(snap(1, note(1, "resize")))
-	spec := h.harness().opens[0]
+	spec := openToast(t, h)
 	spec.Callbacks.OutputSize(300, 800)
 	if err := spec.Callbacks.Configure(300, 800, 120); err != nil {
 		t.Fatal(err)
@@ -505,6 +505,8 @@ func TestToastSlideUsesReloadedCap(t *testing.T) {
 	armed.Store(true)
 	reg.mu.Lock()
 	h.outputs["DP-1"] = 7
+	h.open["DP-1"] = 1
+	reg.notify.active[1] = note(1, "sliding")
 	h.request = func(req wayland.AuxRequest) {
 		if !armed.Load() || req.Update == nil || !req.Update.SetInputRegion {
 			return

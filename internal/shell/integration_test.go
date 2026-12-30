@@ -15,18 +15,17 @@ func TestIntegrationNotifyLifecycle(t *testing.T) {
 	keepInvalidationsDrained(t, r)
 	hh := &hostHarness{}
 	r.toasts = newToastHost(r, hh)
-	r.SyncToastOutputs(map[string]uint32{"eDP-1": 5, "HDMI-A-1": 9})
 	// Cards are placed only against a measured output.
-	for _, connector := range []string{"eDP-1", "HDMI-A-1"} {
-		if err := r.toasts.configure(connector, 1920, 1080, 120); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if len(hh.opens) != 2 {
-		t.Fatalf("opens = %d, want 2", len(hh.opens))
+	answerOpens(r.toasts, 1920, 1080, 120)
+	r.SyncToastOutputs(map[string]uint32{"eDP-1": 5, "HDMI-A-1": 9})
+	if len(hh.opens) != 0 {
+		t.Fatalf("opens = %d with nothing to show, want none", len(hh.opens))
 	}
 
 	r.applyNotify(snap(1, note(1, "one"), note(2, "two")))
+	if len(hh.opens) != 2 {
+		t.Fatalf("opens = %d, want 2", len(hh.opens))
+	}
 	if got := r.notifyActiveIDs(); len(got) != 2 {
 		t.Fatalf("active = %v", got)
 	}
@@ -59,17 +58,18 @@ func TestIntegrationNotifyLifecycle(t *testing.T) {
 		t.Fatalf("after close active = %v", got)
 	}
 
-	// Service loss drops the projection and empties the surfaces.
+	// Service loss drops the projection and closes the surfaces.
 	r.applyNotify(notifyclient.Message{Generation: 1, Kind: notifyclient.KindDisconnected})
 	if got := r.notifyActiveIDs(); len(got) != 0 {
 		t.Fatalf("disconnect left %v", got)
 	}
-	last := hh.updates[len(hh.updates)-1]
-	if !last.SetInputRegion || len(last.InputRects) != 0 {
-		t.Fatalf("disconnect left input region %+v", last)
+	if len(hh.closes) != 2 {
+		t.Fatalf("closes = %v, want each output's surface gone", hh.closes)
 	}
 
 	// Output loss closes that output's host.
+	r.applyNotify(snap(1, note(3, "three")))
+	hh.closes = nil
 	r.SyncToastOutputs(map[string]uint32{"eDP-1": 5})
 	if len(hh.closes) != 1 {
 		t.Fatalf("closes = %v", hh.closes)

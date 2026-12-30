@@ -1110,14 +1110,6 @@ func (r *Registry) DropAux(output uint32, surfaceID string) {
 		r.mu.Unlock()
 		return
 	}
-	if connector, ok := strings.CutPrefix(surfaceID, "toast:"); ok {
-		r.mu.Lock()
-		if r.toasts != nil {
-			r.toasts.drop(connector)
-		}
-		r.mu.Unlock()
-		return
-	}
 	if escaped, ok := strings.CutPrefix(surfaceID, "depth-clock:"); ok {
 		if connector, err := url.PathUnescape(escaped); err == nil {
 			r.mu.Lock()

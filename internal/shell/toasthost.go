@@ -2,6 +2,7 @@ package shell
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"sort"
@@ -29,9 +30,16 @@ type toastHost struct {
 	// harness is the test capture, when one is installed.
 	harnessRef *hostHarness
 
-	// outputs maps connector to wl_registry global for the outputs with a
-	// toast surface open.
+	// outputs maps connector to wl_registry global for the outputs that show
+	// toasts. An output has a surface open only while it has a card to show:
+	// an overlay surface, even an empty one, stops the compositor from handing
+	// a fullscreen window's buffer straight to the screen.
 	outputs map[string]uint32
+	// openings numbers each surface opened, and open holds the number of the
+	// one open on each output. A callback still running for a closed surface
+	// carries an older number, so it cannot act for its replacement.
+	openings uint64
+	open     map[string]uint64
 	// visible and queued are the last computed placement per output.
 	visible  map[string][]uint32
 	queued   map[string][]uint32
@@ -126,6 +134,7 @@ func newToastHost(r *Registry, harness *hostHarness) *toastHost {
 	h := &toastHost{
 		r:               r,
 		outputs:         map[string]uint32{},
+		open:            map[string]uint64{},
 		visible:         map[string][]uint32{},
 		queued:          map[string][]uint32{},
 		hovered:         map[string]map[uint32]bool{},
@@ -219,17 +228,56 @@ func toastSlideKey(connector string, id uint32) string {
 	return fmt.Sprintf("toast-slide:%s:%d", connector, id)
 }
 
-// drop forgets every per-output record for a surface that is gone -- the
-// compositor closed it on its own -- so recompute stops sending Update to a
-// surface that no longer exists. The next syncOutputs opens a fresh one
-// (GitHub #21).
+// surface reports the output global of connector's open surface. ok is false
+// while none is open, when no request may be sent for it.
+func (h *toastHost) surface(connector string) (global uint32, ok bool) {
+	if h.open[connector] == 0 {
+		return 0, false
+	}
+	return h.outputs[connector], true
+}
+
+func (h *toastHost) openSurface(connector string) {
+	if h.open[connector] != 0 {
+		return
+	}
+	h.openings++
+	h.open[connector] = h.openings
+	h.hovered[connector] = map[uint32]bool{}
+	h.request(wayland.AuxRequest{Output: h.outputs[connector], Open: h.spec(connector)})
+}
+
+func (h *toastHost) closeSurface(connector string) {
+	global, ok := h.surface(connector)
+	if !ok {
+		return
+	}
+	h.request(wayland.AuxRequest{Output: global, ID: toastSurfaceID(connector)})
+	h.drop(connector)
+}
+
+// whileOpen runs fn with Registry.mu held if opening is still connector's open
+// surface. The Wayland owner can be entering a callback while the host closes
+// that surface on another goroutine.
+func (h *toastHost) whileOpen(connector string, opening uint64, fn func()) bool {
+	h.r.mu.Lock()
+	defer h.r.mu.Unlock()
+	if h.open[connector] != opening {
+		return false
+	}
+	fn()
+	return true
+}
+
+// drop forgets every record of a surface that is gone, so nothing more is sent
+// to it. The next recompute with a card to show opens a fresh one (GitHub #21).
 func (h *toastHost) drop(connector string) {
 	if h.anim != nil {
 		for id := range h.shown[connector] {
 			h.anim.Forget(toastSlideKey(connector, id))
 		}
 	}
-	delete(h.outputs, connector)
+	delete(h.open, connector)
 	delete(h.visible, connector)
 	delete(h.queued, connector)
 	delete(h.hovered, connector)
@@ -255,26 +303,20 @@ func (h *toastHost) drop(connector string) {
 	h.noteTargets(connector, nil, nil)
 }
 
-// syncOutputs opens a surface for each new output and closes surfaces whose
-// output went away. Outputs are identified by wl_registry global, matching
-// the registry's rule that a connector can change globals across a reconnect.
+// syncOutputs adopts the current outputs and closes the surfaces of those that
+// went away. Outputs are identified by wl_registry global, matching the
+// registry's rule that a connector can change globals across a reconnect: a
+// connector under a new global is a new output.
 //
 // Called with Registry.mu held, like every other writer of this host's state.
 func (h *toastHost) syncOutputs(globals map[string]uint32) {
 	for connector, global := range h.outputs {
-		if _, ok := globals[connector]; !ok {
-			h.request(wayland.AuxRequest{Output: global, ID: toastSurfaceID(connector)})
-			h.drop(connector)
+		if current, ok := globals[connector]; !ok || current != global {
+			h.closeSurface(connector)
+			delete(h.outputs, connector)
 		}
 	}
-	for connector, global := range globals {
-		if _, ok := h.outputs[connector]; ok {
-			continue
-		}
-		h.outputs[connector] = global
-		h.hovered[connector] = map[uint32]bool{}
-		h.request(wayland.AuxRequest{Output: global, Open: h.spec(connector)})
-	}
+	maps.Copy(h.outputs, globals)
 	h.recompute()
 }
 
@@ -287,9 +329,7 @@ func (h *toastHost) spec(connector string) *wayland.AuxSpec {
 	_, rightInset := toastSideInsets(barGeometry)
 	width := toastCardWidth + 2*toastMargin + rightInset
 	h.surfaceWidth[connector] = width
-	delete(h.outputSized, connector)
-	delete(h.resizePending, connector)
-	delete(h.pendingGeometry, connector)
+	opening := h.open[connector]
 	return &wayland.AuxSpec{
 		ID:        toastSurfaceID(connector),
 		Namespace: toastNamespace,
@@ -300,21 +340,30 @@ func (h *toastHost) spec(connector string) *wayland.AuxSpec {
 		Width:         int32(width),
 		ExclusiveZone: -1,
 		Keyboard:      keyboardNone,
+		OnDrop: func() {
+			h.whileOpen(connector, opening, func() { h.drop(connector) })
+		},
 		Callbacks: wayland.HostCallbacks{
 			OutputSize: func(width, height int) {
-				h.outputSize(connector, width, height)
+				h.whileOpen(connector, opening, func() { h.outputSize(connector, width, height) })
 			},
 			Configure: func(width, height, scale120 int) error {
-				return h.configure(connector, width, height, scale120)
+				h.whileOpen(connector, opening, func() { h.configure(connector, width, height, scale120) })
+				return nil
 			},
-			Render: func(pixels []byte, width, height, stride int) error {
-				return h.render(connector, pixels, width, height, stride)
+			Render: func(pixels []byte, width, height, stride int) (err error) {
+				if !h.whileOpen(connector, opening, func() { err = h.render(connector, pixels, width, height, stride) }) {
+					clear(pixels)
+				}
+				return err
 			},
-			Handle: func(event wayland.Event) bool { return h.handle(connector, event) },
-			BlurShape: func() []ui.Rect {
-				h.r.mu.Lock()
-				defer h.r.mu.Unlock()
-				return h.blurShape(connector)
+			Handle: func(event wayland.Event) (handled bool) {
+				h.whileOpen(connector, opening, func() { handled = h.handle(connector, event) })
+				return handled
+			},
+			BlurShape: func() (shape []ui.Rect) {
+				h.whileOpen(connector, opening, func() { shape = h.blurShape(connector) })
+				return shape
 			},
 		},
 	}
@@ -338,13 +387,8 @@ func (h *toastHost) blurShape(connector string) []ui.Rect {
 
 // configure records the strip's accepted size and relays out the stack against
 // its current output metrics. OutputSize provides the full output dimensions.
-func (h *toastHost) configure(connector string, width, height, scale120 int) error {
-	h.r.mu.Lock()
-	defer h.r.mu.Unlock()
-	return h.configureLocked(connector, width, height, scale120)
-}
-
-func (h *toastHost) configureLocked(connector string, width, height, scale120 int) error {
+// Caller holds r.mu.
+func (h *toastHost) configure(connector string, width, height, scale120 int) {
 	if width > 0 && height > 0 {
 		oldWidth := h.surfaceWidth[connector]
 		h.surfaceWidth[connector] = width
@@ -381,15 +425,13 @@ func (h *toastHost) configureLocked(connector string, width, height, scale120 in
 	}
 	h.scale120[connector] = scale120
 	h.recompute()
-	return nil
 }
 
+// outputSize records the output the strip is on. Caller holds r.mu.
 func (h *toastHost) outputSize(connector string, width, height int) {
 	if width <= 0 || height <= 0 {
 		return
 	}
-	h.r.mu.Lock()
-	defer h.r.mu.Unlock()
 	wasSized := h.outputSized[connector]
 	previous, hadGeometry := h.geometry[connector]
 	next := h.applyBarEdge(connector, toastGeometry{OutputW: width, OutputH: height})
@@ -411,7 +453,7 @@ func (h *toastHost) outputSize(connector string, width, height int) {
 		desiredWidth := toastSurfaceWidth(next)
 		if h.resizePending[connector] != desiredWidth {
 			h.resizePending[connector] = desiredWidth
-			if output, ok := h.outputs[connector]; ok {
+			if output, ok := h.surface(connector); ok {
 				size := uint32(desiredWidth)
 				h.request(wayland.AuxRequest{
 					Output: output,
@@ -460,9 +502,8 @@ func (h *toastHost) applyBarEdge(connector string, g toastGeometry) toastGeometr
 	return g
 }
 
+// render paints the strip. Caller holds r.mu.
 func (h *toastHost) render(connector string, pixels []byte, width, height, stride int) error {
-	h.r.mu.Lock()
-	defer h.r.mu.Unlock()
 	if h.text == nil {
 		text, err := h.r.textRenderer(h.r.cfg.Bar.FontFamily)
 		if err != nil {
@@ -476,7 +517,7 @@ func (h *toastHost) render(connector string, pixels []byte, width, height, strid
 		h.noteTargets(connector, nil, nil)
 		h.rebuild(connector)
 		h.measured[connector] = true
-		if output, ok := h.outputs[connector]; ok {
+		if output, ok := h.surface(connector); ok {
 			h.request(wayland.AuxRequest{
 				Output: output,
 				ID:     toastSurfaceID(connector),
@@ -590,9 +631,8 @@ func (h *toastHost) paintCard(canvas *render.Canvas, card toastCard, style rende
 
 // handle tracks hover and routes press/release through the resolver. Hover is
 // what holds a toast open; a click or swipe is what dismisses or invokes it.
+// Caller holds r.mu.
 func (h *toastHost) handle(connector string, event wayland.Event) bool {
-	h.r.mu.Lock()
-	defer h.r.mu.Unlock()
 	x, y := int(math.Floor(event.X)), int(math.Floor(event.Y))
 	switch event.Kind {
 	case wayland.EventPointerEnter, wayland.EventPointerMotion:
@@ -740,7 +780,7 @@ func (h *toastHost) replyKey(connector string, k ui.KeyInput) bool {
 }
 
 func (h *toastHost) setKeyboard(connector string, mode uint32) {
-	global, ok := h.outputs[connector]
+	global, ok := h.surface(connector)
 	if !ok {
 		return
 	}
@@ -754,7 +794,7 @@ func (h *toastHost) setKeyboard(connector string, mode uint32) {
 // repaint rebuilds one output's cards from the current placement and asks
 // for a frame.
 func (h *toastHost) repaint(connector string) {
-	global, ok := h.outputs[connector]
+	global, ok := h.surface(connector)
 	if !ok {
 		return
 	}
@@ -996,31 +1036,21 @@ func (h *toastHost) publishSlideFrame() {
 	if h == nil || h.r == nil {
 		return
 	}
+	// Held across the requests: a region sent after the surface closed could
+	// reach a replacement that has no size yet.
 	h.r.mu.Lock()
-	type slideFrame struct {
-		output uint32
-		id     string
-		rects  []ui.Rect
-	}
-	frames := make([]slideFrame, 0, len(h.outputs))
-	for connector, output := range h.outputs {
-		frames = append(frames, slideFrame{
-			output: output,
-			id:     toastSurfaceID(connector),
-			rects:  h.inputRegion(connector),
-		})
-	}
-	h.r.mu.Unlock()
-	for _, frame := range frames {
+	defer h.r.mu.Unlock()
+	for connector := range h.open {
+		output, id := h.outputs[connector], toastSurfaceID(connector)
 		h.request(wayland.AuxRequest{
-			Output: frame.output,
-			ID:     frame.id,
+			Output: output,
+			ID:     id,
 			Update: &wayland.AuxUpdate{
 				SetInputRegion: true,
-				InputRects:     frame.rects,
+				InputRects:     h.inputRegion(connector),
 			},
 		})
-		h.r.publishSurface(frame.output, frame.id)
+		h.r.publishSurface(output, id)
 	}
 }
 
@@ -1141,9 +1171,10 @@ func (h *toastHost) wrapBody(s string, padding int) []string {
 	}, 8)
 }
 
-// recompute relayouts every open output from the current projection and
-// publishes each surface's input region. It is safe to call on any record,
-// fullscreen, geometry, or output change. Production callers hold Registry.mu.
+// recompute opens or closes each output's surface to match the current
+// projection, relayouts the open ones and publishes their input regions. It is
+// safe to call on any record, fullscreen, geometry, or output change.
+// Production callers hold Registry.mu.
 func (h *toastHost) recompute() {
 	fullscreen := h.focusedWindowFillsOutput()
 	h.fullscreenFocused = fullscreen
@@ -1179,10 +1210,12 @@ func (h *toastHost) recompute() {
 	sort.Slice(records, func(i, j int) bool { return records[i] > records[j] })
 
 	for _, connector := range h.outputOrder() {
-		global, ok := h.outputs[connector]
-		if !ok {
+		if len(records) == 0 {
+			h.closeSurface(connector)
 			continue
 		}
+		h.openSurface(connector)
+		global := h.outputs[connector]
 		geom, known := h.geometryFor(connector)
 		candidateGeometry := h.applyBarEdge(connector, geom)
 		// An unmeasured output keeps no geometry: writing one back would make
@@ -1281,8 +1314,8 @@ func (h *toastHost) focusedWindowFillsOutput() bool {
 	if snapshot.FocusedOutput == "" {
 		return false
 	}
-	geometry, known := h.geometryFor(snapshot.FocusedOutput)
-	if !known || geometry.OutputW <= 0 || geometry.OutputH <= 0 {
+	width, height := h.outputDimensions(snapshot.FocusedOutput)
+	if width <= 0 || height <= 0 {
 		return false
 	}
 	// Niri 26.04 exposes no fullscreen bit. ponytail: use a focused tile that
@@ -1292,12 +1325,25 @@ func (h *toastHost) focusedWindowFillsOutput() bool {
 	// a false negative.
 	for _, window := range snapshot.Windows {
 		if window.Focused && window.HasLayout &&
-			math.Abs(window.TileW-float64(geometry.OutputW)) <= 1 &&
-			math.Abs(window.TileH-float64(geometry.OutputH)) <= 1 {
+			math.Abs(window.TileW-float64(width)) <= 1 &&
+			math.Abs(window.TileH-float64(height)) <= 1 {
 			return true
 		}
 	}
 	return false
+}
+
+// outputDimensions is an output's logical size. The bar knows it whether or not
+// a toast surface is open; the surface's own measurement stands in until the
+// bar has one.
+func (h *toastHost) outputDimensions(connector string) (width, height int) {
+	if bar := h.r.bars[h.outputs[connector]]; bar != nil {
+		if width, height = bar.outputSize(); width > 0 && height > 0 {
+			return width, height
+		}
+	}
+	geometry, _ := h.geometryFor(connector)
+	return geometry.OutputW, geometry.OutputH
 }
 
 // inputRegion is clipped to the accepted surface's coordinates. A pending

@@ -477,7 +477,7 @@ func (r *Registry) NotifyMessages() chan notifyclient.Message { return r.notifyC
 // form keeps applyNotify reachable for the wiring layer only.
 func (r *Registry) ApplyNotify(m notifyclient.Message) { r.applyNotify(m) }
 
-// SyncToastOutputs opens or closes toast surfaces as outputs come and go.
+// SyncToastOutputs tells the toast host which outputs there are.
 // The registry calls it from its output bookkeeping, with no lock held: the
 // toast host's own state is under Registry.mu, because the compositor drives
 // its configure, paint, and pointer callbacks on another goroutine.

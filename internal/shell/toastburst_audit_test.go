@@ -65,14 +65,12 @@ func TestToastInputRegionsStayInBoundsUnderBurst(t *testing.T) {
 	h := newToastHost(r, &hostHarness{})
 	h.request = rec.request
 	r.toasts = h
+	answerOpens(h, 1920, 1080, 120)
 
 	const outputGlobal uint32 = 5
 	const outputW, outputH = 1920, 1080
 	r.outputsForTest([]string{"eDP-1"})
 	h.syncOutputs(map[string]uint32{"eDP-1": outputGlobal})
-	if err := h.configure("eDP-1", outputW, outputH, 120); err != nil {
-		t.Fatal(err)
-	}
 
 	check := func(stage string) {
 		t.Helper()
@@ -124,7 +122,7 @@ func TestToastInputRegionsStayInBoundsUnderBurst(t *testing.T) {
 	check("output lost")
 	h.syncOutputs(map[string]uint32{"eDP-1": outputGlobal})
 	if got := rec.opens; got != 2 {
-		t.Fatalf("surface opens = %d, want one initial and one after the output returned", got)
+		t.Fatalf("surface opens = %d, want one for the burst and one after the output returned", got)
 	}
 
 	// Phase 4: the daemon connection drops and a fresh generation resyncs, so
@@ -159,7 +157,7 @@ func TestToastHostBurstWithLeaseRenewStaysResponsive(t *testing.T) {
 	r, h, _ := wiredToast(t)
 	keepInvalidationsDrained(t, r)
 	r.applyNotify(snap(1, note(1, "one")))
-	callbacks := h.harness().opens[0].Callbacks
+	callbacks := openToast(t, h).Callbacks
 	if err := callbacks.Configure(1920, 1080, 120); err != nil {
 		t.Fatal(err)
 	}

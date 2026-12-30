@@ -37,19 +37,28 @@ func clickReplyField(t *testing.T, r *Registry, h *toastHost) {
 	if !found {
 		t.Fatal("card 1 has no reply field")
 	}
-	h.handle("eDP-1", wayland.Event{Kind: wayland.EventPointerEnter, X: x, Y: y})
-	h.handle("eDP-1", wayland.Event{Kind: wayland.EventPointerPress, X: x, Y: y})
-	h.handle("eDP-1", wayland.Event{Kind: wayland.EventPointerRelease, X: x, Y: y})
+	sendToast(h, wayland.Event{Kind: wayland.EventPointerEnter, X: x, Y: y})
+	sendToast(h, wayland.Event{Kind: wayland.EventPointerPress, X: x, Y: y})
+	sendToast(h, wayland.Event{Kind: wayland.EventPointerRelease, X: x, Y: y})
+}
+
+// sendToast delivers one event to the open toast surface.
+func sendToast(h *toastHost, event wayland.Event) {
+	hh := h.harness()
+	hh.mu.Lock()
+	handle := hh.opens[len(hh.opens)-1].Callbacks.Handle
+	hh.mu.Unlock()
+	handle(event)
 }
 
 func typeText(h *toastHost, s string) {
 	for _, r := range s {
-		h.handle("eDP-1", wayland.Event{Kind: wayland.EventKeyPress, Sym: uint32(r), Text: string(r)})
+		sendToast(h, wayland.Event{Kind: wayland.EventKeyPress, Sym: uint32(r), Text: string(r)})
 	}
 }
 
 func pressSym(h *toastHost, sym uint32) {
-	h.handle("eDP-1", wayland.Event{Kind: wayland.EventKeyPress, Sym: sym})
+	sendToast(h, wayland.Event{Kind: wayland.EventKeyPress, Sym: sym})
 }
 
 // lastKeyboard is the keyboard mode the host most recently asked for, or false
@@ -135,7 +144,7 @@ func TestToastReplyEscapeCancelsWithoutSending(t *testing.T) {
 func TestToastReplyPointerLeavingAnEmptyReplyCancels(t *testing.T) {
 	r, h, _ := replyToast(t)
 	clickReplyField(t, r, h)
-	h.handle("eDP-1", wayland.Event{Kind: wayland.EventPointerLeave})
+	sendToast(h, wayland.Event{Kind: wayland.EventPointerLeave})
 	if replying(r, h) {
 		t.Fatal("an empty reply stayed open after the pointer left")
 	}
@@ -152,7 +161,7 @@ func TestToastReplyParksWhenThePointerLeavesAndResumesOnClick(t *testing.T) {
 	r, h, sender := replyToast(t)
 	clickReplyField(t, r, h)
 	typeText(h, "ok")
-	h.handle("eDP-1", wayland.Event{Kind: wayland.EventPointerLeave})
+	sendToast(h, wayland.Event{Kind: wayland.EventPointerLeave})
 
 	if mode, _ := lastKeyboard(r, h); mode != keyboardNone {
 		t.Fatalf("keyboard = %d after the pointer left, want none", mode)
@@ -193,8 +202,8 @@ func TestToastReplyEndsWhenTheCentreOpens(t *testing.T) {
 	if replying(r, h) {
 		t.Fatal("the reply outlived its card when the centre opened")
 	}
-	if mode, _ := lastKeyboard(r, h); mode != keyboardNone {
-		t.Fatalf("keyboard = %d, want none", mode)
+	if closes := h.harness().closes; len(closes) != 1 {
+		t.Fatalf("closes = %v, want the surface gone with its keyboard", closes)
 	}
 }
 
@@ -206,7 +215,7 @@ func TestToastReplyEndsQuietlyWhenTheSurfaceCloses(t *testing.T) {
 	r.mu.Lock()
 	before := len(h.harness().updates)
 	r.mu.Unlock()
-	r.DropAux(5, toastSurfaceID("eDP-1"))
+	openToast(t, h).OnDrop()
 	if replying(r, h) {
 		t.Fatal("the reply outlived its surface")
 	}
@@ -226,8 +235,8 @@ func TestToastReplyEndsWhenTheRecordCloses(t *testing.T) {
 	if replying(r, h) {
 		t.Fatal("the reply outlived its notification")
 	}
-	if mode, _ := lastKeyboard(r, h); mode != keyboardNone {
-		t.Fatalf("keyboard = %d, want none", mode)
+	if closes := h.harness().closes; len(closes) != 1 {
+		t.Fatalf("closes = %v, want the surface gone with its keyboard", closes)
 	}
 }
 
