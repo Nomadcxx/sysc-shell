@@ -178,3 +178,56 @@ func TestSecondValueWithFieldsIsAnExtraValue(t *testing.T) {
 		t.Fatalf("trailing garbage: %v, want invalid JSON", err)
 	}
 }
+
+// gh#245 pins the full located form with a real file path: the prefix carries
+// path:line:col, and the excerpt is the pleamar margin/line/caret shape.
+func TestLoadSyntaxDiagnosticRendersFullPathLineColAndExcerpt(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	data := []byte("{\n  \"secret\": \"token-do-not-publish\",\n  \"bar\": @\n}\n")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := LoadRequired(path)
+	want := "config: " + path + ":3:10: invalid JSON\n   3 |   \"***\": *\n     |          ^"
+	if err == nil || err.Error() != want {
+		t.Fatalf("Load diagnostic = %q, want %q", err, want)
+	}
+}
+
+// Offset zero means the position is unknown: path-only text, never a guessed
+// line, and no excerpt.
+func TestDiagnosticZeroOffsetFallsBackToPathOnlyText(t *testing.T) {
+	err := diagnosticAt("/etc/sysc/config.json", []byte("{ @ }"), 0, errors.New("private source data"))
+	want := "config: /etc/sysc/config.json: invalid JSON"
+	if err.Error() != want {
+		t.Fatalf("offset-0 diagnostic = %q, want %q", err, want)
+	}
+}
+
+// Until sysc-734's origin seam lands, a validation error has no offset and
+// degrades to path-only text through the real Load path. The string argument
+// stays redacted; %q quotes the redaction marker.
+func TestLoadValidationErrorDegradesToPathOnlyUntilOriginsLand(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(`{"bar":{"edge":"sideways"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := LoadRequired(path)
+	want := "config: " + path + ": bar.edge: " + `"[redacted]" is not one of top, bottom, left, right`
+	if err == nil || err.Error() != want {
+		t.Fatalf("validation diagnostic = %q, want %q", err, want)
+	}
+}
+
+// CRLF ends a line exactly once: the displayed line excludes the terminator,
+// the caret aligns under the rune column, and no \r survives rendering.
+func TestDiagnosticCRLFRendersExcerptWithoutCarriageReturns(t *testing.T) {
+	_, err := Parse([]byte("{\r\n  @\r\n}"))
+	want := "config: <config>:2:3: invalid JSON\n   2 |   *\n     |   ^"
+	if err == nil || err.Error() != want {
+		t.Fatalf("CRLF diagnostic = %q, want %q", err, want)
+	}
+	if strings.ContainsRune(err.Error(), '\r') {
+		t.Fatalf("carriage return survived: %q", err)
+	}
+}
