@@ -30,6 +30,7 @@
     "internal/seam": 100,
     "internal/services": 71.72,
     "internal/services/polkit": 81.58,
+    "internal/services/shortcuts": 85.46,
     "internal/settings": 68.47,
     "internal/shell": 81.72,
     "internal/sockpath": 74.7,
