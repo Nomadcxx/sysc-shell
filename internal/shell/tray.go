@@ -416,11 +416,19 @@ func (r *Registry) applyTrayIcon(key icons.Key, image *ui.Image) {
 	r.mu.Unlock()
 	r.mu.Lock()
 	polkitOutput := uint32(0)
+	shortcutOutput := uint32(0)
+	if h := r.shortcutHost; h != nil && h.open_ && h.icon == key.Name {
+		h.rebuild()
+		shortcutOutput = h.output
+	}
 	if h := r.polkitHost; h != nil && h.open_ && h.request_.IconName == key.Name {
 		h.rebuild()
 		polkitOutput = h.output
 	}
 	r.mu.Unlock()
+	if shortcutOutput != 0 {
+		r.publishSurface(shortcutOutput, shortcutSurfaceID)
+	}
 	if polkitOutput != 0 {
 		r.publishSurface(polkitOutput, polkitSurfaceID)
 	}

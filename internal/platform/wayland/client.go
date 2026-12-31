@@ -68,6 +68,10 @@ type Event struct {
 	Sym  uint32
 	Text string
 	Mods ui.Mods
+	// KeyName is the xkb name of the key without its modifiers, such as a, 2
+	// or F9: what a shortcut on it is called. Set on key presses, and "" for a
+	// modifier or a key that has no name.
+	KeyName string
 	// IME fields are set on EventIME only, after zwp_text_input_v3.done.
 	IMEPreedit      string
 	IMECommit       string

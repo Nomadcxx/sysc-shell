@@ -255,11 +255,13 @@ func (o *owner) keyEvent(kind EventKind, key, serial uint32) Event {
 	case o.keymap == nil:
 		k := ui.FallbackKey(key, o.mods)
 		e.Sym, e.Text = k.Sym, k.Text
+		e.KeyName = keysymName(ui.FallbackKey(key, 0).Sym)
 	case kind == EventKeyRelease:
 		// A release must not feed compose; only its keysym matters.
 		e.Sym, _ = o.keymap.peek(key)
 	default:
 		e.Sym, e.Text = o.keymap.resolve(key, o.mods)
+		e.KeyName = o.keymap.keyName(key)
 	}
 	return e
 }

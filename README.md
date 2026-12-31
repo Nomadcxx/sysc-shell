@@ -445,6 +445,7 @@ flowchart LR
 - [Night light](docs/night-light.md)
 - [Metrics widgets and Intel GPU usage](docs/metrics-widgets.md)
 - [PolicyKit authentication](docs/polkit-authentication.md)
+- [Global shortcuts](docs/global-shortcuts.md)
 - [Running under systemd](packaging/systemd/README.md)
 - [Development](docs/development.md)
 
