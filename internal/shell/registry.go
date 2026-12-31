@@ -281,6 +281,9 @@ type Registry struct {
 	polkitDone          chan struct{}
 	polkitLifecycleMu   sync.Mutex
 	polkitOutputEvents  chan struct{}
+	shortcutHost        *shortcutHost
+	shortcutEvents      chan struct{}
+	shortcutsOnce       sync.Once
 	backgroundHeld      bool
 	backgroundLeasePath string
 	backgroundMu        sync.Mutex
@@ -597,6 +600,7 @@ func NewRegistry(cfg config.Config) *Registry {
 		selections:               make(chan wayland.SelectionRequest, 8),
 		activationTokens:         make(chan wayland.ActivationTokenRequest, 8),
 		polkitOutputEvents:       make(chan struct{}, 1),
+		shortcutEvents:           make(chan struct{}, 1),
 		panelHosts:               make(map[PanelID]*PanelHost),
 		panelShields:             make(map[uint32]*PanelHost),
 		closed:                   make(chan struct{}),
@@ -645,6 +649,7 @@ func NewRegistry(cfg config.Config) *Registry {
 	r.roots.onEmpty = func() { r.tryOpenOnboardingLocked(0) }
 	r.depthClocks = newDepthClockHost(r, nil)
 	r.polkitHost = newPolkitHost(r)
+	r.shortcutHost = newShortcutHost(r)
 	r.nightLight = services.NewNightLight(services.NightLightOptions{
 		Location:        r.weather.ResolvedLocation,
 		LocationPending: r.weather.LocationPending,
@@ -1968,6 +1973,7 @@ func (r *Registry) NewHost(global uint32, connector string) (wayland.HostCallbac
 	// An output that comes back gets its wallpaper back (D20). This is the
 	// arrival seam; DropHost is the departure one.
 	r.wallpaperOutputConnected(connector)
+	r.startShortcuts()
 	r.mu.Lock()
 	r.tryOpenOnboardingLocked(global)
 	r.mu.Unlock()
@@ -2016,7 +2022,7 @@ func (r *Registry) onboardingTargetLocked(first uint32) (uint32, Trigger, bool) 
 // authentication state change.
 func (r *Registry) tryOpenOnboardingLocked(first uint32) {
 	if !r.onboardingPending || r.lockerRunning || r.lockerAcquired || len(r.panelHosts) > 0 ||
-		(r.polkitHost != nil && r.polkitHost.open_) {
+		(r.polkitHost != nil && r.polkitHost.open_) || (r.shortcutHost != nil && r.shortcutHost.open_) {
 		return
 	}
 	select {
@@ -2842,6 +2848,9 @@ func (r *Registry) Close() {
 		if r.polkitHost != nil && r.polkitHost.open_ {
 			r.polkitHost.finishLocked(true)
 		}
+		if r.shortcutHost != nil {
+			r.shortcutHost.finishLocked(false)
+		}
 		polkitCancel = r.polkitCancel
 		r.polkitAgent, r.polkitCancel, r.polkitDone = nil, nil, nil
 		if r.toasts != nil {
@@ -3609,6 +3618,10 @@ func (r *Registry) retheThemeOpenSurfacesLocked(cfg config.Config, tokens theme.
 	if h := r.polkitHost; h != nil && h.open_ {
 		h.retheme(r.panelThemeForState(h.output, cfg, tokens))
 		pubs = append(pubs, wayland.Invalidation{Global: h.output, SurfaceID: polkitSurfaceID})
+	}
+	if h := r.shortcutHost; h != nil && h.open_ {
+		h.retheme(r.panelThemeForState(h.output, cfg, tokens))
+		pubs = append(pubs, wayland.Invalidation{Global: h.output, SurfaceID: shortcutSurfaceID})
 	}
 	if h := r.mediaStrip; h != nil && h.open_ {
 		if h.rethemeLocked(r.panelThemeForState(h.output, cfg, tokens), cfg.Bar.FontFamily) {

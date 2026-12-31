@@ -21,6 +21,7 @@ import (
 type keymapResolver struct {
 	state   *xkb.State
 	compose *xkb.ComposeState
+	mask    [4]uint32 // depressed, latched, locked, group
 }
 
 // newKeymapResolver parses an xkb_v1 keymap. composeFile names a compose
@@ -56,6 +57,7 @@ func composeLocale() string {
 }
 
 func (k *keymapResolver) setMask(depressed, latched, locked, group uint32) {
+	k.mask = [4]uint32{depressed, latched, locked, group}
 	k.state.UpdateMask(xkb.ModMask(depressed), xkb.ModMask(latched), xkb.ModMask(locked), 0, 0, xkb.Group(group))
 }
 
@@ -69,6 +71,33 @@ func (k *keymapResolver) resetCompose() {
 // peek returns the keysym for a code without touching compose state.
 func (k *keymapResolver) peek(code uint32) (uint32, string) {
 	return uint32(k.state.KeyGetOneSym(xkb.Keycode(code + 8))), ""
+}
+
+// keyName names the key as it is with nothing held. On a layout where the key
+// types no ASCII, another layout's ASCII name wins, which is how compositors
+// match their binds.
+func (k *keymapResolver) keyName(code uint32) string {
+	held := k.mask
+	defer k.setMask(held[0], held[1], held[2], held[3])
+	k.setMask(0, 0, 0, held[3])
+	sym, _ := k.peek(code)
+	if xkb.KeysymToUTF32(xkb.Keysym(sym)) > unicode.MaxASCII {
+		for group := uint32(0); group < 4; group++ {
+			k.setMask(0, 0, 0, group)
+			if other, _ := k.peek(code); other > ' ' && other < unicode.MaxASCII {
+				sym = other
+				break
+			}
+		}
+	}
+	return keysymName(sym)
+}
+
+func keysymName(sym uint32) string {
+	if sym == 0 || isModifierSym(sym) {
+		return ""
+	}
+	return xkb.KeysymGetName(xkb.Keysym(sym))
 }
 
 // resolve returns the keysym and text for an evdev code under the current

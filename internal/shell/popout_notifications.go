@@ -377,10 +377,12 @@ func (r *Registry) notifyIcon(appIcon, desktopEntry string) *ui.Image {
 	return r.lookupNotifyIcon(name)
 }
 
-// desktopEntryIcon reads the Icon= key of a freedesktop desktop entry from
-// the standard applications directories. A name with a path separator is
+func desktopEntryIcon(entry string) string { return desktopEntryValue(entry, "Icon") }
+
+// desktopEntryValue reads a key of a freedesktop desktop entry from the
+// standard applications directories. A name with a path separator is
 // rejected: entries are looked up by name, not opened wherever asked.
-func desktopEntryIcon(entry string) string {
+func desktopEntryValue(entry, key string) string {
 	if entry == "" || strings.ContainsRune(entry, filepath.Separator) {
 		return ""
 	}
@@ -404,19 +406,19 @@ func desktopEntryIcon(entry string) string {
 		if err != nil {
 			continue
 		}
-		icon := readDesktopIcon(file)
+		value := readDesktopValue(file, key)
 		_ = file.Close()
-		if icon != "" {
-			return icon
+		if value != "" {
+			return value
 		}
 	}
 	return ""
 }
 
-func readDesktopIcon(file *os.File) string {
+func readDesktopValue(file *os.File, key string) string {
 	scanner := bufio.NewScanner(file)
 	for scanner.Scan() {
-		value, ok := strings.CutPrefix(strings.TrimSpace(scanner.Text()), "Icon=")
+		value, ok := strings.CutPrefix(strings.TrimSpace(scanner.Text()), key+"=")
 		if ok {
 			return strings.TrimSpace(value)
 		}
