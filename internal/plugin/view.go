@@ -569,6 +569,7 @@ func convertNode(n *v1.Node, path string, view v1.ViewKind) (*ui.Node, error) {
 		out.Reseed = n.Reseed
 	case v1.KindList:
 		out.Kind = ui.KindScroll
+		out.Key = n.Key
 		if n.Height > 0 {
 			out.Height = n.Height
 		}

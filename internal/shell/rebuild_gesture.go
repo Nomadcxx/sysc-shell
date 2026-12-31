@@ -51,12 +51,29 @@ func (h *PanelHost) takeGesture() panelGesture {
 			g.scrolls[key] = s.ScrollOffset
 		}
 	}
+	if h.id == PanelPlugin {
+		noteKeyedScrolls(h.root, g.scrolls)
+	}
 	h.sliderDrag, h.scrollDrag, h.fieldDrag = nil, nil, nil
 	h.sliderDragged = false
 	h.drag.Cancel()
 	h.pressed = ""
 	h.pointer.setPress("")
 	return g
+}
+
+// noteKeyedScrolls records every scroll a plugin gave a key, since the shell
+// cannot list a plugin's keys ahead of time.
+func noteKeyedScrolls(n *ui.Node, offsets map[string]int) {
+	if n == nil {
+		return
+	}
+	if n.Kind == ui.KindScroll && n.Key != "" && n.ScrollOffset > 0 {
+		offsets[n.Key] = n.ScrollOffset
+	}
+	for _, c := range n.Children {
+		noteKeyedScrolls(c, offsets)
+	}
 }
 
 // restoreScrolls runs before layout, which clamps an offset the new content
