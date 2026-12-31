@@ -25,6 +25,7 @@ const (
 	rootWindowSwitcher
 	rootPolkit
 	rootMediaStrip
+	rootShortcuts
 )
 
 // rootID identifies one interactive root. Two roots are the same only when
@@ -61,6 +62,10 @@ func windowSwitcherRoot(outputGlobal uint32) rootID {
 
 func polkitAuthRoot(outputGlobal uint32) rootID {
 	return rootID{kind: rootPolkit, key: uint64(outputGlobal)}
+}
+
+func shortcutsRoot(outputGlobal uint32) rootID {
+	return rootID{kind: rootShortcuts, key: uint64(outputGlobal)}
 }
 
 func mediaStripRoot(outputGlobal uint32) rootID {

@@ -712,6 +712,7 @@ func (h *polkitHost) finishLocked(cancel bool) {
 	if gen != 0 {
 		h.r.roots.closeRoot(gen)
 	}
+	h.r.signalShortcutPrompt()
 }
 
 func (h *polkitHost) closeSurface() {

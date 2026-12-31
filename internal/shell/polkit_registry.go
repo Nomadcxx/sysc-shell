@@ -184,6 +184,7 @@ func (r *Registry) signalPolkitOutputChange() {
 	case r.polkitOutputEvents <- struct{}{}:
 	default:
 	}
+	r.signalShortcutPrompt()
 }
 
 func (r *Registry) showPolkitCancellation(cancelled polkit.CancelledRequest) {
@@ -276,6 +277,9 @@ func (r *Registry) polkitHoldLocked(locked bool) {
 		} else {
 			h.resumeAfterLockerLocked()
 		}
+	}
+	if h := r.shortcutHost; h != nil {
+		h.holdLocked(locked)
 	}
 	if !locked {
 		r.signalPolkitOutputChange()
