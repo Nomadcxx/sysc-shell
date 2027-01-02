@@ -199,7 +199,8 @@ func TestPluginRecorderShutdownReapsOwnedBackend(t *testing.T) {
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		if raw, err := os.ReadFile(pidPath); err == nil {
+		// The file is there, empty, before the number is in it.
+		if raw, err := os.ReadFile(pidPath); err == nil && len(raw) > 0 {
 			backendPID, err = strconv.Atoi(string(raw))
 			if err != nil {
 				t.Fatal(err)
