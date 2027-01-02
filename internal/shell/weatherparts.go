@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -90,6 +91,29 @@ func wxDrop(h int) *ui.Node { return &ui.Node{Kind: ui.KindColumn, Height: max(h
 func wxCell(w int, n *ui.Node) *ui.Node {
 	n.CenterY = true
 	return &ui.Node{Kind: ui.KindColumn, Width: w, Children: []*ui.Node{n}}
+}
+
+// fit is the first role in which every text fits the width, or the last one.
+// A wide font or a long figure steps the type down rather than losing a digit.
+func (k weatherKit) fit(width int, texts []string, roles ...theme.TextRole) theme.TextRole {
+	for _, role := range roles[:len(roles)-1] {
+		if !slices.ContainsFunc(texts, func(s string) bool {
+			n := wxText(s, role)
+			n.Tabular = role != theme.RoleHero
+			return k.width(n)+2 > width
+		}) {
+			return role
+		}
+	}
+	return roles[len(roles)-1]
+}
+
+// figure is the large temperature of a hero.
+func (k weatherKit) figure(width int) *ui.Node {
+	text := weatherTemp(k.reading.Temperature)
+	n := wxText(text, k.fit(width, []string{text}, theme.RoleHero, theme.RoleDisplayLarge))
+	n.Tabular = false
+	return n
 }
 
 // trailing is a fixed column whose text ends at its right edge.
@@ -222,8 +246,14 @@ func (k weatherKit) hours(width, visible int) *ui.Node {
 		}
 	}
 	current := k.now.Format("2006-01-02T15") + ":00"
+	// One size for the whole strip, set by its widest figure.
+	temps := []string{weatherTemp(k.reading.Temperature)}
 	for _, hour := range hours {
-		strip.Children = append(strip.Children, k.hour(hour, hour.Time == current, pillW, height))
+		temps = append(temps, weatherTemp(hour.Temperature))
+	}
+	role := k.fit(pillW-2*theme.MarginXXXS, temps, theme.RoleTitle, theme.RoleLabel, theme.RoleCaption)
+	for _, hour := range hours {
+		strip.Children = append(strip.Children, k.hour(hour, hour.Time == current, pillW, height, role))
 	}
 	return strip
 }
@@ -233,7 +263,7 @@ func centred(n *ui.Node) *ui.Node {
 	return n
 }
 
-func (k weatherKit) hour(hour services.Hour, current bool, w, h int) *ui.Node {
+func (k weatherKit) hour(hour services.Hour, current bool, w, h int, role theme.TextRole) *ui.Node {
 	at, temp, code, day := weatherHourLabel(hour.Time), hour.Temperature, hour.Code, weatherIsDay(hour.IsDay)
 	label := at
 	if parsed, err := time.Parse(weatherHourLayout, hour.Time); err == nil && parsed.Hour() == 0 {
@@ -264,7 +294,7 @@ func (k weatherKit) hour(hour services.Hour, current bool, w, h int) *ui.Node {
 	pill.Children = []*ui.Node{{Kind: ui.KindColumn, Gap: theme.MarginXXS, Children: []*ui.Node{
 		centred(wxText(label, theme.RoleCaption)),
 		{Kind: ui.KindIcon, Icon: render.WeatherArt(code, day), IconSize: k.m.Text(32)},
-		centred(wxText(weatherTemp(temp), theme.RoleTitle)),
+		centred(wxText(weatherTemp(temp), role)),
 		centred(rain),
 	}}}
 	return pill
@@ -283,13 +313,23 @@ func (k weatherKit) days(width, height, padX int, shape ui.Shape) *ui.Node {
 	for _, d := range days {
 		lo, hi = min(lo, d.Low), max(hi, d.High)
 	}
+	// Columns are shared by every row and grow with their widest text; the bar
+	// gives up the room.
+	cols := dayColumns{name: k.m.Text(40), rain: k.m.Text(42), temp: k.m.Text(38)}
+	for _, d := range days {
+		cols.name = max(cols.name, k.width(wxText(k.dayName(d), theme.RoleLabel))+2)
+		cols.rain = max(cols.rain, k.width(wxText(weatherPercent(d.PrecipitationProbability), theme.RoleCaption))+2)
+		for _, v := range []float64{d.Low, d.High} {
+			cols.temp = max(cols.temp, k.width(wxText(weatherTemp(v), theme.RoleLabel))+2)
+		}
+	}
 	rows := height - gap*(weatherDays-1)
 	for i, d := range days {
 		h := rows / weatherDays
 		if i < rows%weatherDays {
 			h++
 		}
-		row := k.day(d, lo, hi, width, h, padX)
+		row := k.day(d, lo, hi, width, h, padX, cols)
 		row.Shape = shape
 		row.TightCorners = ui.CornersTop | ui.CornersBottom
 		if i == 0 {
@@ -303,17 +343,26 @@ func (k weatherKit) days(width, height, padX int, shape ui.Shape) *ui.Node {
 	return group
 }
 
-func (k weatherKit) day(d services.Day, lo, hi float64, width, height, padX int) *ui.Node {
+// dayColumns are the widths every day row shares.
+type dayColumns struct{ name, rain, temp int }
+
+func (k weatherKit) dayName(d services.Day) string {
+	parsed, err := time.Parse(weatherDateLayout, d.Date)
+	if err != nil {
+		return d.Date
+	}
+	return dateText(k.lang.t, parsed, "weekday", "Mon")
+}
+
+func (k weatherKit) day(d services.Day, lo, hi float64, width, height, padX int, cols dayColumns) *ui.Node {
 	const gap = 8
-	short, long := d.Date, d.Date
+	long := d.Date
 	if parsed, err := time.Parse(weatherDateLayout, d.Date); err == nil {
-		short = dateText(k.lang.t, parsed, "weekday", "Mon")
 		long = dateText(k.lang.t, parsed, "full", "Monday, 2 January")
 	}
 	low, high := weatherTemp(d.Low), weatherTemp(d.High)
 	icon := min(k.m.Text(28), height-2)
-	nameW, rainW, tempW := k.m.Text(40), k.m.Text(42), k.m.Text(38)
-	barW := max(width-2*padX-nameW-icon-rainW-2*tempW-5*gap, 0)
+	barW := max(width-2*padX-cols.name-icon-cols.rain-2*cols.temp-5*gap, 0)
 	rain := wxText(weatherPercent(d.PrecipitationProbability), theme.RoleCaption)
 	rain.Tone = ui.ToneAccent
 	return &ui.Node{
@@ -323,12 +372,12 @@ func (k weatherKit) day(d services.Day, lo, hi float64, width, height, padX int)
 		Name: strings.Join([]string{long, k.lang.condition(d.Code),
 			k.lang.t("wx.low", "Low") + " " + low, k.lang.t("wx.high", "High") + " " + high}, ", "),
 		Children: []*ui.Node{{Kind: ui.KindRow, Gap: gap, Children: []*ui.Node{
-			wxCell(nameW, wxText(short, theme.RoleLabel)),
+			wxCell(cols.name, wxText(k.dayName(d), theme.RoleLabel)),
 			{Kind: ui.KindIcon, Icon: render.WeatherArt(d.Code, true), IconSize: icon},
-			wxCell(rainW, rain),
-			k.trailing(tempW, wxSubtle(low, theme.RoleLabel)),
+			wxCell(cols.rain, rain),
+			k.trailing(cols.temp, wxSubtle(low, theme.RoleLabel)),
 			weatherRangeBar(d.Low, d.High, lo, hi, barW),
-			wxCell(tempW, wxText(high, theme.RoleLabel)),
+			wxCell(cols.temp, wxText(high, theme.RoleLabel)),
 		}}},
 	}
 }

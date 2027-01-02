@@ -81,8 +81,7 @@ func weatherPanelHeroText(k weatherKit, width int) []*ui.Node {
 	// The disc is a faint wash that text may run over; the picture on it is not.
 	disc := weatherPanelDisc(k, width)
 	room := width - weatherHeroInset - 10 - disc + disc*11/100
-	lines := []*ui.Node{wxText(weatherTemp(k.reading.Temperature), theme.RoleHero)}
-	lines[0].Tabular = false
+	lines := []*ui.Node{k.figure(room)}
 	lines = append(lines, k.wrap(k.lang.condition(k.reading.Code), theme.RoleHeadline, room)...)
 	facts := k.lang.dayRange(k.reading, k.now)
 	if k.reading.Apparent != nil {
@@ -175,8 +174,7 @@ func ccWeather(r *Registry, h *PanelHost) *ui.Node {
 func ccWeatherHero(k weatherKit, width, height int) *ui.Node {
 	const inset = 18
 	room := width - weatherHeroInset - inset
-	text := []*ui.Node{wxText(weatherTemp(k.reading.Temperature), theme.RoleHero)}
-	text[0].Tabular = false
+	text := []*ui.Node{k.figure(room)}
 	text = append(text, k.wrap(k.lang.condition(k.reading.Code), theme.RoleHeadline, room)...)
 	if next := k.lang.outlook(k.reading, k.now); next != "" {
 		text = append(text, k.wrap(next, theme.RoleLabel, room)...)
@@ -246,7 +244,8 @@ func ccHomeWeather(r *Registry, h *PanelHost, clock, date string, width int) *ui
 		if k.reading.Stale() {
 			note = k.lang.freshness(k.reading)
 		}
-		right = append([]*ui.Node{wxText(weatherTemp(k.reading.Temperature), theme.RoleDisplayLarge)},
+		temp := weatherTemp(k.reading.Temperature)
+		right = append([]*ui.Node{wxText(temp, k.fit(rightW, []string{temp}, theme.RoleDisplayLarge, theme.RoleHeadline, theme.RoleTitle))},
 			k.wrap(note, theme.RoleCaption, rightW)...)
 	case !k.configured:
 	case k.loading():

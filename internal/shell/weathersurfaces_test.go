@@ -66,12 +66,13 @@ type weatherSurface struct {
 	scale int
 }
 
-func openWeatherSurface(t *testing.T, id PanelID, section string, textScale, scale int) *weatherSurface {
+func openWeatherSurface(t *testing.T, id PanelID, section, font string, textScale, scale int) *weatherSurface {
 	t.Helper()
 	reg := newPanelRegistry(t)
 	reg.cfg.Bar.FontSize = reg.cfg.Bar.FontSize * textScale / 100
 	reg.cfg.Theme.Composition.FontScale = textScale
 	reg.weatherClock = func() time.Time { return assetNow }
+	reg.cfg.Bar.FontFamily = font
 	if err := reg.OpenPanel(id, 7, Trigger{BarEdge: "top", BarZone: 40, OutW: 1920, OutH: 1080}); err != nil {
 		t.Fatal(err)
 	}
@@ -153,10 +154,17 @@ func findWeatherNode(n *ui.Node, match func(*ui.Node) bool) *ui.Node {
 
 func TestWeatherTextIsNeverCutOff(t *testing.T) {
 	for _, surface := range weatherSurfaces {
-		for _, size := range []struct{ text, scale int }{{100, 120}, {100, 150}, {150, 120}} {
-			t.Run(fmt.Sprintf("%s/text%d/scale%d", surface.name, size.text, size.scale), func(t *testing.T) {
+		for _, size := range []struct {
+			font        string
+			text, scale int
+		}{
+			{"", 100, 120}, {"", 100, 150}, {"", 150, 120},
+			// A wide face, where it is installed.
+			{"DejaVu Sans", 100, 150}, {"DejaVu Sans", 150, 120},
+		} {
+			t.Run(fmt.Sprintf("%s/%s/text%d/scale%d", surface.name, size.font, size.text, size.scale), func(t *testing.T) {
 				t.Parallel()
-				s := openWeatherSurface(t, surface.id, surface.section, size.text, size.scale)
+				s := openWeatherSurface(t, surface.id, surface.section, size.font, size.text, size.scale)
 				for _, lang := range []string{"en", "es", "pt", "ja", "ko", "ru"} {
 					s.reg.mu.Lock()
 					s.h.draft.Session.Language = lang
@@ -218,7 +226,7 @@ func TestTheWeatherStripShowsItsPills(t *testing.T) {
 		section string
 		want    int
 	}{{PanelWeather, "", 7}, {PanelControlCenter, "weather", 8}} {
-		s := openWeatherSurface(t, tc.id, tc.section, 100, 120)
+		s := openWeatherSurface(t, tc.id, tc.section, "", 100, 120)
 		s.show(t, weatherCases()[0])
 		strip := keyedScroll(s.h.root, weatherHoursKey)
 		if strip == nil {
@@ -240,7 +248,7 @@ func TestTheWeatherStripShowsItsPills(t *testing.T) {
 }
 
 func TestPressingADayMovesTheStripToIt(t *testing.T) {
-	s := openWeatherSurface(t, PanelWeather, "", 100, 120)
+	s := openWeatherSurface(t, PanelWeather, "", "", 100, 120)
 	s.show(t, weatherCases()[0])
 	s.reg.mu.Lock()
 	defer s.reg.mu.Unlock()
@@ -263,7 +271,7 @@ func TestPressingADayMovesTheStripToIt(t *testing.T) {
 }
 
 func TestTheStripTakesWheelDragAndKeys(t *testing.T) {
-	s := openWeatherSurface(t, PanelWeather, "", 100, 120)
+	s := openWeatherSurface(t, PanelWeather, "", "", 100, 120)
 	s.show(t, weatherCases()[0])
 	send := func(e wayland.Event) { s.panel.Callbacks.Handle(e) }
 	strip := func() *ui.Node { return keyedScroll(s.h.root, weatherHoursKey) }
@@ -309,7 +317,7 @@ func TestTheStripTakesWheelDragAndKeys(t *testing.T) {
 }
 
 func TestWeatherDaysAreNamedControlsInOrder(t *testing.T) {
-	s := openWeatherSurface(t, PanelWeather, "", 100, 120)
+	s := openWeatherSurface(t, PanelWeather, "", "", 100, 120)
 	s.show(t, weatherCases()[0])
 	var order []string
 	for _, n := range ui.Focusables(s.h.root) {
@@ -335,7 +343,7 @@ func TestWeatherStatesOfferTheRightControl(t *testing.T) {
 		"fair": "", "loading": "", "stale": weatherRetryAction, "failed": weatherRetryAction, "no place": weatherLocateAction,
 	}
 	for _, surface := range weatherSurfaces[:2] {
-		s := openWeatherSurface(t, surface.id, surface.section, 100, 120)
+		s := openWeatherSurface(t, surface.id, surface.section, "", 100, 120)
 		for _, c := range weatherCases() {
 			action, listed := want[c.name]
 			if !listed {
@@ -357,7 +365,7 @@ func TestWeatherStatesOfferTheRightControl(t *testing.T) {
 
 // Nothing on a weather surface moves by itself, so an open one costs nothing.
 func TestAWeatherPanelAtRestIsSettled(t *testing.T) {
-	s := openWeatherSurface(t, PanelWeather, "", 100, 120)
+	s := openWeatherSurface(t, PanelWeather, "", "", 100, 120)
 	s.show(t, weatherCases()[0])
 	s.reg.mu.Lock()
 	defer s.reg.mu.Unlock()
