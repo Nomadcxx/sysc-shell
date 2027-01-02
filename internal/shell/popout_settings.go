@@ -101,6 +101,7 @@ var settingsSectionIcons = map[string]string{
 	"Network":          "wifi",
 	"Session":          "power_settings_new",
 	"Lock Screen":      "lock",
+	"Shortcuts":        "keyboard",
 	"Accessibility":    "accessibility_new",
 	"Sounds":           "volume_up",
 }
@@ -485,6 +486,10 @@ func settingsTree(r *Registry, h *PanelHost) *ui.Node {
 
 	if section == "Lock Screen" {
 		return body(lockScreenSettingsTree(r, h))
+	}
+
+	if section == shortcutsSection {
+		return body(shortcutsSettingsTree(r, h))
 	}
 
 	if section == "Terminal Art" {

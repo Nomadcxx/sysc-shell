@@ -61,7 +61,6 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		},
 		{
 			Path: "bar.frost-opacity", Present: PresentSlider, Unit: "%", Label: "Frost opacity", Section: "Bar", Page: "Appearance", Group: "Frost",
-			Inert:    func(c config.Config) bool { return c.Bar.Style != "frosted" },
 			Describe: "How opaque the frosted bar's ground is. Applies to the Frosted style.",
 			Kind:     KindInt, Min: theme.OpacityMinFrost, Max: theme.OpacityMax,
 			Get: getInt(func(c config.Config) int { return c.Bar.FrostOpacity }),
@@ -70,7 +69,6 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		},
 		{
 			Path: "bar.pill-opacity", Present: PresentSlider, Unit: "%", Label: "Pill opacity", Section: "Bar", Page: "Appearance", Group: "Frost",
-			Inert:    func(c config.Config) bool { return c.Bar.Style != "frosted" && c.Bar.Style != "islands" },
 			Describe: "How opaque the bar's pills are when Style is Frosted or Islands.",
 			Kind:     KindInt, Min: theme.OpacityMinFrost, Max: theme.OpacityMax,
 			Get: getInt(func(c config.Config) int { return c.Bar.PillOpacity }),
@@ -993,7 +991,7 @@ func SectionClusters() []Cluster {
 		{"Shell", []string{"Bar", "Widgets", "Tray", "Applications"}},
 		{"Surfaces", []string{"Panels", "Monitor", "Weather"}},
 		{"Extensions", []string{"Plugins"}},
-		{"System", []string{"Display Settings", "Network", "Session", "Lock Screen", "Accessibility", "Sounds"}},
+		{"System", []string{"Display Settings", "Network", "Session", "Lock Screen", "Shortcuts", "Accessibility", "Sounds"}},
 	}
 }
 
