@@ -78,6 +78,12 @@ func clipboardTree(r *Registry, h *PanelHost) *ui.Node {
 		clipboardFilterRow(filter, max(panelW-2*m.PanelPadding, 1), m, tr),
 		clipboardToolbar(h, m, tr),
 	}
+	if !view.Connected {
+		for _, n := range children[len(children)-1].Children {
+			disable(n)
+			n.Focusable = false
+		}
+	}
 	if state := clipboardStatus(view, m, tr); state != nil {
 		children = append(children, state)
 	}

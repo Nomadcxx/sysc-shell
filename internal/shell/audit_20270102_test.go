@@ -62,3 +62,17 @@ func TestSettingsRowsKeepTheirWidthAndSayWhatApplies(t *testing.T) {
 		t.Error("fade seconds takes input with cross-fade off")
 	}
 }
+
+// The seek bar takes what its two times leave of the card, hours included.
+func TestMediaSeekBarFillsItsCard(t *testing.T) {
+	_, h := openSettingsForPreview(t)
+	m := h.metrics()
+	for _, length := range []int64{200_000_000, 2 * 3600 * 1_000_000} {
+		state := services.MediaState{Available: true, CanSeek: true, LengthUS: length}
+		card := mediaPlayback(state, 0, m, mediaSeekWidth(h, state, m))
+		w, _, err := ui.Measure(card, h.measureText())
+		if err != nil || w != ccBodyWidth(h) {
+			t.Errorf("card measures %d, %v, want the page's %d", w, err, ccBodyWidth(h))
+		}
+	}
+}

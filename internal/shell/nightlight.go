@@ -188,7 +188,7 @@ func nightLightStatusText(state services.NightLightState, say func(string) strin
 		if state.Reason != "" {
 			return say(state.Reason)
 		}
-		return say("Waiting for gamma control.")
+		return say("Waiting for the screen’s colour control.")
 	}
 	if state.Kelvin == 0 && state.Reason != "" {
 		return say(state.Reason)
@@ -216,7 +216,7 @@ func nightLightTooltip(state services.NightLightState, tr translateFunc) string 
 		if state.Reason != "" {
 			return state.Reason
 		}
-		return cardT(tr, "cc.night.waiting", "Waiting for gamma control.")
+		return cardT(tr, "cc.night.waiting", "Waiting for the screen’s colour control.")
 	}
 	value := cardT(tr, "cc.off", "Off")
 	if state.Target > 0 {

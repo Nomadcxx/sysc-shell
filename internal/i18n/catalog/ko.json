@@ -1340,7 +1340,7 @@
  "phrase.next change %s": "다음 전환 %s",
  "phrase.Location: %s": "위치: %s",
  "phrase.Current: %d K": "현재: %d K",
- "phrase.Waiting for gamma control.": "화면 색 조정을 기다리는 중입니다.",
+ "phrase.Waiting for the screen’s colour control.": "화면 색 조정을 기다리는 중입니다.",
  "phrase.Some outputs cannot adjust colour": "일부 화면은 색을 조정할 수 없습니다",
  "phrase.Colours will follow the first wallpaper you set.": "처음 설정하는 배경화면에 맞춰 색이 정해집니다.",
  "phrase.%s is already painted by %s - a wallpaper set here will not be visible until that surface goes away": "%s에는 이미 %s이(가) 표시 중입니다. 종료될 때까지 여기서 설정한 배경화면은 보이지 않습니다",

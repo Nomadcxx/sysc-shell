@@ -772,7 +772,7 @@ func (s *NightLightService) publish(force bool) time.Duration {
 		}
 		reason += "; other outputs remain active."
 	case !supported || !available:
-		reason = "Waiting for gamma control."
+		reason = "Waiting for the screen’s colour control."
 	}
 
 	state := NightLightState{

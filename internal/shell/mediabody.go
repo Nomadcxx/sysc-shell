@@ -47,7 +47,7 @@ func mediaBody(r *Registry, h *PanelHost) *ui.Node {
 	}
 	children := []*ui.Node{
 		mediaNowPlaying(r, h, state, m),
-		h.sayTree(mediaPlayback(state, position, m)),
+		h.sayTree(mediaPlayback(state, position, m, mediaSeekWidth(h, state, m))),
 	}
 	// One player is the one already playing: a list of it is no choice.
 	if len(players) > 1 {
@@ -116,14 +116,32 @@ func mediaButton(icon, action, name string, enabled bool) *ui.Node {
 	return n
 }
 
+// mediaTimeRoom is the text both times keep room for, so the bar between them
+// does not move as the track plays past an hour.
+func mediaTimeRoom(state services.MediaState) string {
+	if state.LengthUS >= 3600*1_000_000 {
+		return mediaTime(state.LengthUS)
+	}
+	return "00:00"
+}
+
+// mediaSeekWidth is what the card has left between the two times.
+func mediaSeekWidth(h *PanelHost, state services.MediaState, m theme.Metrics) int {
+	if h == nil {
+		return ccSliderW
+	}
+	timeW, _ := settingsMeasure(h)(mediaTimeRoom(state), ui.TextAttrs{Role: theme.RoleCaption, Tabular: true})
+	return max(ccBodyWidth(h)-2*m.CardPadding-2*timeW-2*theme.MarginM, 1)
+}
+
 // mediaPlayback is the page's one set of controls: the position between its
 // elapsed and total times, and the buttons under it.
-func mediaPlayback(state services.MediaState, position int64, m theme.Metrics) *ui.Node {
+func mediaPlayback(state services.MediaState, position int64, m theme.Metrics, width int) *ui.Node {
 	var control *ui.Node
 	if state.CanSeek && state.LengthUS > 0 {
 		control = &ui.Node{
 			Kind: ui.KindSlider, Action: mediaSeekAction + strconv.FormatInt(position, 10),
-			Name: "Position", Role: "slider", Focusable: true, Width: ccSliderW,
+			Name: "Position", Role: "slider", Focusable: true, Width: width,
 			Value: float64(position), Min: 0, Max: float64(state.LengthUS), Step: 1_000_000,
 		}
 	} else {
@@ -131,10 +149,10 @@ func mediaPlayback(state services.MediaState, position int64, m theme.Metrics) *
 		if state.LengthUS > 0 {
 			value = float64(position) / float64(state.LengthUS)
 		}
-		control = &ui.Node{Kind: ui.KindMeter, Width: ccSliderW, Value: value, Absent: state.LengthUS <= 0}
+		control = &ui.Node{Kind: ui.KindMeter, Width: width, Value: value, Absent: state.LengthUS <= 0}
 	}
 	at := func(us int64) *ui.Node {
-		return &ui.Node{Kind: ui.KindText, Text: mediaTime(us), MinWidthText: "00:00", Tabular: true, TextRole: theme.RoleCaption}
+		return &ui.Node{Kind: ui.KindText, Text: mediaTime(us), MinWidthText: mediaTimeRoom(state), Tabular: true, TextRole: theme.RoleCaption}
 	}
 	return monitorCard(m, []*ui.Node{
 		{Kind: ui.KindRow, Gap: theme.MarginM, CenterY: true, Children: []*ui.Node{at(position), control, at(state.LengthUS)}},

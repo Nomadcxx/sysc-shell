@@ -1266,12 +1266,26 @@ func ConciseDuration(d time.Duration) string {
 // writing through it mints that item's instance id, because an option change
 // is one of the three things D3 counts as addressing a widget.
 func (r *Registry) addWidgetEntries(cfg config.Config) {
-	for _, ref := range config.BarItemRefs(cfg.Bar) {
+	refs := config.BarItemRefs(cfg.Bar)
+	count := map[string]int{}
+	for _, ref := range refs {
+		if it := cfg.Bar.ItemAt(ref); it != nil {
+			count[WidgetName(*it, nil)]++
+		}
+	}
+	for _, ref := range refs {
 		it := cfg.Bar.ItemAt(ref)
 		if it == nil {
 			continue
 		}
-		r.entries = append(r.entries, widgetEntries(cfg, ref, *it)...)
+		entries := widgetEntries(cfg, ref, *it)
+		// The only widget of its type needs no position to tell it apart.
+		if name := WidgetName(*it, nil); count[name] == 1 {
+			for i := range entries {
+				entries[i].Group = name
+			}
+		}
+		r.entries = append(r.entries, entries...)
 	}
 }
 
