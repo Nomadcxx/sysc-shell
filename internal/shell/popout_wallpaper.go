@@ -674,6 +674,7 @@ func wallpaperControls(h *PanelHost, inner int) *ui.Node {
 	}
 	// The field draws its own search glyph, so the row carries no second one.
 	field := h.search.Node(wallpaperSearchName)
+	field.Placeholder = h.tr("common.search", "Search")
 	field.Height = c.control
 	// One padded line has to fit the compact row: 8 overflowed it.
 	field.Padding = 6

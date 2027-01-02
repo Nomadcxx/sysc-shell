@@ -100,6 +100,9 @@ type Entry struct {
 	Default Getter
 	// Inherited distinguishes an explicit override equal to its shared value.
 	Inherited func(config.Config) bool
+	// Inert reports that the setting has no effect at present, because of
+	// another one: the row then shows its value and takes no input.
+	Inert func(config.Config) bool
 	// Reset removes an override; ordinary settings keep Set(Default).
 	Reset func(*config.Config) error
 }

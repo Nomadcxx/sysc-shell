@@ -61,6 +61,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		},
 		{
 			Path: "bar.frost-opacity", Present: PresentSlider, Unit: "%", Label: "Frost opacity", Section: "Bar", Page: "Appearance", Group: "Frost",
+			Inert:    func(c config.Config) bool { return c.Bar.Style != "frosted" },
 			Describe: "How opaque the frosted bar's ground is. Applies to the Frosted style.",
 			Kind:     KindInt, Min: theme.OpacityMinFrost, Max: theme.OpacityMax,
 			Get: getInt(func(c config.Config) int { return c.Bar.FrostOpacity }),
@@ -69,6 +70,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		},
 		{
 			Path: "bar.pill-opacity", Present: PresentSlider, Unit: "%", Label: "Pill opacity", Section: "Bar", Page: "Appearance", Group: "Frost",
+			Inert:    func(c config.Config) bool { return c.Bar.Style != "frosted" && c.Bar.Style != "islands" },
 			Describe: "How opaque the bar's pills are when Style is Frosted or Islands.",
 			Kind:     KindInt, Min: theme.OpacityMinFrost, Max: theme.OpacityMax,
 			Get: getInt(func(c config.Config) int { return c.Bar.PillOpacity }),
@@ -321,6 +323,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		},
 		{
 			Path: "appearance.blur-radius", Label: "Blur strength", Section: "Appearance", Group: "Blur & elevation",
+			Inert:    func(c config.Config) bool { return !c.Theme.BlurBehind },
 			Describe: "How strong that blur is.",
 			Kind:     KindInt,
 			Min:      theme.BlurRadiusMin, Max: theme.BlurRadiusMax,
@@ -339,6 +342,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		},
 		{
 			Path: "appearance.glass-intensity", Present: PresentSlider, Unit: "%", Label: "Glass intensity", Section: "Appearance", Group: "Blur & elevation",
+			Inert:    func(c config.Config) bool { return c.Theme.Glass == theme.GlassOff },
 			Describe: "How strong the material is. No effect while the material is off.",
 			Kind:     KindInt,
 			Min:      theme.GlassIntensityMin, Max: theme.GlassIntensityMax,
@@ -415,6 +419,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		},
 		{
 			Path: "sounds.volume", Present: PresentSlider, Unit: "%", Label: "Cue volume", Section: "Sounds", Group: "Cues",
+			Inert:    func(c config.Config) bool { return !c.Sounds.Notification },
 			Describe: "The cues' own level, under the system volume.",
 			Kind:     KindInt, Min: config.SoundsVolumeMin, Max: config.SoundsVolumeMax,
 			Get: getInt(func(c config.Config) int { return c.Sounds.Volume }),
@@ -543,6 +548,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		},
 		{
 			Path: "night-light.night-kelvin", Label: "Night temperature", Section: "Night Light", Group: "Temperature",
+			Inert:    func(c config.Config) bool { return c.NightLight.Mode == config.NightLightModeOff },
 			Describe: "Colour temperature during the night schedule.",
 			Kind:     KindInt, Present: PresentSlider, Min: 2500, Max: 6000, Step: 100, Unit: " K",
 			Get: func(c config.Config) string { return strconv.Itoa(c.NightLight.NightKelvin) },
@@ -557,6 +563,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		},
 		{
 			Path: "night-light.day-kelvin", Label: "Day temperature", Section: "Night Light", Group: "Temperature",
+			Inert:    func(c config.Config) bool { return !nightLightScheduled(c) },
 			Describe: "Colour temperature during the day schedule.",
 			Kind:     KindInt, Present: PresentSlider, Min: 4500, Max: 6500, Step: 100, Unit: " K",
 			Get: func(c config.Config) string { return strconv.Itoa(c.NightLight.DayKelvin) },
@@ -571,6 +578,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		},
 		{
 			Path: "night-light.transition", Label: "Transition", Section: "Night Light", Group: "Schedule",
+			Inert:    func(c config.Config) bool { return !nightLightScheduled(c) },
 			Describe: "Fade duration centred on sunrise, sunset, or the custom times.",
 			Kind:     KindEnum, Present: PresentMenu,
 			Options: []string{"0", "15", "30", "60"}, OptionLabels: []string{"Off", "15 minutes", "30 minutes", "60 minutes"},
@@ -586,6 +594,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		},
 		{
 			Path: "night-light.start", Label: "Start", Section: "Night Light", Group: "Custom times",
+			Inert:    func(c config.Config) bool { return c.NightLight.Mode != config.NightLightModeCustom },
 			Describe: "Local time when the night schedule begins (HH:MM).",
 			Example:  "20:00",
 			Kind:     KindString,
@@ -594,6 +603,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		},
 		{
 			Path: "night-light.end", Label: "End", Section: "Night Light", Group: "Custom times",
+			Inert:    func(c config.Config) bool { return c.NightLight.Mode != config.NightLightModeCustom },
 			Describe: "Local time when the night schedule ends (HH:MM).",
 			Example:  "06:30",
 			Kind:     KindString,
@@ -731,6 +741,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		},
 		{
 			Path: "wallpaper.fade-duration", Label: "Fade seconds", Section: "Wallpaper", Group: "Transition",
+			Inert:    func(c config.Config) bool { return !c.Wallpaper.Fade },
 			Describe: "How long a cross-fade takes, in seconds.",
 			Kind:     KindString,
 			Get:      getFloat(func(c config.Config) float64 { return c.Wallpaper.FadeDuration }),
@@ -752,6 +763,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		},
 		{
 			Path: "wallpaper.cycle-mode", Label: "Schedule", Section: "Wallpaper", Group: "Automatic cycling", Kind: KindEnum,
+			Inert:    func(c config.Config) bool { return !c.Wallpaper.CycleEnabled },
 			Describe: "Change wallpapers after a fixed interval or once at a local time each day.",
 			Options:  wallpaperCycleModes, OptionLabels: []string{"Interval", "Daily time"},
 			Get: func(c config.Config) string { return c.Wallpaper.CycleMode },
@@ -759,6 +771,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		},
 		{
 			Path: "wallpaper.cycle-interval", Label: "Interval", Section: "Wallpaper", Group: "Automatic cycling", Kind: KindString,
+			Inert:    func(c config.Config) bool { return !c.Wallpaper.CycleEnabled || c.Wallpaper.CycleMode != "interval" },
 			Describe: "How often the wallpaper changes, such as 30m or 2h. At least 1m.",
 			Example:  "30m",
 			Get:      func(c config.Config) string { return ConciseDuration(c.Wallpaper.CycleInterval) },
@@ -773,6 +786,7 @@ func DefaultFor(cfg config.Config, opts ...Option) *Registry {
 		},
 		{
 			Path: "wallpaper.cycle-time", Label: "Daily time", Section: "Wallpaper", Group: "Automatic cycling", Kind: KindString,
+			Inert:    func(c config.Config) bool { return !c.Wallpaper.CycleEnabled || c.Wallpaper.CycleMode != "time" },
 			Describe: "Time of day to change the wallpaper, such as 08:30.",
 			Example:  "08:30",
 			Get:      func(c config.Config) string { return c.Wallpaper.CycleTime },
@@ -1261,6 +1275,11 @@ func (r *Registry) addWidgetEntries(cfg config.Config) {
 		}
 		r.entries = append(r.entries, widgetEntries(cfg, ref, *it)...)
 	}
+}
+
+// nightLightScheduled is night light changing between day and night.
+func nightLightScheduled(c config.Config) bool {
+	return c.NightLight.Mode == config.NightLightModeSunset || c.NightLight.Mode == config.NightLightModeCustom
 }
 
 // widgetEntryGroup names the rows of one widget in the pane. Two widgets of a

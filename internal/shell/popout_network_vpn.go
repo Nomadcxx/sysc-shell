@@ -640,7 +640,7 @@ func (h *PanelHost) clearVPNLogin() {
 	h.vpnUser.Clear()
 	h.vpnPass.Clear()
 	h.vpnUser, h.vpnPass, h.vpnSignIn = nil, nil, nil
-	h.vpnAdd, h.vpnName, h.vpnRemoving = nil, nil, ""
+	h.vpnAdd, h.vpnName, h.vpnRemoving, h.vpnAdding = nil, nil, "", false
 }
 
 // leaveVPNTab ends what belongs to the VPN tab alone.

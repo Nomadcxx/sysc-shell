@@ -124,14 +124,11 @@ func settingsControlWidth(h *PanelHost) int {
 // for its chevron and reads as a static tag.
 const settingsDropdownFixedWidth = 240
 
-// settingsControlRoom is the control column's cap, less Reset when the row
-// shows one.
-func settingsControlRoom(h *PanelHost, e settings.Entry) int {
-	available := max(settingsBodyWidth(h)/2, 0)
-	if !e.IsDefault(h.draft) {
-		available = max(available-settingsResetWidth(h)-theme.MarginS, 0)
-	}
-	return available
+// settingsControlRoom is the control column's cap, less Reset. Reset's place is
+// kept on a row at its default too, so a control does not change width, or
+// turn from buttons into a menu, when its value changes.
+func settingsControlRoom(h *PanelHost) int {
+	return max(settingsBodyWidth(h)/2-settingsResetWidth(h)-theme.MarginS, 0)
 }
 
 func settingsDropdown(h *PanelHost, e settings.Entry) bool {
@@ -149,7 +146,7 @@ func settingsSegments(h *PanelHost, e settings.Entry) bool {
 	if e.Kind != settings.KindEnum || e.Present != settings.PresentAuto || n < 2 || n > settingsSegmentLimit {
 		return false
 	}
-	room := settingsControlRoom(h, e)
+	room := settingsControlRoom(h)
 	return room <= 0 || n*settingsWidestOption(h, e)+(n-1)*theme.MarginXXS <= room
 }
 
@@ -164,7 +161,7 @@ func settingsWidestOption(h *PanelHost, e settings.Entry) int {
 }
 
 func settingsDropdownWidth(h *PanelHost, e settings.Entry) int {
-	return min(settingsDropdownFixedWidth, settingsControlRoom(h, e))
+	return min(settingsDropdownFixedWidth, settingsControlRoom(h))
 }
 
 // settingsSegmentWidth gives every option the same width: the fixed width,
@@ -172,7 +169,7 @@ func settingsDropdownWidth(h *PanelHost, e settings.Entry) int {
 func settingsSegmentWidth(h *PanelHost, e settings.Entry) int {
 	n := len(e.Options)
 	need := n*(settingsWidestOption(h, e)+2*h.metrics().ButtonPadding) + (n-1)*theme.MarginXXS
-	return min(max(settingsDropdownFixedWidth, need), settingsControlRoom(h, e))
+	return min(max(settingsDropdownFixedWidth, need), settingsControlRoom(h))
 }
 
 func settingsControlWidthFor(h *PanelHost, e settings.Entry) int {
@@ -185,7 +182,7 @@ func settingsControlWidthFor(h *PanelHost, e settings.Entry) int {
 	case settingsDropdown(h, e):
 		need = settingsDropdownWidth(h, e)
 	}
-	if need > 0 && !e.IsDefault(h.draft) {
+	if need > 0 {
 		need += settingsResetWidth(h) + theme.MarginS
 	}
 	return min(max(w, need), maxColumn)
@@ -1474,11 +1471,11 @@ func settingsEntryRow(h *PanelHost, e settings.Entry, width int) *ui.Node {
 	if settingsControlFills(e) {
 		trailing.Width = controlW
 	}
-	room := controlW
+	room := max(controlW-settingsResetWidth(h)-theme.MarginS, 0)
 	if !e.IsDefault(h.draft) {
-		reset := settingsResetButton(h, e)
-		trailing.Children = append(trailing.Children, reset)
-		room = max(room-settingsResetWidth(h)-theme.MarginS, 0)
+		trailing.Children = append(trailing.Children, settingsResetButton(h, e))
+	} else if settingsControlFills(e) {
+		trailing.Children = append(trailing.Children, &ui.Node{Kind: ui.KindRow, Width: settingsResetWidth(h)})
 	}
 	switch {
 	case settingsDropdown(h, e):
@@ -1487,6 +1484,10 @@ func settingsEntryRow(h *PanelHost, e settings.Entry, width int) *ui.Node {
 		room = 0
 	}
 	control := settingsControl(h, e, room)
+	if e.Inert != nil && e.Inert(h.draft) {
+		settingsDisable(control)
+		label.Children[0].Tone = ui.ToneSubtle
+	}
 	browseFeedback := ""
 	if e.Kind == settings.KindPath && h.settingsBrowsePath == e.Path {
 		switch {
@@ -1552,19 +1553,26 @@ func settingsSteps(e settings.Entry) bool {
 	return e.Present != settings.PresentSlider && e.Max-e.Min > 0 && e.Max-e.Min <= settingsStepperSpan
 }
 
-// settingsResetWidth is the room the reset control takes when a row shows one.
-// It is sized from the density ladder's master control dimension rather than
-// from a literal (a fixed 64 was standard density's answer imposed on all five
-// rows), and never narrower than its label inside the button inset, which the
-// outlined chrome now shows.
-func settingsResetWidth(h *PanelHost) int {
-	m := h.metrics()
-	labelW, _ := settingsMeasure(h)(h.say("Reset"), ui.TextAttrs{})
-	return max(m.BaseWidget*2, labelW+2*m.ButtonPadding)
+// settingsDisable turns off a control whose setting has no effect at present.
+// It stays readable, so the row still says what it will be.
+func settingsDisable(n *ui.Node) {
+	if n == nil {
+		return
+	}
+	if n.Action != "" || n.Focusable {
+		disable(n)
+		n.Focusable = false
+	}
+	for _, c := range n.Children {
+		settingsDisable(c)
+	}
 }
 
-// settingsResetButton is outlined button chrome (sysc-864): as bare text
-// beside a segmented control it read as one more option.
+// settingsResetWidth is the room every row keeps for its reset control.
+func settingsResetWidth(h *PanelHost) int { return h.metrics().CompactControl }
+
+// settingsResetButton is outlined button chrome (sysc-864), set apart from the
+// control beside it. It is an icon because the word took a third of the column.
 func settingsResetButton(h *PanelHost, e settings.Entry) *ui.Node {
 	m := h.metrics()
 	name := "Reset " + e.Label
@@ -1572,9 +1580,10 @@ func settingsResetButton(h *PanelHost, e settings.Entry) *ui.Node {
 		name += " on " + e.Group + " to shared"
 	}
 	return &ui.Node{
-		Kind: ui.KindButton, Text: h.say("Reset"), Action: "reset:" + e.Path,
-		Name: name, Role: "button", Focusable: true,
-		Width: settingsResetWidth(h), Height: m.CompactControl,
+		Kind: ui.KindButton, Action: "reset:" + e.Path,
+		Name: name, Role: "button", Focusable: true, Tooltip: h.say("Reset"),
+		Children: []*ui.Node{{Kind: ui.KindIcon, Icon: "restart_alt", IconSize: m.IconSmall}},
+		Width:    settingsResetWidth(h), Height: m.CompactControl,
 		Fill: ui.FillOutline, Shape: ui.ShapeMedium,
 	}
 }

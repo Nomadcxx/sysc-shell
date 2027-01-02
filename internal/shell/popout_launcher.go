@@ -700,6 +700,7 @@ func launcherTree(r *Registry, h *PanelHost) *ui.Node {
 		h.search = ui.NewField("")
 	}
 	field := h.search.Node(h.tr("common.search", "Search"))
+	field.Placeholder = h.tr("common.search", "Search")
 	field.Width = max(h.place.Panel.W-2*theme.MarginL, 0)
 	field.Height = launcherFieldHeight
 	field.Padding = theme.MarginM

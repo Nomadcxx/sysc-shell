@@ -324,7 +324,7 @@ func caffeinePresetControl(r *Registry, h *PanelHost, width int, tr translateFun
 		n.State |= ui.StateSelected
 		n.Fill = ui.FillAccent
 	}
-	n.Padding = theme.MarginS
+	n.Padding = theme.MarginM
 	var holding []string
 	if r != nil {
 		for _, inh := range r.externalInhibitors {

@@ -39,6 +39,10 @@ func vpnAddCard(h *PanelHost, m theme.Metrics) *ui.Node {
 		login := h.vpnLoginFields(m)
 		body = append(body, login[0], login[1])
 	}
+	add := vpnButton("network-vpn-login-submit", cardT(tr, "net.vpn.add_save", "Add"), "", ui.FillAccent, m)
+	if h.vpnAdding {
+		disable(add)
+	}
 	note := cardT(tr, "net.vpn.add_note", "It stays off until you turn it on.")
 	if h.vpnAdd.LeftOut {
 		body = append(body, h.wrappedText(cardT(tr, "net.vpn.add_left_out", "Commands in this file were left out."), theme.RoleCaption, ui.ToneNormal, width, 0))
@@ -46,7 +50,7 @@ func vpnAddCard(h *PanelHost, m theme.Metrics) *ui.Node {
 	body = append(body, h.wrappedText(note, theme.RoleCaption, ui.ToneNormal, width, 0),
 		&ui.Node{Kind: ui.KindRow, Gap: theme.MarginM, PinEnd: true, Children: []*ui.Node{
 			vpnButton("network-vpn-login-cancel", cardT(tr, "common.cancel", "Cancel"), "", ui.FillContainerHighest, m),
-			vpnButton("network-vpn-login-submit", cardT(tr, "net.vpn.add_save", "Add"), "", ui.FillAccent, m),
+			add,
 		}})
 	return &ui.Node{Kind: ui.KindCapsule, Padding: m.CardPadding, Fill: ui.FillContainerHigh, Shape: ui.ShapeCard,
 		Children: []*ui.Node{{Kind: ui.KindColumn, Gap: theme.MarginL, Children: body}}}
@@ -158,7 +162,7 @@ func (r *Registry) browseForVPNFile(ctx context.Context, title string) (string, 
 }
 
 func (h *PanelHost) submitVPNAdd(r *Registry) {
-	if h.vpnAdd == nil || h.vpnName == nil || r.network == nil {
+	if h.vpnAdd == nil || h.vpnName == nil || h.vpnAdding || r.network == nil {
 		return
 	}
 	tr := hostT(h)
@@ -174,11 +178,21 @@ func (h *PanelHost) submitVPNAdd(r *Registry) {
 	case file.NeedsLogin && (login.Username == "" || login.Password == ""):
 		h.errLabel = cardT(tr, "net.vpn.sign_in_empty", "Enter your username and password.")
 	default:
-		h.clearVPNLogin()
-		h.errLabel = ""
-		network := r.network
+		// The form stays, with what was typed, until the VPN is there: one
+		// that could not be added can then be corrected and sent again.
+		h.errLabel, h.vpnAdding = "", true
+		network, form := r.network, h.vpnAdd
 		r.scheduleControl(h, func() error {
-			if err := network.AddVPN(context.Background(), file, login); err != nil {
+			err := network.AddVPN(context.Background(), file, login)
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			if h.vpnAdd == form {
+				h.vpnAdding = false
+				if err == nil {
+					h.clearVPNLogin()
+				}
+			}
+			if err != nil {
 				return vpnFileProblem(err, tr)
 			}
 			return nil

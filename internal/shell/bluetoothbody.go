@@ -38,7 +38,8 @@ func bluetoothBody(r *Registry, h *PanelHost) *ui.Node {
 		children = append(children, bluetoothPromptCard(h, *state.Prompt, m))
 	}
 	sections := state.Sections()
-	if len(sections) == 0 {
+	// A radio that is missing or off is already what the card above says.
+	if len(sections) == 0 && state.Available && state.Adapter.Powered {
 		children = append(children, bluetoothEmptyCard(state, h, m))
 	}
 	for _, section := range sections {
@@ -121,12 +122,7 @@ func bluetoothAdapterCard(state services.BluetoothState, h *PanelHost, m theme.M
 func bluetoothEmptyCard(state services.BluetoothState, h *PanelHost, m theme.Metrics) *ui.Node {
 	tr := hostT(h)
 	title, detail := cardT(tr, "bt.empty", "No Bluetooth devices found"), cardT(tr, "bt.hint.range", "Nothing is in range on this adapter")
-	switch {
-	case !state.Available:
-		title, detail = cardT(tr, "bt.unavailable", "Bluetooth unavailable"), cardT(tr, "bt.reconnect_bluez", "Reconnect BlueZ to manage devices")
-	case !state.Adapter.Powered:
-		title, detail = cardT(tr, "bt.off", "Bluetooth is off"), cardT(tr, "bt.turn_on_radio", "Turn the radio on to discover devices")
-	case state.Adapter.Discovering || (h != nil && h.bluetoothDiscovery):
+	if state.Adapter.Discovering || (h != nil && h.bluetoothDiscovery) {
 		title, detail = cardT(tr, "bt.searching", "Searching for devices…"), cardT(tr, "bt.hint.appear", "Nearby devices will appear here")
 	}
 	return bluetoothNotice(title, detail, m)

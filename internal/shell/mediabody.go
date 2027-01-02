@@ -76,9 +76,9 @@ func mediaNowPlaying(r *Registry, h *PanelHost, state services.MediaState, m the
 	foregroundChildren := []*ui.Node{
 		{Kind: ui.KindColumn, Gap: theme.MarginXXS, Children: []*ui.Node{
 			{Kind: ui.KindText, Text: ccText(state.Title), TextRole: theme.RoleTitle},
-			{Kind: ui.KindText, Text: ccText(state.Artist), TextRole: theme.RoleCaption},
+			{Kind: ui.KindText, Text: ccText(state.Artist), TextRole: theme.RoleLabel},
 			{Kind: ui.KindText, Text: ccText(state.Album), TextRole: theme.RoleCaption},
-			{Kind: ui.KindText, Text: ccText(state.Identity), TextRole: theme.RoleLabel},
+			{Kind: ui.KindText, Text: ccText(state.Identity), TextRole: theme.RoleCaption, Tone: ui.ToneSubtle},
 		}},
 	}
 	if art == nil {

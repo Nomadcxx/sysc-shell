@@ -117,12 +117,40 @@ func settingsBarPreview(r *Registry, h *PanelHost) *ui.Node {
 	if h.draft.Bar.Edge == "left" || h.draft.Bar.Edge == "right" {
 		imageW, imageH = fitSettingsPreview(layoutW, layoutH, w, settingsSidePreviewMaxH)
 	}
+	if parts := settingsBarParts(h, w, layoutW); parts != nil {
+		return settingsGroupCard(h, "Preview", parts)
+	}
 	return settingsGroupCard(h, "Preview", []*ui.Node{{
 		Kind: ui.KindRow, CenterX: true, Children: []*ui.Node{{
 			Kind: ui.KindImage, Image: h.barPreview, ImageW: imageW, ImageH: imageH,
 			Name: "Bar preview", Role: "img",
 		}},
 	}})
+}
+
+// settingsBarParts is a bar much wider than the card, shown at its real size
+// as its two ends and its middle: scaled to fit, an ultrawide bar is a stripe
+// whose text cannot be read. Nil when the whole bar reads well enough.
+func settingsBarParts(h *PanelHost, width, layoutW int) []*ui.Node {
+	edge := h.draft.Bar.Edge
+	if h.barPreview == nil || width <= 0 || edge == "left" || edge == "right" || layoutW < 3*width {
+		return nil
+	}
+	img, height := h.barPreview, h.draft.Bar.SurfaceExtent()
+	cropW := min(img.Width*width/layoutW, img.Width)
+	part := func(left int, name string) *ui.Node {
+		crop := &ui.Image{Width: cropW, Height: img.Height, Stride: cropW * 4}
+		for y := range img.Height {
+			row := img.Pix[y*img.Stride+left*4:]
+			crop.Pix = append(crop.Pix, row[:cropW*4]...)
+		}
+		return &ui.Node{Kind: ui.KindImage, Image: crop, ImageW: width, ImageH: height, Name: name, Role: "img"}
+	}
+	return []*ui.Node{
+		part(0, "Bar preview: left"),
+		part((img.Width-cropW)/2, "Bar preview: centre"),
+		part(img.Width-cropW, "Bar preview: right"),
+	}
 }
 
 func fitSettingsPreview(width, height, maxWidth, maxHeight int) (int, int) {
