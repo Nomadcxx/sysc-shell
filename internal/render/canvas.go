@@ -305,6 +305,12 @@ func fillRoundedRect(c *Canvas, r ui.Rect, radius int, col Color) {
 // fillRect is the same arithmetic blendMaskAt performs for a coverage of 255,
 // so the output is unchanged.
 func blendFill(c *Canvas, r ui.Rect, radius int, square Corners, col Color) {
+	blendFillCorners(c, r, radius, 0, square, col)
+}
+
+// blendFillCorners is blendFill with the marked corners at the inner radius,
+// which must not exceed radius.
+func blendFillCorners(c *Canvas, r ui.Rect, radius, inner int, square Corners, col Color) {
 	if r.W <= 0 || r.H <= 0 || col.A == 0 {
 		return
 	}
@@ -324,15 +330,15 @@ func blendFill(c *Canvas, r ui.Rect, radius int, square Corners, col Color) {
 		if x0 >= x1 || y0 >= y1 {
 			return
 		}
-		mask := CornerMaskIn(radius, r.W, r.H, square, image.Rect(x0-r.X, y0-r.Y, x1-r.X, y1-r.Y))
+		mask := cornerMaskIn(radius, inner, r.W, r.H, square, image.Rect(x0-r.X, y0-r.Y, x1-r.X, y1-r.Y))
 		blendMask(c, mask, x0, y0, col)
 		return
 	}
 	midH := r.H - 2*top
-	blendFillBand(c, r, radius, square, col, ui.Rect{W: r.W, H: top})
-	blendFillBand(c, r, radius, square, col, ui.Rect{Y: r.H - top, W: r.W, H: top})
-	blendFillBand(c, r, radius, square, col, ui.Rect{Y: top, W: top, H: midH})
-	blendFillBand(c, r, radius, square, col, ui.Rect{X: r.W - top, Y: top, W: top, H: midH})
+	blendFillBand(c, r, radius, inner, square, col, ui.Rect{W: r.W, H: top})
+	blendFillBand(c, r, radius, inner, square, col, ui.Rect{Y: r.H - top, W: r.W, H: top})
+	blendFillBand(c, r, radius, inner, square, col, ui.Rect{Y: top, W: top, H: midH})
+	blendFillBand(c, r, radius, inner, square, col, ui.Rect{X: r.W - top, Y: top, W: top, H: midH})
 	fillRect(c, ui.Rect{X: r.X + top, Y: r.Y + top, W: r.W - 2*top, H: midH}, col)
 }
 
@@ -342,11 +348,11 @@ func blendFill(c *Canvas, r ui.Rect, radius int, square Corners, col Color) {
 // card's whole mask runs to tens of megabytes that the cache refuses and the
 // frame rebuilds (GH #454). The regions blendFill visits stay disjoint, so no
 // pixel blends twice.
-func blendFillBand(c *Canvas, r ui.Rect, radius int, square Corners, col Color, band ui.Rect) {
+func blendFillBand(c *Canvas, r ui.Rect, radius, inner int, square Corners, col Color, band ui.Rect) {
 	if x0, y0, x1, y1 := c.clip(ui.Rect{X: r.X + band.X, Y: r.Y + band.Y, W: band.W, H: band.H}); x0 >= x1 || y0 >= y1 {
 		return
 	}
-	mask := CornerMaskIn(radius, r.W, r.H, square, image.Rect(band.X, band.Y, band.X+band.W, band.Y+band.H))
+	mask := cornerMaskIn(radius, inner, r.W, r.H, square, image.Rect(band.X, band.Y, band.X+band.W, band.Y+band.H))
 	blendMask(c, mask, r.X+band.X, r.Y+band.Y, col)
 }
 

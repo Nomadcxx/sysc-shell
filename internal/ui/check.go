@@ -199,6 +199,26 @@ func checkColumn(n *Node, box Rect, measure MeasureText, out *[]FitProblem) {
 func checkScroll(n *Node, box Rect, measure MeasureText, out *[]FitProblem) {
 	content := Rect{X: box.X + n.Padding, Y: box.Y + n.Padding,
 		W: box.W - 2*n.Padding, H: box.H - 2*n.Padding}
+	if n.Horizontal {
+		// The row is as wide as its children, so only their height can fail.
+		for i, child := range n.Children {
+			if child == nil {
+				*out = append(*out, FitProblem{Message: fmt.Sprintf("ui: %s: nil child %d", label(n), i)})
+				continue
+			}
+			w, h, err := measureNode(child, content.H, measure)
+			if err != nil {
+				*out = append(*out, FitProblem{Path: child.Path, Message: "ui: " + err.Error()})
+				continue
+			}
+			if h > content.H {
+				*out = append(*out, FitProblem{Path: child.Path, Message: fitError(n, i, child, content).Error()})
+				continue
+			}
+			checkNode(child, Rect{X: content.X, Y: content.Y, W: w, H: content.H}, measure, out)
+		}
+		return
+	}
 	y := content.Y
 	for i, child := range n.Children {
 		if child == nil {

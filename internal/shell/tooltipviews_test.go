@@ -7,10 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/Nomadcxx/sysc-shell/internal/plugin"
-	"github.com/Nomadcxx/sysc-shell/internal/services"
 	"github.com/Nomadcxx/sysc-shell/internal/theme"
 	"github.com/Nomadcxx/sysc-shell/internal/ui"
 	"github.com/Nomadcxx/sysc-shell/plugin/lint"
@@ -23,11 +21,8 @@ import (
 // SYSC_TOOLTIP_PNG_DIR keeps them somewhere other than a temp directory.
 func TestPluginAndWeatherTooltipCardsRenderInsideTheirCap(t *testing.T) {
 	t.Parallel()
-	wind, humidity := 4.0, 40.0
-	weather := weatherTooltipTree(services.Reading{
-		Observed: true, Code: 2, Temperature: 18, WindSpeed: &wind, Humidity: &humidity,
-		FetchedAt: time.Date(2026, 9, 28, 9, 0, 0, 0, time.Local),
-	})
+	// The fullest card: every fact present and an outlook line.
+	weather := weatherTooltipTree(assetWeather(), "", assetNow)
 	convert := func(n *v1.Node) *ui.Node {
 		root, err := plugin.Convert(n, v1.ViewTooltip)
 		if err != nil {

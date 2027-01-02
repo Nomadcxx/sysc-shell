@@ -42,7 +42,10 @@ func SamePaint(a, b *Node) bool {
 		a.Cycle == b.Cycle &&
 		a.Radius == b.Radius &&
 		a.Shape == b.Shape &&
+		a.TightCorners == b.TightCorners &&
 		a.ScrollOffset == b.ScrollOffset &&
+		a.Horizontal == b.Horizontal &&
+		a.ContentW == b.ContentW &&
 		a.HideScrollbar == b.HideScrollbar &&
 		a.ScrollbarGap == b.ScrollbarGap &&
 		a.ScrollbarEnds == b.ScrollbarEnds &&

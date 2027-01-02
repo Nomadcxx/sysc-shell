@@ -167,6 +167,18 @@ func (r Rect) Contains(x, y int) bool {
 	return x >= r.X && x < r.X+r.W && y >= r.Y && y < r.Y+r.H
 }
 
+// Corners names corners of a rounded box.
+type Corners uint8
+
+const (
+	CornerTL Corners = 1 << iota
+	CornerTR
+	CornerBL
+	CornerBR
+	CornersTop    = CornerTL | CornerTR
+	CornersBottom = CornerBL | CornerBR
+)
+
 type PaintRole uint8
 
 const (
@@ -308,8 +320,16 @@ type Node struct {
 	// Radius: a component names the shape it is, and the theme decides how
 	// round that is.
 	Shape Shape
+	// TightCorners take Material's small inner corner instead of the node's
+	// radius, so the rows of a grouped list round only the group's own ends.
+	TightCorners Corners
 	// ScrollOffset is the viewport origin in logical pixels.
 	ScrollOffset int
+	// Horizontal lays a KindScroll's children out in a row and scrolls it
+	// sideways. ContentW is then the scrolled extent and ScrollOffset runs
+	// along x. It has no scrollbar: an edge fades while content is beyond it.
+	Horizontal bool
+	ContentW   int
 	// HideScrollbar keeps wheel, keyboard, and programmatic scrolling while
 	// removing both the painted thumb and its pointer track.
 	HideScrollbar bool

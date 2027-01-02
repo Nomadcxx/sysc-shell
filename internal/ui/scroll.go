@@ -12,16 +12,16 @@ func clampScroll(n *Node) {
 	if n.ScrollOffset < 0 {
 		n.ScrollOffset = 0
 	}
-	maxOff := n.ContentH - n.Bounds.H
-	if n.Padding > 0 {
-		maxOff = n.ContentH - (n.Bounds.H - 2*n.Padding)
+	n.ScrollOffset = min(n.ScrollOffset, ScrollMax(n))
+}
+
+// ScrollMax is the largest offset a scroll view can take along its own axis.
+func ScrollMax(n *Node) int {
+	content, view := n.ContentH, n.Bounds.H
+	if n.Horizontal {
+		content, view = n.ContentW, n.Bounds.W
 	}
-	if maxOff < 0 {
-		maxOff = 0
-	}
-	if n.ScrollOffset > maxOff {
-		n.ScrollOffset = maxOff
-	}
+	return max(content-(view-2*max(n.Padding, 0)), 0)
 }
 
 const (
@@ -33,7 +33,7 @@ const (
 // of an overflowing scroll view. Painting and pointer hit-testing both derive
 // from it, so the bar the user sees is the bar the user can drag.
 func ScrollBar(n *Node) Rect {
-	if n == nil || n.HideScrollbar {
+	if n == nil || n.HideScrollbar || n.Horizontal {
 		return Rect{}
 	}
 	inner := n.Bounds.H - 2*n.Padding

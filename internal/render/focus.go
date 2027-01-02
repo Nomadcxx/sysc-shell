@@ -48,6 +48,10 @@ func focusGeometry(style Style, n *ui.Node) (ui.Rect, int) {
 		radius = chromeRadius(style, nodeRadius(style, n, capsuleInherit(style, n)), box)
 		radius = ui.MorphRadius(radius, n.PressProgress)
 	}
+	if n.TightCorners != 0 {
+		// One ring has one radius; the smaller keeps every corner inside it.
+		radius = tightRadius(style, n, radius)
+	}
 	if n.FocusInward {
 		return box, radius
 	}

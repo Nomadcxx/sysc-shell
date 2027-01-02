@@ -17,15 +17,6 @@ const (
 	weatherEffectSeed uint64 = 0x534f4d455f574541
 )
 
-// weatherNow is the clock the weather effect reads. A nil registry or a nil
-// clock falls back to the wall clock.
-func (r *Registry) weatherNow() time.Time {
-	if r == nil || r.weatherClock == nil {
-		return time.Now()
-	}
-	return r.weatherClock()
-}
-
 // weatherEffectSpec maps the existing weather icon vocabulary to the host's
 // effect catalogue. The icon name includes day/night state, so the mapper
 // cannot silently grow a second WMO table.

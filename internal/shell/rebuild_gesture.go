@@ -18,6 +18,7 @@ const (
 var carriedScrollKeys = []string{
 	controlCentreViewportKey, ccNotificationsScrollKey, audioScrollKey, bluetoothScrollKey,
 	networkScrollKey, notificationsScrollKey, pluginSettingsScrollKey,
+	weatherBodyKey, weatherHoursKey,
 }
 
 // panelGesture is what the pointer is part-way through when a tree is
@@ -28,6 +29,7 @@ type panelGesture struct {
 	slider        *ui.Node
 	sliderDragged bool
 	scroll        *ui.Node
+	strip         stripDrag
 	field         *ui.Field
 	section       string
 	scrolls       map[string]int
@@ -35,7 +37,7 @@ type panelGesture struct {
 
 func (h *PanelHost) takeGesture() panelGesture {
 	g := panelGesture{
-		slider: h.sliderDrag, sliderDragged: h.sliderDragged, scroll: h.scrollDrag, field: h.fieldDrag,
+		slider: h.sliderDrag, sliderDragged: h.sliderDragged, scroll: h.scrollDrag, strip: h.stripDrag, field: h.fieldDrag,
 		section: h.builtSection, scrolls: map[string]int{},
 	}
 	if h.pressed != "" {
@@ -56,6 +58,7 @@ func (h *PanelHost) takeGesture() panelGesture {
 	}
 	h.sliderDrag, h.scrollDrag, h.fieldDrag = nil, nil, nil
 	h.sliderDragged = false
+	h.stripDrag = stripDrag{}
 	h.drag.Cancel()
 	h.pressed = ""
 	h.pointer.setPress("")
@@ -104,6 +107,11 @@ func (h *PanelHost) restoreGesture(g panelGesture) {
 	}
 	if g.scroll != nil && g.scroll.Key != "" {
 		h.scrollDrag = keyedScroll(h.root, g.scroll.Key)
+	}
+	if g.strip.node != nil {
+		if n := keyedScroll(h.root, g.strip.node.Key); n != nil {
+			h.stripDrag = stripDrag{node: n, x: g.strip.x, offset: g.strip.offset}
+		}
 	}
 	if g.field != nil && h.fieldFor(h.focused()) == g.field {
 		h.fieldDrag = g.field

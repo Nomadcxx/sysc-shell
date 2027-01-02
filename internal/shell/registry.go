@@ -297,11 +297,9 @@ type Registry struct {
 	// watch the reveal's pacing without racing the wall clock; production
 	// leaves it nil and the animator runs on time.Now.
 	animClock func() time.Time
-	// weatherClock is the clock the weather effect samples. The daylight
-	// value is a smooth function of the wall clock, so two calls that
-	// straddle a twilight boundary disagree. Tests freeze it to keep a
-	// build and the spec it is compared against on the same sky;
-	// production leaves it nil and the effect runs on time.Now.
+	// weatherClock is the clock the weather surfaces read: which hour is now,
+	// and which sunrise or sunset is next. Tests freeze it; production leaves
+	// it nil and they run on time.Now.
 	weatherClock func() time.Time
 	// sound plays the shell's cues; nil until the first cue with sounds on.
 	sound cuePlayer
@@ -3140,6 +3138,11 @@ func (r *Registry) UpdateWeather(reading services.Reading) []uint32 {
 	for global, bar := range r.bars {
 		if bar.apply(r.viewLocked(bar.connector())) {
 			changed = append(changed, global)
+		}
+	}
+	for _, id := range []PanelID{PanelControlCenter, PanelWeather} {
+		if h := r.panelHosts[id]; h != nil {
+			h.weatherTrying = false
 		}
 	}
 	controlOut, controlOK := r.rebuildControlCentreLocked()

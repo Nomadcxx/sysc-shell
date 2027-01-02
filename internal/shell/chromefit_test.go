@@ -2,6 +2,7 @@ package shell
 
 import (
 	"os/exec"
+	"strings"
 	"testing"
 
 	"github.com/Nomadcxx/sysc-shell/internal/config"
@@ -66,7 +67,9 @@ func assertLaidOut(t *testing.T, id PanelID, root *ui.Node) {
 		// Every composed glyph must be one the embedded subset carries. An
 		// unknown name paints nothing, so it is a programmer error caught here
 		// rather than an invisible control at runtime.
-		if n.Kind == ui.KindIcon && !render.ValidMaterialIcon(n.Icon) {
+		// The weather pictures are not glyphs and have their own test.
+		art := n.Icon == render.IconScallop || strings.HasPrefix(n.Icon, "weather-art/")
+		if n.Kind == ui.KindIcon && !art && !render.ValidMaterialIcon(n.Icon) {
 			t.Errorf("%s: icon %q is outside the embedded subset", id, n.Icon)
 		}
 		if parent != nil && n.Bounds.W > 0 && parent.Bounds.W > 0 {

@@ -1,7 +1,7 @@
 package shell
 
 import (
-	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Nomadcxx/sysc-shell/internal/config"
@@ -21,16 +21,16 @@ const panelWeatherAction = "panel:weather"
 // has never succeeded renders an error. A reading whose fetch later began
 // failing keeps its value and its normal tone, and shows its age: an aged
 // temperature is information, a blank widget is not.
-func weatherText(item config.Item, reading services.Reading) (string, ui.Tone) {
+func weatherText(lang weatherLang, item config.Item, reading services.Reading) (string, ui.Tone) {
 	if !reading.Observed {
 		if reading.FailedSince.IsZero() {
 			return noWorkspace, ui.ToneNormal
 		}
-		return "weather unavailable", ui.ToneError
+		return lang.t("cc.weather_unavailable", "weather unavailable"), ui.ToneError
 	}
-	text := fmt.Sprintf("%.0f%s", reading.Temperature, unitSuffix(reading.Unit))
+	text := weatherTemp(reading.Temperature)
 	if item.ShowCondition {
-		text += " " + render.WeatherCondition(reading.Code)
+		text += " " + lang.condition(reading.Code)
 	}
 	if reading.Stale() {
 		text += " (" + humaniseAge(time.Since(reading.FetchedAt)) + ")"
@@ -45,9 +45,9 @@ func unitSuffix(u services.Unit) string {
 	return "°C"
 }
 
-// buildWeatherWidget renders the weather item: the condition glyph beside the
-// temperature, the weather panel as its action, and a structured tooltip that
-// carries the reading's facts rather than the item's name.
+// buildWeatherWidget renders the weather item: the condition's illustration
+// beside the temperature, the weather panel as its action, and a structured
+// tooltip that carries the reading's facts rather than the item's name.
 func buildWeatherWidget(item config.Item, m theme.Metrics) textWidget {
 	icon := &ui.Node{Kind: ui.KindIcon, Icon: "cloud"}
 	text := &ui.Node{Kind: ui.KindText, Tabular: true, MaxWidth: item.MaxWidth}
@@ -60,131 +60,95 @@ func buildWeatherWidget(item config.Item, m theme.Metrics) textWidget {
 	w := textWidget{node: row, tip: tip}
 	var prev weatherRenderKey
 	w.refresh = func(v barView) bool {
-		return refreshWeatherWidget(icon, text, tip, item, v.Weather, &prev)
+		now := v.Now
+		if now.IsZero() {
+			now = time.Now()
+		}
+		return refreshWeatherWidget(row, tip, item, v.Weather, weatherLang(v.Locale), now, &prev)
 	}
 	return w
 }
 
-// weatherRenderKey is the comparable part of a reading the widget renders.
-// Daily and the optional pointers are not comparable, so refresh compares the
-// fields the widget paints and rebuilds only when one moved.
+// weatherRenderKey says when the widget must be rebuilt: another reading,
+// which its fetch time and failure time identify, another language, or a new
+// hour, which moves the outlook. The remaining fields are the reading's own,
+// for a source that stamps no time.
 type weatherRenderKey struct {
-	observed      bool
-	code          int
-	temperature   float64
-	unit          services.Unit
-	showCondition bool
-	fetchedAt     time.Time
-	failedSince   time.Time
-	isDaySet      bool
-	isDay         bool
-	todaySet      bool
-	todayLow      float64
-	todayHigh     float64
-	windSet       bool
-	wind          float64
-	windDirSet    bool
-	windDir       float64
-	humiditySet   bool
-	humidity      float64
+	observed    bool
+	code        int
+	isDay       bool
+	temperature float64
+	unit        services.Unit
+	fetchedAt   time.Time
+	failedSince time.Time
+	lang        weatherLang
+	hour        int64
 }
 
-func refreshWeatherWidget(icon, text *ui.Node, tip **ui.Node, item config.Item, reading services.Reading, prev *weatherRenderKey) bool {
+func refreshWeatherWidget(row *ui.Node, tip **ui.Node, item config.Item, reading services.Reading, lang weatherLang, now time.Time, prev *weatherRenderKey) bool {
 	key := weatherRenderKey{
-		observed:      reading.Observed,
-		code:          reading.Code,
-		temperature:   reading.Temperature,
-		unit:          reading.Unit,
-		showCondition: item.ShowCondition,
-		fetchedAt:     reading.FetchedAt,
-		failedSince:   reading.FailedSince,
-	}
-	if reading.IsDay != nil {
-		key.isDaySet, key.isDay = true, *reading.IsDay
-	}
-	if len(reading.Daily) > 0 {
-		key.todaySet, key.todayLow, key.todayHigh = true, reading.Daily[0].Low, reading.Daily[0].High
-	}
-	if reading.WindSpeed != nil {
-		key.windSet, key.wind = true, *reading.WindSpeed
-	}
-	if reading.WindDirection != nil {
-		key.windDirSet, key.windDir = true, *reading.WindDirection
-	}
-	if reading.Humidity != nil {
-		key.humiditySet, key.humidity = true, *reading.Humidity
+		observed: reading.Observed, code: reading.Code, isDay: weatherIsDay(reading.IsDay),
+		temperature: reading.Temperature, unit: reading.Unit,
+		fetchedAt: reading.FetchedAt, failedSince: reading.FailedSince,
+		lang: lang, hour: now.Unix() / 3600,
 	}
 	if *prev == key {
 		return false
 	}
 	*prev = key
 
-	isDay := reading.IsDay == nil || *reading.IsDay
-	if !reading.Observed {
-		icon.Icon = "cloud"
-	} else {
-		icon.Icon = render.WeatherIconName(reading.Code, isDay)
+	icon, text := row.Children[0], row.Children[1]
+	icon.Icon = "cloud"
+	if reading.Observed {
+		icon.Icon = render.WeatherArt(reading.Code, key.isDay)
 	}
-	text.Text, text.Tone = weatherText(item, reading)
-	*tip = weatherTooltipTree(reading)
+	text.Text, text.Tone = weatherText(lang, item, reading)
+	row.Name = lang.t("wx.title", "Weather")
+	*tip = weatherTooltipTree(reading, lang, now)
 	return true
 }
 
-// weatherTooltipTree is the hover surface for the bar item: the condition,
-// today's range, the wind, and how old the reading is. A placeholder carries
-// no facts and builds no tree; a failed fetch names the failure.
-func weatherTooltipTree(reading services.Reading) *ui.Node {
+// weatherTooltipTree is the hover surface for the bar item: the condition and
+// the outlook, then the facts, then how old the reading is. A placeholder
+// carries no facts and builds no tree; a failed fetch names the failure.
+func weatherTooltipTree(reading services.Reading, lang weatherLang, now time.Time) *ui.Node {
 	if !reading.Observed {
 		if reading.FailedSince.IsZero() {
 			return nil
 		}
 		return &ui.Node{Kind: ui.KindColumn, Gap: theme.MarginXS, Children: []*ui.Node{
-			{Kind: ui.KindText, Text: "weather unavailable", Tone: ui.ToneError},
+			{Kind: ui.KindText, Text: lang.t("wx.failed", "Can't reach the forecast"), Tone: ui.ToneError},
 		}}
 	}
-	lines := []*ui.Node{
-		// The condition titles the card in the label role's heavier weight; the
-		// readings under it are body text.
-		{Kind: ui.KindText, Text: render.WeatherCondition(reading.Code), TextRole: theme.RoleLabel},
+	place := weatherPlaceTime(reading, now)
+	head := &ui.Node{Kind: ui.KindColumn, Children: []*ui.Node{wxText(lang.condition(reading.Code), theme.RoleTitle)}}
+	if today := lang.dayRange(reading, place); len(today) > 0 {
+		head.Children = append(head.Children, wxSubtle(strings.Join(today, " · "), theme.RoleCaption))
 	}
-	if len(reading.Daily) > 0 {
-		lines = append(lines, &ui.Node{Kind: ui.KindText, Tabular: true, Text: weatherDayRange(reading, nil)})
+	lines := []*ui.Node{{Kind: ui.KindRow, Gap: theme.MarginM, Children: []*ui.Node{
+		{Kind: ui.KindIcon, Icon: render.WeatherArt(reading.Code, weatherIsDay(reading.IsDay)), IconSize: 40}, // token-exempt: a picture, sized to the two lines beside it
+		head,
+	}}}
+	if next := lang.outlook(reading, place); next != "" {
+		line := wxText(next, theme.RoleLabel)
+		line.Tone = ui.ToneAccent
+		lines = append(lines, line)
+	}
+	fact := func(label, value string) {
+		lines = append(lines, &ui.Node{Kind: ui.KindRow, Gap: theme.MarginL, PinEnd: true, Children: []*ui.Node{
+			wxSubtle(label, theme.RoleCaption), wxText(value, theme.RoleCaption)}})
+	}
+	if reading.Apparent != nil {
+		fact(lang.t("wx.feels_like_full", "Feels like"), weatherTemp(*reading.Apparent))
 	}
 	if reading.WindSpeed != nil {
-		wind := fmt.Sprintf("Wind %.1f km/h", *reading.WindSpeed)
-		if reading.WindDirection != nil {
-			wind += " " + windCompass(*reading.WindDirection)
-		}
-		lines = append(lines, &ui.Node{Kind: ui.KindText, Tabular: true, Text: wind})
+		fact(lang.t("wx.wind", "Wind"), lang.wind(reading))
 	}
 	if reading.Humidity != nil {
-		lines = append(lines, &ui.Node{Kind: ui.KindText, Tabular: true, Text: fmt.Sprintf("Humidity %.0f%%", *reading.Humidity)})
+		fact(lang.t("wx.humidity", "Humidity"), weatherPercent(reading.Humidity))
 	}
-	if !reading.FetchedAt.IsZero() {
-		lines = append(lines, &ui.Node{Kind: ui.KindText, Tabular: true, Text: "Updated " + reading.FetchedAt.Format("15:04")})
-	}
-	if reading.Stale() {
-		lines = append(lines, &ui.Node{Kind: ui.KindText, Text: "Age " + humaniseAge(time.Since(reading.FetchedAt))})
+	if fresh := lang.freshness(reading); fresh != "" {
+		lines = append(lines, wxSubtle(fresh, theme.RoleCaption))
 	}
 	return &ui.Node{Kind: ui.KindColumn, Gap: theme.MarginXS, Children: lines}
-}
-
-// windCompass renders a bearing as one of the eight named directions.
-func windCompass(degrees float64) string {
-	names := [...]string{"N", "NE", "E", "SE", "S", "SW", "W", "NW"}
-	return names[int((degrees+22.5)/45)%8]
-}
-
-// humaniseAge renders an age at one significant unit. A bar has no room for
-// "1h32m14s", and the reader only needs to know roughly how old this is.
-func humaniseAge(age time.Duration) string {
-	switch {
-	case age >= 24*time.Hour:
-		return fmt.Sprintf("%dd", int(age.Hours())/24)
-	case age >= time.Hour:
-		return fmt.Sprintf("%dh", int(age.Hours()))
-	case age >= time.Minute:
-		return fmt.Sprintf("%dm", int(age.Minutes()))
-	}
-	return "now"
 }

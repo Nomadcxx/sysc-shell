@@ -69,16 +69,27 @@ func stubWpctl(t *testing.T, reg *Registry, volume string) {
 	reg.audio = audio
 }
 
-// assetWeather is a mild autumn morning in a place that does not exist.
+// assetWeather is a mild autumn morning in a place that does not exist, with
+// rain on the way.
 func assetWeather() services.Reading {
 	day := true
-	humidity, wind := 61.0, 14.0
-	feels := 15.0
-	return services.Reading{
+	humidity, wind, from, uv, feels := 61.0, 14.0, 225.0, 6.0, 15.0
+	reading := services.Reading{
 		Observed: true, Temperature: 17, Unit: services.UnitCelsius, Code: 2,
-		Apparent: &feels, IsDay: &day, Humidity: &humidity, WindSpeed: &wind,
+		Apparent: &feels, IsDay: &day, Humidity: &humidity, WindSpeed: &wind, WindDirection: &from, UVIndex: &uv,
 		Location: "Northgate", FetchedAt: assetNow, Daily: assetForecast(),
 	}
+	hours := []struct {
+		code       int
+		temp, rain float64
+	}{{2, 17, 0}, {2, 17, 5}, {3, 18, 20}, {61, 17, 55}, {61, 16, 70}, {61, 15, 65}, {3, 14, 30}, {3, 13, 15}, {2, 12, 10}, {0, 11, 5}, {0, 10, 0}, {0, 10, 0}}
+	for i := range 168 {
+		h, at := hours[i%len(hours)], assetNow.Truncate(time.Hour).Add(time.Duration(i)*time.Hour)
+		lit := at.Hour() >= 7 && at.Hour() < 19
+		reading.Hourly = append(reading.Hourly, services.Hour{Time: at.Format("2006-01-02T15:04"), Code: h.code, Temperature: h.temp,
+			IsDay: &lit, PrecipProbability: &h.rain, Humidity: &humidity, WindSpeed: &wind})
+	}
+	return reading
 }
 
 // assetMachine is the hardware card: an invented workstation, never the one
@@ -105,14 +116,16 @@ func assetProcesses() *metrics.ProcessSnapshot {
 	}}
 }
 
-// assetForecast is five days of invented weather.
+// assetForecast is a week of invented weather.
 func assetForecast() []services.Day {
-	day := func(date string, code int, high, low float64) services.Day {
-		return services.Day{Date: date, Code: code, High: high, Low: low, Sunrise: date + "T06:42", Sunset: date + "T18:51"}
+	day := func(date string, code int, high, low, rain float64) services.Day {
+		return services.Day{Date: date, Code: code, High: high, Low: low, PrecipitationProbability: &rain,
+			Sunrise: date + "T06:42", Sunset: date + "T18:51"}
 	}
 	return []services.Day{
-		day("2026-10-09", 2, 18, 9), day("2026-10-10", 3, 16, 10), day("2026-10-11", 61, 14, 9),
-		day("2026-10-12", 1, 17, 8), day("2026-10-13", 0, 19, 8),
+		day("2026-10-09", 2, 18, 9, 55), day("2026-10-10", 3, 16, 10, 20), day("2026-10-11", 61, 14, 9, 75),
+		day("2026-10-12", 2, 17, 8, 10), day("2026-10-13", 0, 19, 8, 0), day("2026-10-14", 61, 16, 9, 60),
+		day("2026-10-15", 95, 15, 8, 80),
 	}
 }
 

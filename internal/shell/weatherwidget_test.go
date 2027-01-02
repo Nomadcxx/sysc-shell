@@ -17,7 +17,7 @@ func TestAnObservedReadingRendersIconAndTemperature(t *testing.T) {
 		Code: 0, FetchedAt: time.Now(),
 	}
 
-	text, tone := weatherText(config.Item{ID: "weather"}, reading)
+	text, tone := weatherText("", config.Item{ID: "weather"}, reading)
 	if tone != ui.ToneNormal {
 		t.Fatalf("tone = %v, want normal for an observed reading", tone)
 	}
@@ -31,7 +31,7 @@ func TestAnUnobservedReadingRendersTheErrorTone(t *testing.T) {
 	t.Parallel()
 	reading := services.Reading{FailedSince: time.Now().Add(-time.Minute)}
 
-	text, tone := weatherText(config.Item{ID: "weather"}, reading)
+	text, tone := weatherText("", config.Item{ID: "weather"}, reading)
 	if tone != ui.ToneError {
 		t.Fatalf("tone = %v, want error for a reading that never arrived", tone)
 	}
@@ -50,7 +50,7 @@ func TestAStaleReadingKeepsItsValueAndTone(t *testing.T) {
 		FailedSince: time.Now().Add(-30 * time.Minute),
 	}
 
-	text, tone := weatherText(config.Item{ID: "weather"}, reading)
+	text, tone := weatherText("", config.Item{ID: "weather"}, reading)
 	if tone != ui.ToneNormal {
 		t.Fatalf("tone = %v, want normal; a stale value is still a value", tone)
 	}
@@ -65,7 +65,7 @@ func TestAStaleReadingKeepsItsValueAndTone(t *testing.T) {
 // Before the first fetch there is nothing to report and nothing has failed.
 func TestAReadingBeforeTheFirstFetchRendersThePlaceholder(t *testing.T) {
 	t.Parallel()
-	text, tone := weatherText(config.Item{ID: "weather"}, services.Reading{})
+	text, tone := weatherText("", config.Item{ID: "weather"}, services.Reading{})
 	if tone != ui.ToneNormal {
 		t.Fatalf("tone = %v, want normal before the first fetch", tone)
 	}
@@ -74,25 +74,12 @@ func TestAReadingBeforeTheFirstFetchRendersThePlaceholder(t *testing.T) {
 	}
 }
 
-func TestTheUnitSuffixFollowsTheReading(t *testing.T) {
-	t.Parallel()
-	celsius := services.Reading{Observed: true, Temperature: 18, Unit: services.UnitCelsius}
-	fahrenheit := services.Reading{Observed: true, Temperature: 65, Unit: services.UnitFahrenheit}
-
-	if text, _ := weatherText(config.Item{ID: "weather"}, celsius); !strings.Contains(text, "°C") {
-		t.Fatalf("celsius reading rendered %q", text)
-	}
-	if text, _ := weatherText(config.Item{ID: "weather"}, fahrenheit); !strings.Contains(text, "°F") {
-		t.Fatalf("fahrenheit reading rendered %q", text)
-	}
-}
-
 func TestShowConditionAppendsTheConditionWord(t *testing.T) {
 	t.Parallel()
 	reading := services.Reading{Observed: true, Temperature: 18, Unit: services.UnitCelsius, Code: 95}
 
-	plain, _ := weatherText(config.Item{ID: "weather"}, reading)
-	withWord, _ := weatherText(config.Item{ID: "weather", ShowCondition: true}, reading)
+	plain, _ := weatherText("", config.Item{ID: "weather"}, reading)
+	withWord, _ := weatherText("", config.Item{ID: "weather", ShowCondition: true}, reading)
 
 	if len(withWord) <= len(plain) {
 		t.Fatalf("show-condition rendered %q, no longer than %q", withWord, plain)
@@ -204,11 +191,11 @@ func TestTheWeatherWidgetRefreshPaintsTheGlyphAndTemperature(t *testing.T) {
 	if !w.refresh(view) {
 		t.Fatal("the first refresh reported no change")
 	}
-	if icon.Icon != "clear-day" {
+	if icon.Icon != "weather-art/clear-day" {
 		t.Fatalf("icon = %q, want clear-day", icon.Icon)
 	}
-	if text.Text != "18°C" {
-		t.Fatalf("text = %q, want 18°C", text.Text)
+	if text.Text != "18°" {
+		t.Fatalf("text = %q, want 18°", text.Text)
 	}
 
 	night := view.Weather
@@ -216,7 +203,7 @@ func TestTheWeatherWidgetRefreshPaintsTheGlyphAndTemperature(t *testing.T) {
 	if !w.refresh(barView{Weather: night}) {
 		t.Fatal("a changed reading reported no change")
 	}
-	if icon.Icon != "clear-night" {
+	if icon.Icon != "weather-art/clear-night" {
 		t.Fatalf("icon = %q, want clear-night", icon.Icon)
 	}
 }
@@ -264,7 +251,7 @@ func TestTheWeatherWidgetTooltipCarriesFacts(t *testing.T) {
 	if lines == nil {
 		t.Fatal("the observed reading built no tooltip tree")
 	}
-	for _, want := range []string{"Clear", "6", "22", "10.4", "NE", "Updated"} {
+	for _, want := range []string{"Clear", "6", "22", "10 km/h NE", "62%", "Updated"} {
 		if !tooltipHasLine(lines, want) {
 			t.Fatalf("tooltip lines %q are missing %q", lines, want)
 		}
@@ -284,7 +271,7 @@ func TestTheWeatherWidgetTooltipShowsTheAgeWhenStale(t *testing.T) {
 	reading.FailedSince = time.Now()
 	w.refresh(barView{Weather: reading})
 	lines := collectTooltipLines(w.tooltipTree())
-	if !tooltipHasLine(lines, "12m") {
+	if !tooltipHasLine(lines, "12 minutes old") {
 		t.Fatalf("tooltip lines %q do not carry the age", lines)
 	}
 }
@@ -300,7 +287,7 @@ func TestTheWeatherWidgetTooltipStates(t *testing.T) {
 	failed := services.Reading{FailedSince: time.Now()}
 	w.refresh(barView{Weather: failed})
 	lines := collectTooltipLines(w.tooltipTree())
-	if !tooltipHasLine(lines, "weather unavailable") {
+	if !tooltipHasLine(lines, "Can't reach the forecast") {
 		t.Fatalf("tooltip lines %q do not carry the failure", lines)
 	}
 }

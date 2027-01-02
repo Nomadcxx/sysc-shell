@@ -146,14 +146,14 @@ func TestAPluginTooltipKeepsItsRolesAndTones(t *testing.T) {
 	}
 }
 
-func TestWeathersConditionIsALabelTitle(t *testing.T) {
+func TestWeathersConditionIsTheCardsTitle(t *testing.T) {
 	t.Parallel()
-	root := weatherTooltipTree(services.Reading{Observed: true, Code: 0, Temperature: 18, FetchedAt: time.Now()})
+	root := weatherTooltipTree(services.Reading{Observed: true, Code: 0, Temperature: 18, FetchedAt: time.Now()}, "", time.Now())
 	if root == nil || len(root.Children) == 0 {
 		t.Fatal("an observed reading built no tooltip tree")
 	}
-	if got := root.Children[0].TextRole; got != theme.RoleLabel {
-		t.Fatalf("condition role = %v, want the label role", got)
+	if got := textLeaves(root)[0]; got.Text != "Clear" || got.TextRole != theme.RoleTitle {
+		t.Fatalf("first line = %q in %v, want the condition as a title", got.Text, got.TextRole)
 	}
 }
 

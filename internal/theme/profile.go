@@ -393,6 +393,15 @@ const (
 	// pixels at weight 500. Its 16 px line height is the large badge's height,
 	// which the badge painter owns.
 	RoleLabelSmall
+	// RoleHero is the one figure a surface is about, such as the temperature in
+	// the weather panel: 88 logical pixels, set tight.
+	RoleHero
+	// RoleDisplayLarge is Material 3's display rung, for a figure that leads a
+	// card rather than a whole surface.
+	RoleDisplayLarge
+
+	// TextRoleCount sizes the role tables. It must stay last.
+	TextRoleCount
 )
 
 // TypeSpec is one row of the type table from design D7, before font scaling.
@@ -400,6 +409,9 @@ type TypeSpec struct {
 	Size   int
 	Weight int
 	Mono   bool
+	// Tracking is letter spacing in thousandths of the size. Large figures
+	// need it negative: spacing drawn for body text reads as gaps up there.
+	Tracking int
 }
 
 // typeRoles is the measured reference ladder. Its point sizes convert to
@@ -422,6 +434,9 @@ var typeRoles = map[TextRole]TypeSpec{
 	RoleSection:    {Size: 24, Weight: 700},
 	RolePage:       {Size: 30, Weight: 700},
 	RoleLabelSmall: {Size: 11, Weight: 500},
+
+	RoleHero:         {Size: 88, Weight: 600, Tracking: -45},
+	RoleDisplayLarge: {Size: 42, Weight: 600, Tracking: -24},
 }
 
 // TypeFor returns the unscaled row for a role. An unknown role measures as
@@ -455,6 +470,10 @@ func (r TextRole) String() string {
 		return "page"
 	case RoleLabelSmall:
 		return "label-small"
+	case RoleHero:
+		return "hero"
+	case RoleDisplayLarge:
+		return "display-large"
 	default:
 		return "body"
 	}
