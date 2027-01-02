@@ -1340,7 +1340,7 @@
  "phrase.next change %s": "próxima mudança %s",
  "phrase.Location: %s": "Localização: %s",
  "phrase.Current: %d K": "Atual: %d K",
- "phrase.Waiting for gamma control.": "Aguardando o controle de cor da tela.",
+ "phrase.Waiting for the screen’s colour control.": "Aguardando o controle de cor da tela.",
  "phrase.Some outputs cannot adjust colour": "Algumas telas não podem ajustar a cor",
  "phrase.Colours will follow the first wallpaper you set.": "As cores seguirão o primeiro papel de parede escolhido.",
  "phrase.%s is already painted by %s - a wallpaper set here will not be visible until that surface goes away": "Em %s já desenha %s: o papel de parede escolhido aqui só aparecerá quando isso fechar",

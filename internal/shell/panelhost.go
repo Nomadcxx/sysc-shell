@@ -5139,7 +5139,8 @@ func panelTargetSize(id PanelID) ui.Rect {
 	case PanelOnboarding:
 		return onboardingPanelSize(1920, 1080)
 	case PanelKeyboardLayout:
-		return ui.Rect{W: 360, H: 320}
+		// Two or three layouts are usual; more of them scroll.
+		return ui.Rect{W: 360, H: 220}
 	default:
 		return ui.Rect{W: 280, H: 200}
 	}

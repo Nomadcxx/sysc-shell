@@ -1344,7 +1344,7 @@
  "phrase.next change %s": "следующая смена %s",
  "phrase.Location: %s": "Место: %s",
  "phrase.Current: %d K": "Сейчас: %d K",
- "phrase.Waiting for gamma control.": "Ожидание управления цветом экрана.",
+ "phrase.Waiting for the screen’s colour control.": "Ожидание управления цветом экрана.",
  "phrase.Some outputs cannot adjust colour": "Некоторые экраны не меняют цвет",
  "phrase.Colours will follow the first wallpaper you set.": "Цвета подстроятся под первые выбранные обои.",
  "phrase.%s is already painted by %s - a wallpaper set here will not be visible until that surface goes away": "На %s уже рисует %s: выбранные здесь обои не будут видны, пока он не закроется",

@@ -1340,7 +1340,7 @@
  "phrase.next change %s": "次の切り替え %s",
  "phrase.Location: %s": "場所: %s",
  "phrase.Current: %d K": "現在: %d K",
- "phrase.Waiting for gamma control.": "画面の色調整を待っています。",
+ "phrase.Waiting for the screen’s colour control.": "画面の色調整を待っています。",
  "phrase.Some outputs cannot adjust colour": "色を調整できない画面があります",
  "phrase.Colours will follow the first wallpaper you set.": "最初に設定した壁紙に合わせて色が決まります。",
  "phrase.%s is already painted by %s - a wallpaper set here will not be visible until that surface goes away": "%s にはすでに %s が表示されています。終了するまで、ここで設定した壁紙は見えません",
