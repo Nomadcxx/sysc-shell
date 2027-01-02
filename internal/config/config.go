@@ -677,7 +677,7 @@ type Monitor struct {
 }
 
 func defaultMonitor() Monitor {
-	return Monitor{Refresh: 1, SortBackground: "surface_variant", SortColor: "on_surface_variant",
+	return Monitor{Refresh: 1, SortBackground: "secondary_container", SortColor: "on_secondary_container",
 		HoverBackground: "surface_variant", HoverColor: "on_surface_variant", ShowApps: true, ShowProcesses: true}
 }
 

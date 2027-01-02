@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/Nomadcxx/sysc-shell/internal/theme"
@@ -916,14 +918,14 @@ func paintMenu(c *Canvas, n *ui.Node, text *TextRenderer, style Style, size int)
 	if boundary := style.outlineVariant(); boundary.A > 0 {
 		c.StrokeRounded(field, radius, max(style.Scale120.Physical(1), 1), boundary)
 	}
-	pad := style.Scale120.Physical(n.Padding)
 	// Scale the logical inset edges rather than subtracting two rounded pad
 	// lengths from the edge-scaled field: the latter can leave a fitted label
 	// one buffer pixel narrower than the width its measurement reserved.
 	textLeft := style.Scale120.Physical(n.Bounds.X + n.Padding)
 	textRight := style.Scale120.Physical(n.Bounds.X + n.Bounds.W - n.Padding)
-	textBox := ui.Rect{X: textLeft, Y: field.Y + pad,
-		W: max(textRight-textLeft, 0), H: max(field.H-2*pad, 0)}
+	// The midline is the whole control's: the padding is there for the ends, and
+	// taken off the height too it left no room to centre the label in.
+	textBox := ui.Rect{X: textLeft, Y: field.Y, W: max(textRight-textLeft, 0), H: field.H}
 	textBox = centreLine(textBox, text, style, n)
 	_ = paintTextColor(c, n.Text, textBox, text, style, textSpec(style, n), n.Tabular, foreground, n.Underline)
 	paintMenuChevron(c, n, text, style)
@@ -1105,6 +1107,7 @@ func FieldRadius(n *ui.Node, box ui.Rect, scale ui.Scale120) int {
 }
 
 func paintTextField(c *Canvas, n *ui.Node, text *TextRenderer, style Style, size int) error {
+	style = dimmedControl(n, style)
 	box := style.Scale120.PhysicalRect(n.Bounds)
 	radius := FieldRadius(n, box, style.Scale120)
 	well := style.Capsule
@@ -2310,6 +2313,56 @@ func centreLine(box ui.Rect, text *TextRenderer, style Style, n *ui.Node) ui.Rec
 	return box
 }
 
+// labelLineBox moves box so that a label centred on its ink rests on the same
+// baseline as any other label in a box of that height. Centred on its own ink,
+// a word with a descender ("Clear unpinned") sat higher than its neighbour.
+// Marks and scripts without capitals keep the box: their ink is what centres.
+func labelLineBox(mask Mask, box ui.Rect, text *TextRenderer, spec TextSpec, value string) ui.Rect {
+	if !strings.ContainsFunc(value, func(r rune) bool {
+		return unicode.IsDigit(r) || unicode.In(r, unicode.Latin, unicode.Cyrillic, unicode.Greek)
+	}) {
+		return box
+	}
+	capital, err := text.Raster("H", spec, false)
+	if err != nil {
+		return box
+	}
+	top, last, ok := inkRows(capital)
+	if !ok {
+		return box
+	}
+	inkTop, inkLast, ok := inkRows(mask)
+	if !ok {
+		return box
+	}
+	// Where the capital's ink would start, less where it sits above the
+	// baseline, is the baseline; the label's own ink hangs from that.
+	baseline := box.Y + (box.H-(last-top+1))/2 - top + capital.Baseline
+	box.Y = baseline - mask.Baseline + inkTop
+	box.H = inkLast - inkTop + 1
+	return box
+}
+
+// inkRows is the first and last row of a mask that carry any ink.
+func inkRows(mask Mask) (first, last int, ok bool) {
+	if mask.Alpha == nil {
+		return 0, 0, false
+	}
+	first, last = -1, -1
+	width := mask.Alpha.Rect.Dx()
+	for y := 0; y < mask.Alpha.Rect.Dy(); y++ {
+		row := mask.Alpha.Pix[y*mask.Alpha.Stride:][:width]
+		if !slices.ContainsFunc(row, func(a uint8) bool { return a != 0 }) {
+			continue
+		}
+		if first < 0 {
+			first = y
+		}
+		last = y
+	}
+	return first, last, first >= 0
+}
+
 func paintCentredTextColor(c *Canvas, value string, box ui.Rect, text *TextRenderer, spec TextSpec, tabular bool, fg Color, underline bool) error {
 	if value == "" || box.W <= 0 || box.H <= 0 {
 		return nil
@@ -2322,7 +2375,7 @@ func paintCentredTextColor(c *Canvas, value string, box ui.Rect, text *TextRende
 	if err != nil {
 		return err
 	}
-	ink, ok := paintCentredMask(c, mask, box, fg)
+	ink, ok := paintCentredMask(c, mask, labelLineBox(mask, box, text, spec, fitted), fg)
 	if !ok {
 		return nil
 	}

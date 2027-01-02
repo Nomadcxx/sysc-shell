@@ -9,7 +9,7 @@ import (
 
 func TestMonitorDefaults(t *testing.T) {
 	m := Default().Monitor
-	want := Monitor{Refresh: 1, SortBackground: "surface_variant", SortColor: "on_surface_variant",
+	want := Monitor{Refresh: 1, SortBackground: "secondary_container", SortColor: "on_secondary_container",
 		HoverBackground: "surface_variant", HoverColor: "on_surface_variant", ShowApps: true, ShowProcesses: true}
 	if m != want {
 		t.Fatalf("Default().Monitor = %+v, want %+v", m, want)

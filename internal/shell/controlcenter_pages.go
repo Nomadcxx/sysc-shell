@@ -1189,14 +1189,12 @@ func ccNotifications(r *Registry, h *PanelHost) *ui.Node {
 		}
 	}
 	sort.Slice(history, func(i, j int) bool { return history[i].Timestamp.After(history[j].Timestamp) })
-	controls := &ui.Node{
-		Kind: ui.KindCapsule, Height: m.Text(ccSliderCapsuleH), Padding: m.CardPadding,
-		Fill: ui.FillContainerHigh, Shape: ui.ShapeCard,
-		Children: []*ui.Node{{Kind: ui.KindRow, PinEnd: true, Children: []*ui.Node{
-			ccSegment("do_not_disturb_on", cardT(tr, "notify.dnd", "Do not disturb"), "cc:dnd", dnd),
-			ccSegment("delete", cardT(tr, "notify.clear_all", "Clear all"), "notify:center:clear", false),
-		}}},
+	quiet := ccSegment("do_not_disturb_on", cardT(tr, "notify.dnd", "Do not disturb"), "cc:dnd", dnd)
+	clear := ccSegment("delete", cardT(tr, "notify.clear_all", "Clear all"), "notify:center:clear", false)
+	for _, n := range []*ui.Node{quiet, clear} {
+		n.Height, n.Padding, n.Shape = m.CompactControl, m.ButtonPadding, ui.ShapeStadium
 	}
+	controls := &ui.Node{Kind: ui.KindRow, Height: m.CompactControl, PinEnd: true, Children: []*ui.Node{quiet, clear}}
 	var cards []*ui.Node
 	for _, group := range activeGroups(active) {
 		latest := group.members[0]
@@ -1208,7 +1206,7 @@ func ccNotifications(r *Registry, h *PanelHost) *ui.Node {
 		cards = append(cards, historyCardWithMetrics(entry, now, raster, false, tr, m))
 	}
 	if len(cards) == 0 {
-		ccDisable(controls.Children[0].Children[1])
+		ccDisable(clear)
 		empty := monitorCard(m, []*ui.Node{
 			{Kind: ui.KindIcon, Icon: "notifications", IconSize: m.IconLarge, Tone: ui.ToneSubtle},
 			{Kind: ui.KindText, Text: cardT(tr, "notify.empty", "No notifications"), TextRole: theme.RoleLabel, Tone: ui.ToneSubtle, CenterX: true},

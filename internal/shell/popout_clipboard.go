@@ -66,6 +66,7 @@ func clipboardTree(r *Registry, h *PanelHost) *ui.Node {
 	selected, selectedOK := clipboardSelection(h, filtered)
 
 	field := h.search.Node(cardT(tr, "clip.search", "Search"))
+	field.Placeholder = cardT(tr, "clip.search", "Search")
 	field.Width = max(panelW-2*m.PanelPadding, 1)
 	field.Height = m.StandardControl
 	field.Padding = m.ButtonPadding
@@ -84,13 +85,20 @@ func clipboardTree(r *Registry, h *PanelHost) *ui.Node {
 		children = append(children, &ui.Node{Kind: ui.KindText, Text: h.errLabel, Tone: ui.ToneError, TextRole: theme.RoleCaption})
 	}
 
-	if len(filtered) == 0 {
+	switch {
+	case len(filtered) == 0 && !view.Connected:
+		// The notice above already says why there is nothing to list.
+	case len(filtered) == 0:
 		message := cardT(tr, "clip.empty", "No clipboard history")
 		if len(entries) > 0 {
 			message = cardT(tr, "clip.no_matches", "No clipboard matches")
 		}
-		children = append(children, clipboardNotice(message, cardT(tr, "clip.hint.search", "Try a different search or filter"), m))
-	} else {
+		hint := cardT(tr, "clip.hint.empty", "Copy something and it shows up here")
+		if len(entries) > 0 {
+			hint = cardT(tr, "clip.hint.search", "Try a different search or filter")
+		}
+		children = append(children, clipboardNotice(message, hint, m))
+	default:
 		rows := make([]*ui.Node, len(filtered))
 		for i, entry := range filtered {
 			rows[i] = clipboardRow(r, h, entry, entry.ID == selected.ID && selectedOK, m, panelW, tr)

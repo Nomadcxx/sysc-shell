@@ -272,8 +272,8 @@ func processCell(in monitorView, sorted bool, width, height int, content *ui.Nod
 	}
 	col.Width, col.Height = 0, 0
 	return &ui.Node{Kind: ui.KindCapsule, Width: width, Height: height, Shape: ui.ShapeSmall, Fill: ui.FillRole,
-		FillRole: monitorRole(in.Config.SortBackground, ui.PaintSurfaceVariant),
-		InkRole:  monitorRole(in.Config.SortColor, ui.PaintOnSurfaceVariant),
+		FillRole: monitorRole(in.Config.SortBackground, ui.PaintSecondaryContainer),
+		InkRole:  monitorRole(in.Config.SortColor, ui.PaintOnSecondaryContainer),
 		Children: []*ui.Node{col}}
 }
 

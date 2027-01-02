@@ -340,6 +340,7 @@ type PanelHost struct {
 	vpnSignIn          *privado.Server // the location the sign-in form is for
 	vpnUser, vpnPass   *ui.Field
 	vpnAdd             *services.VPNFile // the file the Add form is for
+	vpnAdding          bool              // it was sent and has no answer yet
 	vpnName            *ui.Field
 	vpnRemoving        string // the profile whose row asks before removing it
 	proxyState         vpnProxyState

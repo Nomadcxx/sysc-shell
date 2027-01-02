@@ -66,9 +66,10 @@ func keyboardLayoutTree(r *Registry, h *PanelHost) *ui.Node {
 	title := i18n.T(locale, "keyboard-layout.name", "Keyboard layout")
 	closeName := i18n.T(locale, "keyboard-layout.close", "Close")
 	close := &ui.Node{
-		Kind: ui.KindButton, Text: "×", Action: "keyboard-layout-close",
+		Kind: ui.KindButton, Action: "keyboard-layout-close",
 		Name: closeName, Role: "button", Focusable: true,
 		Width: m.CompactControl, Height: m.CompactControl, Shape: ui.ShapeCircle,
+		Children: []*ui.Node{{Kind: ui.KindIcon, Icon: "close", IconSize: m.IconNormal}},
 	}
 	header := &ui.Node{Kind: ui.KindRow, Height: m.StandardControl, PinEnd: true, Children: []*ui.Node{
 		{Kind: ui.KindText, Text: title, Name: title, Role: "heading", TextRole: theme.RoleTitle},
