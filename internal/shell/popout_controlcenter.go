@@ -292,8 +292,10 @@ func ccHeader(h *PanelHost) *ui.Node {
 	return &ui.Node{Kind: ui.KindRow, Height: h.metrics().Text(ccHeaderSize), PinEnd: true, Children: []*ui.Node{
 		{Kind: ui.KindText, Text: label, TextRole: theme.RoleHeadline, Name: label, Role: "heading"},
 		{Kind: ui.KindRow, Gap: theme.MarginM, Children: []*ui.Node{
-			// Settings has its own place on the rail. Power stays: this opens
-			// the power menu, where the rail's page is battery and profiles.
+			// These open the Settings window and the power menu in one step,
+			// where the rail's pages of the same names are shortcuts and
+			// battery. The owner wants them kept beside each other.
+			button("settings", "cc:settings", cardT(h.tr, "cc.tab.settings", "Settings")),
 			button("power_settings_new", "cc:power", cardT(h.tr, "power.menu", "Power menu")),
 			button("close", "cc:close", "Close"),
 		}},

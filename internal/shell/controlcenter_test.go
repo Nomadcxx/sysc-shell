@@ -399,6 +399,7 @@ func TestControlCentreHeaderAndBodyComposition(t *testing.T) {
 		t.Fatalf("header = %+v, want a 40px Audio header", header)
 	}
 	want := map[string]string{
+		"Settings":   "cc:settings",
 		"Power menu": "cc:power",
 		"Close":      "cc:close",
 	}
@@ -1407,6 +1408,7 @@ func TestControlCentreHeaderRoutesPanelsAndClose(t *testing.T) {
 		want   PanelID
 		closed bool
 	}{
+		{name: "settings", action: "cc:settings", want: PanelSettings},
 		{name: "power", action: "cc:power", want: PanelPower},
 		{name: "close", action: "cc:close", closed: true},
 	} {
