@@ -234,6 +234,8 @@ func TestProfileTypeRoles(t *testing.T) {
 		{RoleSection, 24, 700, false, "section"},        // 18 pt, bold and below the 30-pixel page heading
 		{RolePage, 30, 700, false, "page"},              // 22.5 pt, bold and larger than section headings
 		{RoleLabelSmall, 11, 500, false, "label-small"}, // M3 LabelSmall, the badge count
+		{RoleHero, 88, 600, false, "hero"},
+		{RoleDisplayLarge, 42, 600, false, "display-large"},
 	} {
 		got := TypeFor(tc.role)
 		if got.Size != tc.size || got.Weight != tc.weight || got.Mono != tc.mono {

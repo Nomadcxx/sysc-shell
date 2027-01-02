@@ -1170,7 +1170,7 @@ func barNodeEmpty(n *ui.Node) bool {
 // hitBarNode extends a control's target across the visible band, excluding
 // the outside gap and any subtree layout dropped. Paint bounds stay intact.
 func hitBarNode(n *ui.Node, x, y int, body ui.Rect, axis ui.Axis) (string, bool) {
-	if n == nil || n.Absent || n.Kind == ui.KindEffect || n.State.Has(ui.StateDisabled) || n.Bounds.W <= 0 || n.Bounds.H <= 0 {
+	if n == nil || n.Absent || n.State.Has(ui.StateDisabled) || n.Bounds.W <= 0 || n.Bounds.H <= 0 {
 		return "", false
 	}
 	if !barTargetBounds(n.Bounds, body, axis).Contains(x, y) {

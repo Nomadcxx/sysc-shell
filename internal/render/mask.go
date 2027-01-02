@@ -6,22 +6,27 @@ import (
 	"image/color"
 	"math"
 	"sync"
+
+	"github.com/Nomadcxx/sysc-shell/internal/ui"
 )
 
 type maskKey struct {
 	radius, w, h int
-	square       Corners
-	in           image.Rectangle
+	// inner is the radius of the marked corners; zero leaves them square.
+	inner  int
+	square Corners
+	in     image.Rectangle
 }
 
-// Corners marks corners of a rounded rectangle that stay square.
-type Corners uint8
+// Corners marks corners of a rounded rectangle that stay square, or take a
+// second, smaller radius.
+type Corners = ui.Corners
 
 const (
-	SquareTL Corners = 1 << iota
-	SquareTR
-	SquareBL
-	SquareBR
+	SquareTL = ui.CornerTL
+	SquareTR = ui.CornerTR
+	SquareBL = ui.CornerBL
+	SquareBR = ui.CornerBR
 )
 
 type ringKey struct {
@@ -152,8 +157,13 @@ func CornerMask(radius, w, h int, square Corners) *image.Alpha {
 // mask; the mask is indexed from in.Min and placed at the box origin plus
 // in.Min. The zero rect means the whole box.
 func CornerMaskIn(radius, w, h int, square Corners, in image.Rectangle) *image.Alpha {
+	return cornerMaskIn(radius, 0, w, h, square, in)
+}
+
+// cornerMaskIn is CornerMaskIn with the marked corners at the inner radius.
+func cornerMaskIn(radius, inner, w, h int, square Corners, in image.Rectangle) *image.Alpha {
 	in = normalizeMaskRect(w, h, in)
-	key := maskKey{radius, w, h, square, in}
+	key := maskKey{radius: radius, inner: inner, w: w, h: h, square: square, in: in}
 	maskMu.Lock()
 	defer maskMu.Unlock()
 	cacheKey := geometryCacheKey{kind: geometryRounded, mask: key}
@@ -162,13 +172,14 @@ func CornerMaskIn(radius, w, h int, square Corners, in image.Rectangle) *image.A
 	}
 	mask := image.NewAlpha(image.Rect(0, 0, in.Dx(), in.Dy()))
 	if w > 0 && h > 0 && !in.Empty() {
-		radius = min(radius, min(w, h)/2)
+		radius, inner = min(radius, min(w, h)/2), min(inner, min(w, h)/2)
 		for y := in.Min.Y; y < in.Max.Y; y++ {
 			for x := in.Min.X; x < in.Max.X; x++ {
-				a := roundedCoverage(radius, w, h, x, y)
+				r := radius
 				if square&quadrant(x, y, w, h) != 0 {
-					a = 255
+					r = inner
 				}
+				a := roundedCoverage(r, w, h, x, y)
 				mask.Pix[(y-in.Min.Y)*mask.Stride+(x-in.Min.X)] = a
 			}
 		}
@@ -238,15 +249,24 @@ func RingMask(radius, w, h, width int) *image.Alpha {
 // would grow without bound. The cost is one pass over the visible part of
 // this node's box for each in-flight ripple.
 func RippleMask(w, h, radius, cx, cy int, disc float64, in image.Rectangle) *image.Alpha {
+	return rippleMask(w, h, radius, 0, 0, cx, cy, disc, in)
+}
+
+// rippleMask is RippleMask with the marked corners at the inner radius.
+func rippleMask(w, h, radius, inner int, tight Corners, cx, cy int, disc float64, in image.Rectangle) *image.Alpha {
 	in = normalizeMaskRect(w, h, in)
 	mask := image.NewAlpha(image.Rect(0, 0, in.Dx(), in.Dy()))
 	if w <= 0 || h <= 0 || disc <= 0 {
 		return mask
 	}
-	radius = min(radius, min(w, h)/2)
+	radius, inner = min(radius, min(w, h)/2), min(inner, min(w, h)/2)
 	for y := in.Min.Y; y < in.Max.Y; y++ {
 		for x := in.Min.X; x < in.Max.X; x++ {
-			box := roundedCoverage(radius, w, h, x, y)
+			corner := radius
+			if tight&quadrant(x, y, w, h) != 0 {
+				corner = inner
+			}
+			box := roundedCoverage(corner, w, h, x, y)
 			if box == 0 {
 				continue
 			}

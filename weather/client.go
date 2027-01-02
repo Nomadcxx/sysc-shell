@@ -54,6 +54,7 @@ func RequestURL(endpoint string, q Query) string {
 	v.Set("timezone", "auto")
 	if q.Unit == UnitFahrenheit {
 		v.Set("temperature_unit", "fahrenheit")
+		v.Set("wind_speed_unit", "mph")
 	}
 	if q.Daily {
 		v.Set("daily", "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,precipitation_probability_max,precipitation_sum")

@@ -40,17 +40,10 @@ const (
 	// compositor returns the frame callback, so a faster tick costs a channel
 	// send and a dirty flag, never an extra blit.
 	animTick = 8 * time.Millisecond
-	// effectTrip bounds one effect phase cycle. The surface frame cap controls
-	// how often it is painted; this duration only controls the phase itself.
-	// Weather is meant to drift, not to hurry: a short trip made clouds and
-	// haze travel at a speed no sky moves at.
-	effectTrip = 9 * time.Second
-	// effectFrameCap paces a surface whose only work in flight is an effect.
-	// A drifting scene on a 9-second cycle is indistinguishable at this rate
-	// from one painted every vsync, and the difference is most of a core: an
-	// effect repaints the whole surface, and its loop never settles, so an
-	// open weather panel would otherwise animate at the interaction cadence
-	// for as long as it is open.
+	// effectFrameCap paces a surface whose only work in flight is a looping
+	// gradient. A slow drift looks the same at this rate as painted every
+	// vsync, and the loop never settles, so an open panel would otherwise
+	// animate at the interaction cadence for as long as it is open.
 	effectFrameCap = 66 * time.Millisecond
 
 	// springStep is the fixed integration lattice. Every spring scalar advances
@@ -81,8 +74,6 @@ const (
 	animGradient
 	// animSweep is a linear wrapping paint offset, such as a marquee title.
 	animSweep
-	// animEffect is the phase of a host-owned effect layer.
-	animEffect
 	// animProgress is a declarative value glide: a plugin-flagged meter or
 	// gauge glides to each revision's target instead of jumping.
 	animProgress
@@ -840,7 +831,7 @@ func (a *animator) SpriteRest() (time.Duration, bool) {
 	decorative := false
 	for key, v := range a.values {
 		if key.channel != animSprite {
-			if key.channel == animGradient || key.channel == animEffect {
+			if key.channel == animGradient {
 				decorative = decorative || !v.settled(now)
 				continue
 			}
@@ -984,7 +975,7 @@ func (a *animator) Settled() bool {
 func (a *animator) SettledExceptEffects() bool {
 	now := a.now()
 	for key, v := range a.values {
-		if key.channel == animEffect || key.channel == animGradient {
+		if key.channel == animGradient {
 			continue
 		}
 		if v.spring != nil {

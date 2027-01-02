@@ -319,6 +319,8 @@ func resolveType(comp theme.Composition, bar config.Bar) render.TypeSet {
 			Family: family,
 			Size:   comp.TextSize(r),
 			Weight: comp.TextWeight(r),
+
+			Tracking: theme.TypeFor(r).Tracking,
 		}
 		if theme.TypeFor(r).Mono {
 			spec.Family = mono

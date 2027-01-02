@@ -39,7 +39,11 @@ var settingsSections = settings.SectionNames()
 // trn picks the plural form for count. Russian keeps three forms; the other
 // locales here distinguish two. English literals are the fallback.
 func (h *PanelHost) trn(key string, count int, one, other string) string {
-	locale := settingsLocale(h)
+	return plural(settingsLocale(h), key, count, one, other)
+}
+
+// plural is trn where there is a locale but no panel.
+func plural(locale, key string, count int, one, other string) string {
 	english, form := other, "other"
 	if count == 1 {
 		english, form = one, "one"

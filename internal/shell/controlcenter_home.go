@@ -44,7 +44,6 @@ func ccHome(r *Registry, h *PanelHost) *ui.Node {
 	identity := ccIdentity{}
 	snap := services.Snapshot{}
 	now := time.Time{}
-	reading := services.Reading{}
 	caffeine, dnd := false, false
 	var audio services.AudioState
 	var brightness services.BrightnessState
@@ -54,7 +53,7 @@ func ccHome(r *Registry, h *PanelHost) *ui.Node {
 	audioOK, brightnessOK := false, false
 	if r != nil {
 		identity = r.controlIdentity
-		snap, now, reading = r.sample, r.now, r.reading
+		snap, now = r.sample, r.now
 		caffeine = r.inhibitWanted
 		wallsStatus = wallsServiceStatus(r.wallsSnapshot, tr)
 		if r.notify != nil {
@@ -82,7 +81,7 @@ func ccHome(r *Registry, h *PanelHost) *ui.Node {
 	toggles := ccHomeToggles(r, h, body, caffeine, wallsStatus, tr)
 	split := &ui.Node{Kind: ui.KindRow, Height: m.Text(ccHomeSplitH), Gap: ccHomeGap, Children: []*ui.Node{
 		{Kind: ui.KindColumn, Width: ccLeftW(m, body), Height: m.Text(ccHomeSplitH), Gap: ccHomeGap, Children: []*ui.Node{
-			ccHomeWeather(r, m, now, reading, tr),
+			ccHomeWeather(r, h, ccClock(now), ccDate(now, tr), ccLeftW(m, body)),
 			ccHomeSystem(m, snap, ccLeftW(m, body), tr),
 		}},
 		ccHomeTiles(m, h, snap, audio, audioOK, dnd, ccHomeRightW(m, body), tr),
@@ -351,22 +350,6 @@ func ccHomePill(m theme.Metrics, width int, icon, label, action string, selected
 		}
 	}
 	return n
-}
-
-func ccHomeWeather(r *Registry, m theme.Metrics, now time.Time, reading services.Reading, tr translateFunc) *ui.Node {
-	summary, tone := ccWeatherSummary(reading, tr)
-	// In a row, so the plate is as wide as its text and not the card.
-	card := monitorCard(m, []*ui.Node{{Kind: ui.KindRow, Children: []*ui.Node{
-		weatherPlate(&ui.Node{Kind: ui.KindColumn, Gap: theme.MarginXXS, Children: []*ui.Node{
-			monitorCardTitle(ccClock(now), 0),
-			{Kind: ui.KindText, Text: ccDate(now, tr), TextRole: theme.RoleCaption},
-			{Kind: ui.KindText, Text: summary, Tone: tone},
-		}}),
-	}}})
-	card.Height = m.Text(ccHomeWeatherH)
-	// The clock and date own the leading edge, so the scene sits against the
-	// trailing one and the scrim fades from the text side.
-	return weatherCardWithEffect(card, reading, weatherHomeEffectKey, 1, r.weatherNow())
 }
 
 func ccHomeSystem(m theme.Metrics, snap services.Snapshot, width int, tr translateFunc) *ui.Node {

@@ -47,6 +47,9 @@ type Style struct {
 
 	Background Color
 	Foreground Color
+	// ground is the fill of the nearest painted container, set on the way down
+	// the tree. Only a picture with a light and a dark form reads it.
+	ground Color
 	// Capsule fills the pill that wraps a bar widget. Container fills a
 	// workspace pill that is not focused. OnAccent and OnContainer are the
 	// foregrounds their contents use.
@@ -212,6 +215,8 @@ type TextSpec struct {
 	Size   int
 	Weight int
 	Italic bool
+	// Tracking is letter spacing in thousandths of Size.
+	Tracking int
 }
 
 // Face is the resolution request this spec makes of the font map.
@@ -247,11 +252,8 @@ func (s TextSpec) Italicised() TextSpec {
 	return s
 }
 
-// textRoleCount bounds the role table. It tracks the last role in the enum, so
-// adding one past it without changing this line leaves the array a slot short
-// and indexes out of range at paint -- silently, because the table is a
-// fixed-size array and the guard below would still have passed.
-const textRoleCount = int(theme.RoleLabelSmall) + 1
+// textRoleCount bounds the role table.
+const textRoleCount = int(theme.TextRoleCount)
 
 // Spec returns the resolved spec for a role, falling back to body text for a
 // role outside the table so a frame still paints.

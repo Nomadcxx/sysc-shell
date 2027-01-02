@@ -99,6 +99,9 @@ func TestCatalogsAreConsistent(t *testing.T) {
 	ruExtras := map[string]bool{
 		"launcher.noun.result.few": true, "launcher.noun.result.many": true,
 		"launcher.noun.app.few": true, "launcher.noun.app.many": true,
+		"wx.age.minutes.few": true, "wx.age.minutes.many": true,
+		"wx.age.hours.few": true, "wx.age.hours.many": true,
+		"wx.age.days.few": true, "wx.age.days.many": true,
 	}
 	ph := regexp.MustCompile(`%[sdf]|%%`)
 	for code, m := range loads {

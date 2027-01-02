@@ -10,6 +10,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"math"
 	"strings"
 	"sync"
 
@@ -300,6 +301,7 @@ func (r *TextRenderer) shapeRuns(text string, spec TextSpec, tabular bool) ([]sh
 		})
 		runeStart += len([]rune(run.Text))
 	}
+	track(shaped, spec)
 	cost := len(text)
 	for _, run := range shaped {
 		cost += len(run.output.Glyphs)
@@ -315,6 +317,27 @@ func (r *TextRenderer) shapeRuns(text string, spec TextSpec, tabular bool) ([]sh
 		r.shapedCost += cost
 	}
 	return shaped, nil
+}
+
+// track spaces a shaped run by the spec's tracking. Every glyph but the last
+// carries it: after the last there is nothing to space, and a negative value
+// there would cut the glyph off at the mask's edge.
+func track(runs []shapedFaceRun, spec TextSpec) {
+	if spec.Tracking == 0 {
+		return
+	}
+	step := fixed.Int26_6(math.Round(float64(spec.Size*spec.Tracking) * 64 / 1000))
+	for i := range runs {
+		out := &runs[i].output
+		n := len(out.Glyphs)
+		if i == len(runs)-1 {
+			n--
+		}
+		for g := range max(n, 0) {
+			out.Glyphs[g].Advance += step
+			out.Advance += step
+		}
+	}
 }
 
 func shapedMetrics(runs []shapedFaceRun) (advance fixed.Int26_6, width, height, baseline int) {

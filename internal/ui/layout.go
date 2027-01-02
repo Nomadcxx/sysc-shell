@@ -540,11 +540,6 @@ func measureNode(n *Node, contentHeight int, measure MeasureText) (w, h int, err
 		}
 	}()
 	switch n.Kind {
-	case KindEffect:
-		if err := n.Effect.Validate(); err != nil {
-			return 0, 0, err
-		}
-		return 0, 0, nil
 	case KindText, KindTab:
 		w, h := measure(n.Text, TextAttrsOf(n))
 		if n.MinWidthText != "" {
@@ -840,11 +835,6 @@ func layoutStackChildren(n *Node, measure MeasureText) error {
 			if err := Layout(child, inner, measure); err != nil {
 				return err
 			}
-		case KindEffect:
-			if err := child.Effect.Validate(); err != nil {
-				return fmt.Errorf("ui: stack child %d: %w", i, err)
-			}
-			child.Bounds = inner
 		default:
 			child.Bounds = inner
 		}
@@ -912,7 +902,7 @@ func MayDrawOutsideBox(n *Node) bool {
 // Menu option lists are checked first because they paint above the rest of the
 // panel; ordinary children keep reverse paint order within the panel flow.
 func Hit(root *Node, x, y int) (string, bool) {
-	if root == nil || root.Kind == KindEffect {
+	if root == nil {
 		return "", false
 	}
 	if !root.Bounds.Contains(x, y) && !(root.Kind == KindMenu && MenuPopupBounds(root).Contains(x, y)) {
@@ -925,7 +915,7 @@ func Hit(root *Node, x, y int) (string, bool) {
 }
 
 func hitMenuPopup(n *Node, x, y int) (string, bool) {
-	if n == nil || n.Kind == KindEffect {
+	if n == nil {
 		return "", false
 	}
 	if (n.Kind == KindScroll || n.Kind == KindVirtualList) && !n.Bounds.Contains(x, y) {
@@ -943,7 +933,7 @@ func hitMenuPopup(n *Node, x, y int) (string, bool) {
 }
 
 func hitNode(root *Node, x, y int) (string, bool) {
-	if root == nil || root.Kind == KindEffect || !root.Bounds.Contains(x, y) {
+	if root == nil || !root.Bounds.Contains(x, y) {
 		return "", false
 	}
 	for i := len(root.Children) - 1; i >= 0; i-- {

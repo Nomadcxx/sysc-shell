@@ -829,3 +829,78 @@ func TestWeatherPlacePendingOnGeocodeFailure(t *testing.T) {
 		t.Fatalf("failed geocode place = %+v, %v", got, err)
 	}
 }
+
+// A change of place or an explicit refresh is worth a fetch now, not at the
+// end of the running interval.
+func TestAskingForWeatherFetchesBeforeTheInterval(t *testing.T) {
+	t.Parallel()
+	for name, ask := range map[string]func(*Weather){
+		"reconfigure": func(w *Weather) { w.Reconfigure(51.5, -0.13, UnitCelsius) },
+		"refresh":     func(w *Weather) { w.Refresh() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				fmt.Fprint(rw, currentWeatherBody)
+			}))
+			t.Cleanup(server.Close)
+			w := NewWeather(0, 0, UnitCelsius)
+			w.endpoint, w.minInterval = server.URL, 0
+			t.Cleanup(w.Close)
+			lease, err := w.Acquire(time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer lease.Release()
+			waitCalls := func(want int32) {
+				t.Helper()
+				for deadline := time.Now().Add(5 * time.Second); calls.Load() < want; time.Sleep(5 * time.Millisecond) {
+					if time.Now().After(deadline) {
+						t.Fatalf("%d fetches, want %d", calls.Load(), want)
+					}
+				}
+			}
+			waitCalls(1)
+			ask(w)
+			waitCalls(2)
+		})
+	}
+}
+
+// Asking again and again must not get round the floor.
+func TestRefreshRespectsTheFetchFloor(t *testing.T) {
+	t.Parallel()
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		fmt.Fprint(rw, currentWeatherBody)
+	}))
+	t.Cleanup(server.Close)
+	w := NewWeather(0, 0, UnitCelsius)
+	w.endpoint = server.URL
+	t.Cleanup(w.Close)
+	lease, err := w.Acquire(time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lease.Release()
+	for range 10 {
+		w.Refresh()
+		time.Sleep(50 * time.Millisecond)
+	}
+	if got := calls.Load(); got > 1 {
+		t.Fatalf("%d fetches inside the floor, want at most 1", got)
+	}
+}
+
+func TestFahrenheitAsksForMilesPerHour(t *testing.T) {
+	t.Parallel()
+	if got := NewWeather(0, 0, UnitFahrenheit).requestURL(); !strings.Contains(got, "wind_speed_unit=mph") {
+		t.Errorf("request %q does not ask for mph", got)
+	}
+	if got := NewWeather(0, 0, UnitCelsius).requestURL(); strings.Contains(got, "wind_speed_unit") {
+		t.Errorf("request %q changes the wind unit", got)
+	}
+}

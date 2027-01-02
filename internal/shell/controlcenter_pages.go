@@ -13,7 +13,6 @@ import (
 
 	"github.com/Nomadcxx/sysc-notify/protocol"
 	"github.com/Nomadcxx/sysc-shell/internal/icons"
-	"github.com/Nomadcxx/sysc-shell/internal/render"
 	"github.com/Nomadcxx/sysc-shell/internal/services"
 	"github.com/Nomadcxx/sysc-shell/internal/theme"
 	"github.com/Nomadcxx/sysc-shell/internal/ui"
@@ -49,8 +48,6 @@ const (
 	ccSliderW        = 360
 	ccValueW         = 44
 	ccAvatarIconSize = 28
-	ccTodayH         = 336
-	ccForecastH      = 132
 	ccCalendarRowMin = 32
 	// ccCalendarWeekdayH is the weekday header band: one label line and the
 	// small gap Noctalia leaves under it.
@@ -173,21 +170,6 @@ func ccDate(now time.Time, tr translateFunc) string {
 		return ccDash
 	}
 	return dateText(tr, now, "full", "Monday, 2 January")
-}
-
-func ccWeatherSummary(reading services.Reading, tr translateFunc) (string, ui.Tone) {
-	if !reading.Observed {
-		if !reading.FailedSince.IsZero() {
-			return cardT(tr, "cc.weather_unavailable", "weather unavailable"), ui.ToneError
-		}
-		return ccDash, ui.ToneNormal
-	}
-	isDay := reading.IsDay == nil || *reading.IsDay
-	text := fmt.Sprintf("%c %.0f%s", render.WeatherIcon(reading.Code, isDay), reading.Temperature, unitSuffix(reading.Unit))
-	if reading.Stale() {
-		text += " (" + humaniseAge(time.Since(reading.FetchedAt)) + ")"
-	}
-	return text, ui.ToneNormal
 }
 
 func ccPercent(value int, ok bool) string {
@@ -345,38 +327,6 @@ func hProfileNext(h *PanelHost) string {
 		}
 	}
 	return h.profiles[0]
-}
-
-func ccWeather(r *Registry, h *PanelHost) *ui.Node {
-	tr := ccT(h, r)
-	m := h.metrics()
-	reading := services.Reading{}
-	location := ccDash
-	if r != nil {
-		reading = r.reading
-		location = weatherLocation(r.cfg.Weather, reading)
-	}
-	today := weatherHeroCard(reading, location, m,
-		max(ccBodyWidth(h)-2*m.CardPadding, 0), m.Text(ccTodayH), weatherTodayEffectKey, tr, r.weatherNow())
-
-	// Four slots share the body width and the three gaps between them. The
-	// width is derived rather than written down: it was 143 for a gap of 8,
-	// and a literal would overflow the row the moment the ladder moved.
-	const forecastSlots = 4
-	slotW := max((ccBodyWidth(h)-(forecastSlots-1)*theme.MarginM)/forecastSlots, 0)
-	forecast := &ui.Node{Kind: ui.KindRow, Height: m.Text(ccForecastH), Gap: theme.MarginM}
-	for i := 0; i < forecastSlots; i++ {
-		var day *services.Day
-		if i+1 < len(reading.Daily) {
-			day = &reading.Daily[i+1]
-		}
-		forecast.Children = append(forecast.Children, ccForecastDay(m, slotW, day, reading.Unit, tr))
-	}
-	return &ui.Node{Kind: ui.KindColumn, Height: m.Text(ccPageH), Gap: theme.MarginL, Children: []*ui.Node{today, forecast}}
-}
-
-func ccForecastDay(m theme.Metrics, width int, day *services.Day, unit services.Unit, tr translateFunc) *ui.Node {
-	return weatherForecastSlot(m, width, m.Text(ccForecastH), day, unit, tr)
 }
 
 // ccAudioMixerAction hands the Control Centre over to the Audio panel, which

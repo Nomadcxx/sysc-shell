@@ -496,9 +496,6 @@ func paintNodeContent(c *Canvas, n *ui.Node, text *TextRenderer, style Style, si
 		}
 		return nil
 
-	case ui.KindEffect:
-		return paintEffect(c, n, style)
-
 	case ui.KindButton:
 		if menuButton(n) {
 			return paintMenu(c, n, text, style, size)
@@ -564,6 +561,9 @@ func paintNodeContent(c *Canvas, n *ui.Node, text *TextRenderer, style Style, si
 		}
 		// The bar paints under the parent's clip, not this view's: a node with
 		// a ScrollbarGap places it in the padding beyond its own bounds.
+		if n.Horizontal {
+			paintScrollEdges(c, n, style)
+		}
 		c.restrict = prev
 		paintScrollThumb(c, n, style)
 		return nil
@@ -590,6 +590,9 @@ func paintNodeContent(c *Canvas, n *ui.Node, text *TextRenderer, style Style, si
 		}
 		inner := style
 		inner.Foreground = fg
+		if fill.A > 0 {
+			inner.ground = fill
+		}
 		for i, child := range n.Children {
 			if child == nil {
 				return fmt.Errorf("nil child %d", i)
@@ -711,6 +714,25 @@ func paintScheduleGrid(c *Canvas, n *ui.Node, text *TextRenderer, style Style) e
 		fillRect(c, ui.Rect{X: x, Y: box.Y + style.Scale120.Physical(y), W: colW, H: max(style.Scale120.Physical(2), 1)}, style.accent())
 	}
 	return nil
+}
+
+// scrollEdgeFade is the logical width of the fade over a sideways scroll's
+// hidden end.
+const scrollEdgeFade = 12
+
+// paintScrollEdges fades a sideways scroll into the surface at each end that
+// has more beyond it, which is the only sign that it scrolls.
+func paintScrollEdges(c *Canvas, n *ui.Node, style Style) {
+	box := n.Bounds
+	w := min(scrollEdgeFade, box.W/4)
+	if n.ScrollOffset > 0 {
+		edge := ui.Rect{X: box.X, Y: box.Y, W: w, H: box.H}
+		fillEdgeFade(c, style.Scale120.PhysicalRect(edge), style.rootFill(), ui.Horizontal, true)
+	}
+	if n.ScrollOffset < ui.ScrollMax(n) {
+		edge := ui.Rect{X: box.X + box.W - w, Y: box.Y, W: w, H: box.H}
+		fillEdgeFade(c, style.Scale120.PhysicalRect(edge), style.rootFill(), ui.Horizontal, false)
+	}
 }
 
 func paintScrollThumb(c *Canvas, n *ui.Node, style Style) {
@@ -935,7 +957,7 @@ func paintMenu(c *Canvas, n *ui.Node, text *TextRenderer, style Style, size int)
 // paintMenuOverlays draws open option lists after normal content, preserving
 // the panel's paint order while letting a dropdown float over later rows.
 func paintMenuOverlays(c *Canvas, n *ui.Node, text *TextRenderer, style Style, size int) error {
-	if n == nil || n.Kind == ui.KindEffect {
+	if n == nil {
 		return nil
 	}
 	// An open list floats over the whole panel, as it takes presses there: a
@@ -1708,7 +1730,7 @@ func fillPair(style Style, fill ui.Fill, base Color) (Color, Color) {
 	case ui.FillNoteSun, ui.FillNoteMint, ui.FillNoteSky, ui.FillNoteRose, ui.FillNoteLilac:
 		paper, ink, _ := PaperPair(fill)
 		return paper, ink
-	case ui.FillScrim, ui.FillScrimFadeLeading, ui.FillScrimFadeTrailing:
+	case ui.FillScrim:
 		// The wash is the scrim token at the shield's alpha, so the content
 		// behind it survives the composite. Contents keep the surface
 		// foreground; a shield carries none today.
@@ -1732,6 +1754,14 @@ func chromeRadius(style Style, logical int, box ui.Rect) int {
 		return half
 	}
 	return min(style.Scale120.Physical(logical), half)
+}
+
+// tightRadius is the physical radius of a node's TightCorners.
+func tightRadius(style Style, n *ui.Node, radius int) int {
+	if n.TightCorners == 0 {
+		return radius
+	}
+	return min(style.Scale120.Physical(style.Shapes.ExtraSmall), radius)
 }
 
 // capsuleInherit is the radius a capsule inherits before its own shape
@@ -1833,8 +1863,9 @@ func interactionLayer(fg Color, n *ui.Node) Color {
 // fade, not an opacity: at full strength an accent button's disc was its label
 // colour, hiding the fill and the label until it faded (sysc-2119).
 func paintInteraction(c *Canvas, n *ui.Node, box ui.Rect, radius int, fg Color, style Style) {
+	inner := tightRadius(style, n, radius)
 	if layer := interactionLayer(fg, n); layer.A > 0 {
-		blendFill(c, box, radius, 0, layer)
+		blendFillCorners(c, box, radius, inner, n.TightCorners, layer)
 	}
 	if n.Ripple.Phase <= 0 || n.Ripple.Phase >= 1 {
 		return
@@ -1850,7 +1881,7 @@ func paintInteraction(c *Canvas, n *ui.Node, box ui.Rect, radius int, fg Color, 
 	if x0 >= x1 || y0 >= y1 {
 		return
 	}
-	blendMask(c, RippleMask(box.W, box.H, radius, cx, cy, disc, image.Rect(x0-box.X, y0-box.Y, x1-box.X, y1-box.Y)), x0, y0, withAlpha(fg, pressedLayerAlpha*alpha))
+	blendMask(c, rippleMask(box.W, box.H, radius, inner, n.TightCorners, cx, cy, disc, image.Rect(x0-box.X, y0-box.Y, x1-box.X, y1-box.Y)), x0, y0, withAlpha(fg, pressedLayerAlpha*alpha))
 }
 
 // paintChrome draws one filled, optionally outlined, optionally state-layered
@@ -1902,18 +1933,12 @@ func paintChrome(c *Canvas, n *ui.Node, text *TextRenderer, style Style, size in
 	radius := chromeRadius(style, nodeRadius(style, n, radiusLogical), box)
 	radius = ui.MorphRadius(radius, n.PressProgress)
 	fill, fg := chromeFill(style, n, base)
-	if angle, ok := scrimFadeAngle(n.Fill); ok && fill.A > 0 && !n.State.Has(ui.StateSelected) {
-		clear := fill
-		clear.A = 0
-		mask, mx, my := visibleRoundedMask(c, radius, box)
-		blendMaskGradientIn(c, mask, mx, my, box,
-			[]gradientStop{{at: 0, c: fill}, {at: scrimFadeEnd, c: clear}}, angle, 0, false)
-	} else if stops := resolveGradient(n, style); fill.A > 0 && stops != nil {
+	if stops := resolveGradient(n, style); fill.A > 0 && stops != nil {
 		mask, mx, my := visibleRoundedMask(c, radius, box)
 		blendMaskGradientIn(c, mask, mx, my, box, quietChromeGradient(stops, fill),
 			n.Gradient.AngleDeg, n.GradientOffset, false)
 	} else {
-		blendFill(c, box, radius, 0, fill)
+		blendFillCorners(c, box, radius, tightRadius(style, n, radius), n.TightCorners, fill)
 	}
 	// An explicit stroke marks a card that has to stand out from its
 	// neighbours -- a critical notification -- independently of the fill and of
@@ -1952,6 +1977,9 @@ func paintChrome(c *Canvas, n *ui.Node, text *TextRenderer, style Style, size in
 
 	inner := style
 	inner.Foreground = fg
+	if fill.A > 0 {
+		inner.ground = fill
+	}
 	if n.State.Has(ui.StateSelected) && style.Selected.A > 0 {
 		// Toned text is matched to the resting grounds, not to this fill.
 		inner.Subtle, inner.AccentText, inner.ErrorText = fg, fg, fg
@@ -1979,22 +2007,6 @@ func paintChrome(c *Canvas, n *ui.Node, text *TextRenderer, style Style, size in
 	labelBox := style.Scale120.PhysicalRect(label)
 	spec := textSpec(inner, n)
 	return paintCentredTextColor(c, n.Text, labelBox, text, spec, n.Tabular, fg, n.Underline)
-}
-
-// scrimFadeEnd is where a fading scrim reaches clear, as a fraction of the
-// card's width.
-const scrimFadeEnd = 0.7
-
-// scrimFadeAngle names the gradient axis for a fading scrim: zero degrees
-// starts at the leading edge, 180 at the trailing one.
-func scrimFadeAngle(fill ui.Fill) (float64, bool) {
-	switch fill {
-	case ui.FillScrimFadeLeading:
-		return 0, true
-	case ui.FillScrimFadeTrailing:
-		return 180, true
-	}
-	return 0, false
 }
 
 // quietChromeGradient keeps declared semantic stops close to the resolved
@@ -2025,6 +2037,9 @@ func paintIcon(c *Canvas, n *ui.Node, text *TextRenderer, style Style) error {
 	size := style.Scale120.Physical(ui.IconSize(n))
 	if size <= 0 {
 		return fmt.Errorf("render: icon %q has no size", n.Icon)
+	}
+	if done, err := paintArt(c, n, style, size); done || err != nil {
+		return err
 	}
 	mask, project, err := rasterIcon(text, n, size)
 	if err != nil {

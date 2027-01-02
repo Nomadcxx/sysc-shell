@@ -96,6 +96,9 @@ type Weather struct {
 
 	rearm   chan struct{}
 	updates chan Reading
+	// due asks the loop for a fetch as soon as the floor allows, rather than
+	// at the next interval: the request changed, or someone pressed Try again.
+	due bool
 
 	latitude, longitude float64
 	unit                Unit
@@ -150,6 +153,19 @@ func (w *Weather) SetCity(city string) {
 	w.city = city
 	w.cityVersion++
 	w.placeName, w.resolved = "", false
+	w.fetchSoonLocked()
+}
+
+// Refresh fetches as soon as the floor allows, without waiting for the
+// interval or a retry delay.
+func (w *Weather) Refresh() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.fetchSoonLocked()
+}
+
+func (w *Weather) fetchSoonLocked() {
+	w.due = true
 	select {
 	case w.rearm <- struct{}{}:
 	default:
@@ -263,10 +279,7 @@ func (w *Weather) Reconfigure(latitude, longitude float64, unit Unit) {
 	// Re-arm rather than restart, so the new request is issued at the next
 	// opportunity instead of up to a full interval later, and Starts() stays
 	// at 1 for a service that is still in use.
-	select {
-	case w.rearm <- struct{}{}:
-	default:
-	}
+	w.fetchSoonLocked()
 }
 
 // SetLocationConfigured distinguishes valid coordinates (including 0,0)
@@ -356,6 +369,7 @@ func (w *Weather) run(stop, done chan struct{}) {
 		w.mu.Lock()
 		interval := w.leases.finest()
 		floor := w.minInterval
+		due := w.due
 		w.mu.Unlock()
 		if interval <= 0 {
 			return
@@ -367,6 +381,9 @@ func (w *Weather) run(stop, done chan struct{}) {
 		}
 		if failures > 0 {
 			wait = retryAfter(failures)
+		}
+		if due {
+			wait = 0
 		}
 		// The floor applies regardless of what asks, so a short lease interval
 		// or a reload loop cannot hammer the API.
@@ -388,6 +405,11 @@ func (w *Weather) run(stop, done chan struct{}) {
 		}
 
 		lastAt = time.Now()
+		// Cleared before the fetch reads the request, so a change made while it
+		// is out asks for another.
+		w.mu.Lock()
+		w.due = false
+		w.mu.Unlock()
 		observation, err := w.fetch()
 		if err != nil {
 			failures++

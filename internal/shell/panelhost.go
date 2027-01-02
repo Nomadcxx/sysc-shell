@@ -317,6 +317,7 @@ type PanelHost struct {
 	settingsBrowseError      string
 	sliderDrag               *ui.Node
 	scrollDrag               *ui.Node
+	stripDrag                stripDrag
 	set                      *settings.Registry
 	draft                    config.Config
 	// barSelected is the chip the lane editor has selected, as the address
@@ -347,7 +348,7 @@ type PanelHost struct {
 	stopProxy          context.CancelFunc // set while the proxy is being checked
 	manualSSID         *ui.Field
 	manualSecurity     services.ManualSecurity
-	weatherView        string
+	weatherTrying      bool // from "Try again" until the next reading arrives
 	pendingSSID        string
 	pendingSecretGen   uint64
 	password           *ui.Field
@@ -1666,9 +1667,6 @@ func (r *Registry) spawnPanelLocked(id PanelID, output uint32, trig Trigger, gen
 		h.root = r.panelTree(h)
 	}
 	probe := copyNode(h.root)
-	if err := h.resolveEffectMotionLocked(probe); err != nil {
-		return err
-	}
 	resolveProgressMotion(h.anim, probe)
 	resolveSpriteMotion(h.anim, probe)
 	h.focus = ui.Focusables(h.root)
@@ -1892,8 +1890,7 @@ func (r *Registry) acquirePanelLeases(h *PanelHost) error {
 		lease, err := r.weather.Acquire(r.cfg.Weather.Interval)
 		if err != nil {
 			// An unconfigured weather block has no interval to lease at; the
-			// panel still opens and renders its placeholder.
-			h.errLabel = h.tr("cc.weather_unavailable", "weather unavailable")
+			// panel still opens and asks for a place.
 			return nil
 		}
 		h.leases = []*services.Lease{lease}
@@ -3087,9 +3084,6 @@ func (h *PanelHost) render(blurBehind bool, pixels []byte, width, height, stride
 	if h.menu != nil && h.menu.Opened() && h.menuPath != "" {
 		markMenuRowHover(root, h.menuPath, h.menu, h.hoverX, h.hoverY)
 	}
-	if err := h.resolveEffectMotionLocked(root); err != nil {
-		return err
-	}
 	resolveProgressMotion(h.anim, root)
 	h.applyBadgePop(root)
 	resolveSpriteMotion(h.anim, root)
@@ -3206,6 +3200,9 @@ func (h *PanelHost) handle(r *Registry) func(wayland.Event) bool {
 				}
 				return true
 			}
+			if h.stripDrag.node != nil {
+				return h.dragStrip()
+			}
 			if h.fieldDrag != nil {
 				if n := h.focused(); h.fieldFor(n) == h.fieldDrag {
 					h.fieldDrag.SetCaret(h.fieldOffsetAt(n, h.fieldDrag), true)
@@ -3226,6 +3223,7 @@ func (h *PanelHost) handle(r *Registry) func(wayland.Event) bool {
 			h.sliderDragged = false
 			h.drag.Cancel()
 			h.scrollDrag = nil
+			h.stripDrag = stripDrag{}
 			h.fieldDrag = nil
 			return h.pointerChanged(r, h.pointer.clear())
 		case wayland.EventPointerPress:
@@ -3275,6 +3273,9 @@ func (h *PanelHost) handle(r *Registry) func(wayland.Event) bool {
 				if n.Kind == ui.KindDragSource {
 					h.drag.Begin(n, e.X, e.Y)
 				}
+				if isStrip(n) {
+					h.stripDrag = stripDrag{node: n, x: h.hoverX, offset: n.ScrollOffset}
+				}
 				if n.Kind == ui.KindSlider {
 					ui.SliderAt(n, h.hoverX)
 					h.sliderDrag = n
@@ -3294,6 +3295,7 @@ func (h *PanelHost) handle(r *Registry) func(wayland.Event) bool {
 				return false
 			}
 			h.fieldDrag = nil
+			h.stripDrag = stripDrag{}
 			if h.sliderDrag != nil {
 				n := h.sliderDrag
 				ui.SliderAt(n, h.hoverX)
@@ -3592,14 +3594,14 @@ func (h *PanelHost) keyInput(r *Registry, k ui.KeyInput) (changed bool) {
 	case keyLeft, keyUp:
 		// Up and Down walk the panel; changing a slider they pass over would
 		// alter a setting nobody meant to touch.
-		if key == keyLeft && h.adjustSlider(r, key) {
+		if key == keyLeft && (h.adjustSlider(r, key) || h.stepStrip(-1)) {
 			return true
 		}
 		h.roving.Prev()
 		h.afterFocusChange(r)
 		return true
 	case keyRight, keyDown:
-		if key == keyRight && h.adjustSlider(r, key) {
+		if key == keyRight && (h.adjustSlider(r, key) || h.stepStrip(1)) {
 			return true
 		}
 		h.roving.Next()
@@ -3692,6 +3694,9 @@ func (h *PanelHost) scrollAxis(r *Registry, e wayland.Event) bool {
 		l := launcherLayoutFor(r, h)
 		h.launcherMoveSel(r, wheelRows(delta, l.slot)*l.columns)
 		return true
+	}
+	if s := stripAt(h.root, h.hoverX, h.hoverY); s != nil && (e.Axis == 1 || stripCanMove(s, delta)) {
+		return h.scrollByOn(s, delta)
 	}
 	if !h.scrollBy(delta) {
 		return false
@@ -3814,7 +3819,7 @@ func findScroll(n *ui.Node) *ui.Node {
 	if n == nil {
 		return nil
 	}
-	if n.Kind == ui.KindScroll || n.Kind == ui.KindVirtualList {
+	if scrollsDown(n) {
 		return n
 	}
 	for _, c := range n.Children {
@@ -3878,10 +3883,16 @@ func deepestScrollAt(n *ui.Node, x, y int) *ui.Node {
 			return got
 		}
 	}
-	if n.Kind == ui.KindScroll || n.Kind == ui.KindVirtualList {
+	if scrollsDown(n) {
 		return n
 	}
 	return nil
+}
+
+// scrollsDown reports a vertical scrollable. A sideways strip is never the
+// body a page key or a wheel elsewhere in the panel means.
+func scrollsDown(n *ui.Node) bool {
+	return n.Kind == ui.KindScroll && !n.Horizontal || n.Kind == ui.KindVirtualList
 }
 
 func (h *PanelHost) applyIME(r *Registry, e wayland.Event) bool {
@@ -4498,9 +4509,7 @@ func (h *PanelHost) activate(r *Registry) bool {
 	if h.id == PanelMonitor && h.activateMonitor(r, n) {
 		return true
 	}
-	if strings.HasPrefix(n.Action, "weather-view:") {
-		h.weatherView = strings.TrimPrefix(n.Action, "weather-view:")
-		r.rebuildPanel(h)
+	if strings.HasPrefix(n.Action, "weather-") && h.weatherAction(r, n.Action) {
 		return true
 	}
 	if n.Action == "audio-close" || n.Action == "network-close" || n.Action == "weather-close" {
@@ -4906,9 +4915,6 @@ func (r *Registry) rebuildPanel(h *PanelHost) {
 		overlayEditors(h.root, h.editors)
 	}
 	probe := copyNode(h.root)
-	if err := h.resolveEffectMotionLocked(probe); err != nil {
-		h.errLabel = err.Error()
-	}
 	resolveProgressMotion(h.anim, probe)
 	h.noteBadges(h.root)
 	resolveSpriteMotion(h.anim, probe)
@@ -4976,55 +4982,6 @@ func (r *Registry) rebuildPanel(h *PanelHost) {
 	if h.stopAnim != nil {
 		r.startSurfaceFrames(h)
 	}
-}
-
-// resolveEffectMotionLocked targets the panel's effect phases on the supplied
-// render tree. The caller owns Registry.mu; root is expected to be a copy of
-// the retained tree so phase resolution cannot mutate the model being rebuilt.
-func (h *PanelHost) resolveEffectMotionLocked(root *ui.Node) error {
-	if h == nil || h.anim == nil {
-		return nil
-	}
-	type effectTarget struct {
-		node *ui.Node
-		key  string
-	}
-	var targets []effectTarget
-	var walk func(*ui.Node) error
-	walk = func(n *ui.Node) error {
-		if n == nil {
-			return nil
-		}
-		if n.Kind == ui.KindEffect {
-			key := n.StableKey()
-			if key == "" {
-				return fmt.Errorf("shell: effect node is missing a stable key")
-			}
-			targets = append(targets, effectTarget{node: n, key: key})
-		}
-		for _, child := range n.Children {
-			if err := walk(child); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	if err := walk(root); err != nil {
-		return err
-	}
-
-	seen := make(map[string]bool, len(targets))
-	for _, target := range targets {
-		seen[target.key] = true
-		h.anim.TargetLoop(target.key, animEffect, 0, 1, effectTrip, ui.GradientLoop)
-		target.node.EffectPhase = h.anim.Value(target.key, animEffect)
-	}
-	for key := range h.anim.values {
-		if key.channel == animEffect && !seen[key.node] {
-			delete(h.anim.values, key)
-		}
-	}
-	return nil
 }
 
 func (r *Registry) panelTree(h *PanelHost) (root *ui.Node) {
@@ -5125,9 +5082,9 @@ func panelTargetSize(id PanelID) ui.Rect {
 	case PanelBluetooth:
 		return ui.Rect{W: 460, H: 560}
 	case PanelWeather:
-		// The network and Bluetooth sibling size: a fixed panel whose content
-		// does not scale with the screen.
-		return ui.Rect{W: 460, H: 560}
+		// The network and Bluetooth width, tall enough for the hours and the
+		// days together.
+		return ui.Rect{W: 460, H: 700}
 	case PanelClipboard:
 		return ui.Rect{W: 720, H: 560}
 	case PanelPluginStore:
@@ -6224,7 +6181,7 @@ func (h *PanelHost) revealFocusedNode() bool {
 				}
 			}
 		}
-		if found && (n.Kind == ui.KindScroll || n.Kind == ui.KindVirtualList) && box.H > 0 {
+		if found && scrollsDown(n) && box.H > 0 {
 			old := n.ScrollOffset
 			envelope := &ui.Node{Bounds: ui.Rect{X: box.X - render.FocusOutset, Y: box.Y - render.FocusOutset, W: box.W + 2*render.FocusOutset, H: box.H + 2*render.FocusOutset}}
 			if scrollNodeIntoView(n, envelope) {

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"github.com/Nomadcxx/sysc-shell/internal/ui"
-	"image"
 	"testing"
 )
 
@@ -194,12 +193,12 @@ func nearColour(a, b Color, tolerance int) bool {
 	return true
 }
 
-func TestM3FocusOpacityRetainsWeatherClip(t *testing.T) {
+func TestM3FocusOpacityRetainsContentClip(t *testing.T) {
 	style := testStyle
 	style.Secondary = Color{R: 227, G: 41, B: 119, A: 255}
 	button := &ui.Node{Kind: ui.KindButton, Bounds: ui.Rect{X: 35, Y: 25, W: 60, H: 30}, State: ui.StateFocused}
-	effect := &ui.Node{Kind: ui.KindEffect, Bounds: ui.Rect{X: 25, Y: 15, W: 80, H: 50}, Effect: rainSpec(7), EffectPhase: .25}
-	group := &ui.Node{Kind: ui.KindColumn, Bounds: button.Bounds, Opacity: 50, Children: []*ui.Node{button, effect}}
+	wide := &ui.Node{Kind: ui.KindCapsule, Fill: ui.FillContainerHighest, Bounds: ui.Rect{X: 25, Y: 15, W: 80, H: 50}}
+	group := &ui.Node{Kind: ui.KindColumn, Bounds: button.Bounds, Opacity: 50, Children: []*ui.Node{button, wide}}
 	root := &ui.Node{Kind: ui.KindColumn, Children: []*ui.Node{group}}
 	focused := focusCanvas(t, root, style)
 	button.State = 0
@@ -208,7 +207,7 @@ func TestM3FocusOpacityRetainsWeatherClip(t *testing.T) {
 	for x := 58; x < 72; x++ {
 		got, want := pixelAt(t, focused, x, 24), pixelAt(t, plain, x, 24)
 		if got != want {
-			t.Fatalf("focus expansion released weather content at %d,24: got %+v, want %+v", x, got, want)
+			t.Fatalf("focus expansion released clipped content at %d,24: got %+v, want %+v", x, got, want)
 		}
 	}
 }
@@ -232,15 +231,8 @@ func TestM3FocusTabKeepsItsPaintedCorners(t *testing.T) {
 }
 
 func TestOpacityContentClipAppliesToDirectPixels(t *testing.T) {
-	box := ui.Rect{W: 4, H: 4}
-	mask := image.NewAlpha(image.Rect(0, 0, 4, 4))
-	for i := range mask.Pix {
-		mask.Pix[i] = 255
-	}
 	for _, clip := range []ui.Rect{{X: 1, Y: 1, W: 1, H: 1}, {}} {
 		for _, paint := range []func(*Canvas){
-			func(c *Canvas) { blendWeatherPixel(c, box, mask, 0, 0, Color{R: 255, A: 255}, 255) },
-			func(c *Canvas) { blendWeatherRow(c, box, mask, 0, 0, 4, Color{R: 255, A: 255}) },
 			func(c *Canvas) { blendCoverage(c, 0, 0, Color{R: 255, A: 255}, 1) },
 		} {
 			c := newTestCanvas(t, 4, 4)

@@ -17,7 +17,7 @@ func TestStyleTypeSetResolvesEveryRole(t *testing.T) {
 		theme.RoleBody, theme.RoleCaption, theme.RoleLabel,
 		theme.RoleTitle, theme.RoleHeadline, theme.RoleMono,
 		theme.RoleDisplay, theme.RoleFigure, theme.RoleSection, theme.RolePage,
-		theme.RoleLabelSmall,
+		theme.RoleLabelSmall, theme.RoleHero, theme.RoleDisplayLarge,
 	} {
 		if got := set.Spec(role).Size; got != 10+int(role) {
 			t.Errorf("%s size = %d, want %d", role, got, 10+int(role))
@@ -41,8 +41,8 @@ func TestStyleTableCoversEveryDeclaredRole(t *testing.T) {
 	t.Parallel()
 	// The table is sized off the last role. If a role is added past it, this
 	// is the check that says so before a frame indexes out of range.
-	if textRoleCount != int(theme.RoleLabelSmall)+1 {
-		t.Fatalf("textRoleCount = %d, want %d", textRoleCount, int(theme.RoleLabelSmall)+1)
+	if textRoleCount != int(theme.RoleDisplayLarge)+1 {
+		t.Fatalf("textRoleCount = %d, want %d", textRoleCount, int(theme.RoleDisplayLarge)+1)
 	}
 	var set TypeSet
 	if len(set.Roles) != textRoleCount {

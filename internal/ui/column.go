@@ -77,11 +77,6 @@ func columnChildHeight(n *Node, width int, measure MeasureText) (height int, err
 		}
 	}()
 	switch n.Kind {
-	case KindEffect:
-		if err := n.Effect.Validate(); err != nil {
-			return 0, err
-		}
-		return 0, nil
 	case KindWordmark:
 		if _, h, ok := imageBox(n); ok {
 			return h, nil
@@ -469,6 +464,9 @@ func layoutScroll(root *Node, bounds Rect, measure MeasureText) error {
 		}
 		return nil
 	}
+	if root.Horizontal {
+		return layoutScrollRow(root, content, measure)
+	}
 	h := 0
 	for i, child := range root.Children {
 		if child == nil {
@@ -500,6 +498,30 @@ func layoutScroll(root *Node, bounds Rect, measure MeasureText) error {
 		y += ch
 	}
 	return nil
+}
+
+// layoutScrollRow lays a horizontal scroll's children out as one row as wide as
+// they need, shifted by the offset. The row's own layout places each child, so
+// a strip's items behave as they would in any row.
+func layoutScrollRow(root *Node, content Rect, measure MeasureText) error {
+	row := &Node{Kind: KindRow, Gap: root.Gap, Children: root.Children}
+	w := 0
+	for i, child := range root.Children {
+		if child == nil {
+			return fmt.Errorf("ui: nil child %d", i)
+		}
+		cw, _, err := measureNode(child, content.H, measure)
+		if err != nil {
+			return fmt.Errorf("ui: child %d: %w", i, err)
+		}
+		if i > 0 {
+			w += root.Gap
+		}
+		w += cw
+	}
+	root.ContentW = w
+	clampScroll(root)
+	return Layout(row, Rect{X: content.X - root.ScrollOffset, Y: content.Y, W: w, H: content.H}, measure)
 }
 
 func clearLayoutBounds(n *Node) {
