@@ -41,7 +41,6 @@ func settleSprings(a *animator, clock *fakeClock) {
 func TestDecorativeLoopsDoNotKeepInteractionCadence(t *testing.T) {
 	a, clock := newTestAnimator(false)
 	a.TargetLoop("wordmark", animGradient, 0, 1, time.Second, ui.GradientLoop)
-	a.TargetSweep("weather", animEffect, time.Second)
 	if a.Settled() || !a.SettledExceptEffects() {
 		t.Fatal("decorative loops must keep painting at the effect cadence")
 	}
@@ -1380,7 +1379,6 @@ func TestSpringConfigureReducedMotionParksLoops(t *testing.T) {
 	a, clock := newTestAnimator(false)
 	a.TargetLoop("g", animGradient, -1, 1, 2*time.Second, ui.GradientLoop)
 	a.TargetSweep("s", animSweep, 2*time.Second)
-	a.TargetSweep("e", animEffect, 2*time.Second)
 	a.TargetCycle("c", 2*time.Second, 4, 7)
 	a.Target("r", animRipple, 1)
 	a.Target("p", animVisible, 1)
@@ -1391,9 +1389,6 @@ func TestSpringConfigureReducedMotionParksLoops(t *testing.T) {
 	}
 	if got := a.Value("s", animSweep); got != 0 {
 		t.Fatalf("sweep parked at %g, want 0", got)
-	}
-	if got := a.Value("e", animEffect); got != 0 {
-		t.Fatalf("effect parked at %g, want 0", got)
 	}
 	if got := a.Value("c", animSprite); got != 0 {
 		t.Fatalf("sprite parked at %g, want 0", got)

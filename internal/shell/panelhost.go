@@ -323,33 +323,32 @@ type PanelHost struct {
 	// barSelected is the chip the lane editor has selected, as the address
 	// barRefAction encodes. barOutput is the output whose lanes are being
 	// edited, empty for the shared bar (D7).
-	barSelected       string
-	barOutput         string
-	query             string
-	section           string
-	pageDirection     int
-	mediaLease        *services.Lease
-	mediaSeekPending  *int64
-	mediaSeekTrack    string
-	layoutRequested   int
-	layoutRequestSeq  uint64
-	layoutUnavailable bool
-	networkTab        string
-	manualEntry       bool
-	vpnExpanded       string          // the country whose cities are shown
-	vpnOther          bool            // the Other connections page is open
-	vpnSignIn         *privado.Server // the location the sign-in form is for
-	vpnUser, vpnPass  *ui.Field
-	vpnAdd            *services.VPNFile // the file the Add form is for
-	vpnAdding         bool              // it was sent and has no answer yet
-	vpnName           *ui.Field
-	vpnRemoving       string // the profile whose row asks before removing it
-	proxyState        vpnProxyState
-	stopProxy         context.CancelFunc // set while the proxy is being checked
-	manualSSID        *ui.Field
-	manualSecurity    services.ManualSecurity
-	// weatherTrying is set from "Try again" until the next reading arrives.
-	weatherTrying      bool
+	barSelected        string
+	barOutput          string
+	query              string
+	section            string
+	pageDirection      int
+	mediaLease         *services.Lease
+	mediaSeekPending   *int64
+	mediaSeekTrack     string
+	layoutRequested    int
+	layoutRequestSeq   uint64
+	layoutUnavailable  bool
+	networkTab         string
+	manualEntry        bool
+	vpnExpanded        string          // the country whose cities are shown
+	vpnOther           bool            // the Other connections page is open
+	vpnSignIn          *privado.Server // the location the sign-in form is for
+	vpnUser, vpnPass   *ui.Field
+	vpnAdd             *services.VPNFile // the file the Add form is for
+	vpnAdding          bool              // it was sent and has no answer yet
+	vpnName            *ui.Field
+	vpnRemoving        string // the profile whose row asks before removing it
+	proxyState         vpnProxyState
+	stopProxy          context.CancelFunc // set while the proxy is being checked
+	manualSSID         *ui.Field
+	manualSecurity     services.ManualSecurity
+	weatherTrying      bool // from "Try again" until the next reading arrives
 	pendingSSID        string
 	pendingSecretGen   uint64
 	password           *ui.Field
@@ -1668,9 +1667,6 @@ func (r *Registry) spawnPanelLocked(id PanelID, output uint32, trig Trigger, gen
 		h.root = r.panelTree(h)
 	}
 	probe := copyNode(h.root)
-	if err := h.resolveEffectMotionLocked(probe); err != nil {
-		return err
-	}
 	resolveProgressMotion(h.anim, probe)
 	resolveSpriteMotion(h.anim, probe)
 	h.focus = ui.Focusables(h.root)
@@ -3087,9 +3083,6 @@ func (h *PanelHost) render(blurBehind bool, pixels []byte, width, height, stride
 	h.applyFocusView(root)
 	if h.menu != nil && h.menu.Opened() && h.menuPath != "" {
 		markMenuRowHover(root, h.menuPath, h.menu, h.hoverX, h.hoverY)
-	}
-	if err := h.resolveEffectMotionLocked(root); err != nil {
-		return err
 	}
 	resolveProgressMotion(h.anim, root)
 	h.applyBadgePop(root)
@@ -4922,9 +4915,6 @@ func (r *Registry) rebuildPanel(h *PanelHost) {
 		overlayEditors(h.root, h.editors)
 	}
 	probe := copyNode(h.root)
-	if err := h.resolveEffectMotionLocked(probe); err != nil {
-		h.errLabel = err.Error()
-	}
 	resolveProgressMotion(h.anim, probe)
 	h.noteBadges(h.root)
 	resolveSpriteMotion(h.anim, probe)
@@ -4992,55 +4982,6 @@ func (r *Registry) rebuildPanel(h *PanelHost) {
 	if h.stopAnim != nil {
 		r.startSurfaceFrames(h)
 	}
-}
-
-// resolveEffectMotionLocked targets the panel's effect phases on the supplied
-// render tree. The caller owns Registry.mu; root is expected to be a copy of
-// the retained tree so phase resolution cannot mutate the model being rebuilt.
-func (h *PanelHost) resolveEffectMotionLocked(root *ui.Node) error {
-	if h == nil || h.anim == nil {
-		return nil
-	}
-	type effectTarget struct {
-		node *ui.Node
-		key  string
-	}
-	var targets []effectTarget
-	var walk func(*ui.Node) error
-	walk = func(n *ui.Node) error {
-		if n == nil {
-			return nil
-		}
-		if n.Kind == ui.KindEffect {
-			key := n.StableKey()
-			if key == "" {
-				return fmt.Errorf("shell: effect node is missing a stable key")
-			}
-			targets = append(targets, effectTarget{node: n, key: key})
-		}
-		for _, child := range n.Children {
-			if err := walk(child); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	if err := walk(root); err != nil {
-		return err
-	}
-
-	seen := make(map[string]bool, len(targets))
-	for _, target := range targets {
-		seen[target.key] = true
-		h.anim.TargetLoop(target.key, animEffect, 0, 1, effectTrip, ui.GradientLoop)
-		target.node.EffectPhase = h.anim.Value(target.key, animEffect)
-	}
-	for key := range h.anim.values {
-		if key.channel == animEffect && !seen[key.node] {
-			delete(h.anim.values, key)
-		}
-	}
-	return nil
 }
 
 func (r *Registry) panelTree(h *PanelHost) (root *ui.Node) {

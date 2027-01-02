@@ -289,83 +289,6 @@ func hasIntermediateValues(pix []byte) bool {
 	return false
 }
 
-func TestEffectStackPaintsBeforeForeground(t *testing.T) {
-	t.Parallel()
-	const width, height = 64, 64
-	style := testStyle
-	effect := &ui.Node{
-		Kind:        ui.KindEffect,
-		Bounds:      ui.Rect{W: width, H: height},
-		Radius:      12,
-		Effect:      rainSpec(7),
-		EffectPhase: .25,
-	}
-	foreground := &ui.Node{
-		Kind:   ui.KindText,
-		Text:   "FG",
-		Bounds: ui.Rect{X: 20, Y: 20, W: 24, H: 24},
-	}
-
-	paint := func(children ...*ui.Node) *Canvas {
-		t.Helper()
-		c := newTestCanvas(t, width, height)
-		stack := &ui.Node{Kind: ui.KindStack, Bounds: ui.Rect{W: width, H: height}, Children: children}
-		if err := paintNode(c, stack, NewTextRenderer(mustTestFace(t)), style, style.Size); err != nil {
-			t.Fatal(err)
-		}
-		return c
-	}
-
-	composed := paint(effect, foreground)
-	if got := pixelAt(t, composed, 8, 32); got == (Color{}) {
-		t.Fatal("effect did not paint in the area outside the foreground")
-	}
-
-	foregroundOnly := paint(foreground)
-	for y := foreground.Bounds.Y; y < foreground.Bounds.Y+foreground.Bounds.H; y++ {
-		for x := foreground.Bounds.X; x < foreground.Bounds.X+foreground.Bounds.W; x++ {
-			want := pixelAt(t, foregroundOnly, x, y)
-			if want != style.Foreground {
-				continue
-			}
-			if got := pixelAt(t, composed, x, y); got != want {
-				t.Fatalf("foreground pixel (%d,%d) = %+v, want legible foreground %+v", x, y, got, want)
-			}
-			return
-		}
-	}
-	t.Fatal("foreground text had no opaque raster pixel")
-}
-
-func TestEffectStackClipsOutsideRoundedMask(t *testing.T) {
-	t.Parallel()
-	const size = 64
-	c := newTestCanvas(t, size, size)
-	fillEffectSentinel(c)
-	cornerBefore := pixelAt(t, c, 0, 0)
-	centerBefore := pixelAt(t, c, size/2, size/2)
-	stack := &ui.Node{
-		Kind:   ui.KindStack,
-		Bounds: ui.Rect{W: size, H: size},
-		Children: []*ui.Node{{
-			Kind:   ui.KindEffect,
-			Bounds: ui.Rect{W: size, H: size},
-			Radius: 12,
-			Effect: rainSpec(7),
-		}},
-	}
-
-	if err := paintNode(c, stack, NewTextRenderer(mustTestFace(t)), testStyle, testStyle.Size); err != nil {
-		t.Fatal(err)
-	}
-	if got := pixelAt(t, c, 0, 0); got != cornerBefore {
-		t.Fatalf("rounded effect corner = %+v, want unchanged %+v", got, cornerBefore)
-	}
-	if got := pixelAt(t, c, size/2, size/2); got == centerBefore {
-		t.Fatalf("rounded effect centre = %+v, want painted pixel", got)
-	}
-}
-
 func TestStackScrimDarkensWhatIsBeneathIt(t *testing.T) {
 	t.Parallel()
 	// The scrim is an ordinary child rather than a property, so its presence,
@@ -3341,38 +3264,6 @@ func TestSideSurfaceShapeMatchesBlurCoverage(t *testing.T) {
 				}
 			}
 		}
-	}
-}
-
-func TestScrimFadeDarkensOneEdgeAndLeavesTheOtherClear(t *testing.T) {
-	t.Parallel()
-	style := testStyle
-	style.Scrim = Color{A: 0xff}
-	style.ContainerHighest = Color{R: 200, G: 200, B: 200, A: 0xff}
-	lum := func(pix []byte, x int) int {
-		i := 10*20*4 + x*4 // middle row of the 20x20 canvas
-		return int(pix[i]) + int(pix[i+1]) + int(pix[i+2])
-	}
-	for _, tc := range []struct {
-		name        string
-		fill        ui.Fill
-		dark, clear int
-	}{
-		{"leading", ui.FillScrimFadeLeading, 2, 17},
-		{"trailing", ui.FillScrimFadeTrailing, 17, 2},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			bright := &ui.Node{Kind: ui.KindCapsule, Fill: ui.FillContainerHighest, Shape: ui.ShapeSmall, Bounds: ui.Rect{W: 20, H: 20}}
-			fade := &ui.Node{Kind: ui.KindCapsule, Fill: tc.fill, Shape: ui.ShapeSmall, Bounds: ui.Rect{W: 20, H: 20}}
-			with := paintStackToStyle(t, style, bright, fade)
-			without := paintStackToStyle(t, style, bright)
-			if lum(with, tc.dark) >= lum(without, tc.dark) {
-				t.Errorf("dark edge x=%d not darkened: %d vs %d", tc.dark, lum(with, tc.dark), lum(without, tc.dark))
-			}
-			if lum(with, tc.clear) != lum(without, tc.clear) {
-				t.Errorf("clear edge x=%d changed: %d vs %d", tc.clear, lum(with, tc.clear), lum(without, tc.clear))
-			}
-		})
 	}
 }
 

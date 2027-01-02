@@ -496,9 +496,6 @@ func paintNodeContent(c *Canvas, n *ui.Node, text *TextRenderer, style Style, si
 		}
 		return nil
 
-	case ui.KindEffect:
-		return paintEffect(c, n, style)
-
 	case ui.KindButton:
 		if menuButton(n) {
 			return paintMenu(c, n, text, style, size)
@@ -960,7 +957,7 @@ func paintMenu(c *Canvas, n *ui.Node, text *TextRenderer, style Style, size int)
 // paintMenuOverlays draws open option lists after normal content, preserving
 // the panel's paint order while letting a dropdown float over later rows.
 func paintMenuOverlays(c *Canvas, n *ui.Node, text *TextRenderer, style Style, size int) error {
-	if n == nil || n.Kind == ui.KindEffect {
+	if n == nil {
 		return nil
 	}
 	// An open list floats over the whole panel, as it takes presses there: a
@@ -1733,7 +1730,7 @@ func fillPair(style Style, fill ui.Fill, base Color) (Color, Color) {
 	case ui.FillNoteSun, ui.FillNoteMint, ui.FillNoteSky, ui.FillNoteRose, ui.FillNoteLilac:
 		paper, ink, _ := PaperPair(fill)
 		return paper, ink
-	case ui.FillScrim, ui.FillScrimFadeLeading, ui.FillScrimFadeTrailing:
+	case ui.FillScrim:
 		// The wash is the scrim token at the shield's alpha, so the content
 		// behind it survives the composite. Contents keep the surface
 		// foreground; a shield carries none today.
@@ -1936,13 +1933,7 @@ func paintChrome(c *Canvas, n *ui.Node, text *TextRenderer, style Style, size in
 	radius := chromeRadius(style, nodeRadius(style, n, radiusLogical), box)
 	radius = ui.MorphRadius(radius, n.PressProgress)
 	fill, fg := chromeFill(style, n, base)
-	if angle, ok := scrimFadeAngle(n.Fill); ok && fill.A > 0 && !n.State.Has(ui.StateSelected) {
-		clear := fill
-		clear.A = 0
-		mask, mx, my := visibleRoundedMask(c, radius, box)
-		blendMaskGradientIn(c, mask, mx, my, box,
-			[]gradientStop{{at: 0, c: fill}, {at: scrimFadeEnd, c: clear}}, angle, 0, false)
-	} else if stops := resolveGradient(n, style); fill.A > 0 && stops != nil {
+	if stops := resolveGradient(n, style); fill.A > 0 && stops != nil {
 		mask, mx, my := visibleRoundedMask(c, radius, box)
 		blendMaskGradientIn(c, mask, mx, my, box, quietChromeGradient(stops, fill),
 			n.Gradient.AngleDeg, n.GradientOffset, false)
@@ -2016,22 +2007,6 @@ func paintChrome(c *Canvas, n *ui.Node, text *TextRenderer, style Style, size in
 	labelBox := style.Scale120.PhysicalRect(label)
 	spec := textSpec(inner, n)
 	return paintCentredTextColor(c, n.Text, labelBox, text, spec, n.Tabular, fg, n.Underline)
-}
-
-// scrimFadeEnd is where a fading scrim reaches clear, as a fraction of the
-// card's width.
-const scrimFadeEnd = 0.7
-
-// scrimFadeAngle names the gradient axis for a fading scrim: zero degrees
-// starts at the leading edge, 180 at the trailing one.
-func scrimFadeAngle(fill ui.Fill) (float64, bool) {
-	switch fill {
-	case ui.FillScrimFadeLeading:
-		return 0, true
-	case ui.FillScrimFadeTrailing:
-		return 180, true
-	}
-	return 0, false
 }
 
 // quietChromeGradient keeps declared semantic stops close to the resolved

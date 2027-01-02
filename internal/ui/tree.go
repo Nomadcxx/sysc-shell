@@ -60,8 +60,6 @@ const (
 	// walks children in reverse, so the topmost is hit first. It exists for a
 	// card with a background image behind its content.
 	KindStack
-	// KindEffect is a non-interactive background layer for a stack.
-	KindEffect
 	// KindSpinner is an indeterminate activity indicator: an arc turning on
 	// the surface clock for work whose length is unknown, such as a game
 	// starting. Width is its diameter; Value is the turn the animator has
@@ -128,8 +126,6 @@ func (k Kind) String() string {
 		return "radial_gauge"
 	case KindStack:
 		return "stack"
-	case KindEffect:
-		return "effect"
 	case KindSpinner:
 		return "spinner"
 	}
@@ -411,10 +407,6 @@ type Node struct {
 	// A nil image still measures, so a card does not reflow when an icon
 	// resolves late or fails.
 	Image *Image
-	// Effect is the host-owned descriptor for a KindEffect node.
-	Effect EffectSpec
-	// EffectPhase is the resolved animation phase supplied by the surface host.
-	EffectPhase float64
 	// ImageSize is the logical edge length a KindImage node reserves. The node
 	// reserves its box whatever the raster turns out to be, so a decode that
 	// arrives later cannot change the layout around it.
@@ -629,12 +621,6 @@ const (
 	// draws. As a fill it paints nothing, like FillOutline. It marks a control
 	// whose edge should read without competing with the focus outline.
 	FillOutlineVariant
-	// FillScrimFadeLeading and FillScrimFadeTrailing are the scrim as a
-	// horizontal fade: full strength at the named edge, clear by 70% of the
-	// width. A card whose text sits on one side keeps its art visible on the
-	// other.
-	FillScrimFadeLeading
-	FillScrimFadeTrailing
 )
 
 // Tone selects which theme colour paints a text node.

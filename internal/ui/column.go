@@ -77,11 +77,6 @@ func columnChildHeight(n *Node, width int, measure MeasureText) (height int, err
 		}
 	}()
 	switch n.Kind {
-	case KindEffect:
-		if err := n.Effect.Validate(); err != nil {
-			return 0, err
-		}
-		return 0, nil
 	case KindWordmark:
 		if _, h, ok := imageBox(n); ok {
 			return h, nil

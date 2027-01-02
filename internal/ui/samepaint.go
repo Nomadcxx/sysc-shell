@@ -71,8 +71,6 @@ func SamePaint(a, b *Node) bool {
 		a.Italic == b.Italic &&
 		a.Underline == b.Underline &&
 		a.Image == b.Image &&
-		a.Effect == b.Effect &&
-		a.EffectPhase == b.EffectPhase &&
 		a.ImageSize == b.ImageSize &&
 		a.Background == b.Background &&
 		a.ImageTint == b.ImageTint &&
