@@ -438,8 +438,8 @@ func TestEverySectionIsOneOfTheNamedSections(t *testing.T) {
 	names := SectionNames()
 	// Night Light adds one section to the Look cluster, Sounds, Display
 	// Settings and Network one each to System, and Applications one to Shell.
-	if len(names) != 21 {
-		t.Fatalf("SectionNames = %d sections, want 21", len(names))
+	if len(names) != 22 {
+		t.Fatalf("SectionNames = %d sections, want 22", len(names))
 	}
 	for _, e := range DefaultFor(cfg).entries {
 		if !slices.Contains(names, e.Section) {

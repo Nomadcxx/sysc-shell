@@ -4351,6 +4351,10 @@ func (h *PanelHost) activate(r *Registry) bool {
 	if h.id == PanelKeyboardLayout {
 		return h.activateKeyboardLayout(r, n)
 	}
+	if h.id == PanelSettings && strings.HasPrefix(n.Action, shortcutsForgetAction) {
+		h.forgetShortcuts(r, n.Action)
+		return true
+	}
 	if h.id == PanelClipboard {
 		return h.activateClipboard(r, n)
 	}

@@ -284,6 +284,7 @@ type Registry struct {
 	shortcutHost        *shortcutHost
 	shortcutEvents      chan struct{}
 	shortcutsOnce       sync.Once
+	shortcutsPath       string // "" is the real file; tests set their own
 	backgroundHeld      bool
 	backgroundLeasePath string
 	backgroundMu        sync.Mutex

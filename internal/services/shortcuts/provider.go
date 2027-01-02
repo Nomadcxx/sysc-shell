@@ -321,6 +321,10 @@ func (p *Provider) answer(sender dbus.Sender, app string, build func([]Shortcut)
 		}
 		return nil, fail("the user did not allow the shortcuts")
 	}
+	// The user may have removed an app while the question was open.
+	stateMu.Lock()
+	defer stateMu.Unlock()
+	saved = p.load()
 	for _, s := range request.allowed {
 		s.Key = valid(s.Key)
 		if at := find(saved[app], s.ID); at >= 0 {
